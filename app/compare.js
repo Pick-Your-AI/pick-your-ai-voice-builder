@@ -27,6 +27,7 @@ import {
   measuredNear,
   mixGauge,
   ttftText,
+  usableGb,
   withStartSpeed,
 } from './gauge.js';
 import {
@@ -468,8 +469,8 @@ const SECTIONS = [
           const mem = m.r.memory;
           if (mem.usedGb == null || mem.capacityGb == null) return unknown();
           return (
-            `<span class="cmp-line">${fig(`${mem.lowerBound ? 'at least ' : ''}${gbText(mem.usedGb)}`, `of ${gbText(mem.capacityGb)} GB`)}</span>` +
-            bar(mem.usedGb, s.capacity, y.r.memory.usedGb, mem.capacityGb) +
+            `<span class="cmp-line">${fig(`${mem.lowerBound ? 'at least ' : ''}${gbText(mem.usedGb)}`, `of ${gbText(usableGb(mem))} GB${usableGb(mem) < mem.capacityGb ? ' usable' : ''}`)}</span>` +
+            bar(mem.usedGb, s.capacity, y.r.memory.usedGb, usableGb(mem)) +
             (mem.offloadedGb > 0
               ? small(`+ ${gbText(mem.offloadedGb)} GB spills to system RAM (slower)`)
               : '')
@@ -703,7 +704,7 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
       'memory',
       'Memory used',
       r.memory?.usedGb != null && r.memory?.capacityGb != null
-        ? `${r.memory.lowerBound ? 'at least ' : ''}${gbText(r.memory.usedGb)} of ${gbText(r.memory.capacityGb)}`
+        ? `${r.memory.lowerBound ? 'at least ' : ''}${gbText(r.memory.usedGb)} of ${gbText(usableGb(r.memory))}${usableGb(r.memory) < r.memory.capacityGb ? ' (usable)' : ''}`
         : null,
       'GB',
     ),

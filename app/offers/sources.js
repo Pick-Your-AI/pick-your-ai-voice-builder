@@ -183,12 +183,13 @@ export function ucExpand(r) {
     derived: count > 1 ? 'instanceHour' : null,
     notes: [
       r.priceKind === 'list' ? 'list price; the cloud does not publish availability' : null,
-      r.cloudType === 'community'
-        ? 'marketplace host: hardware and reliability vary by host'
-        : null,
       ...(r.notes ?? []),
       UC.credit,
     ].filter(Boolean),
+    cautions:
+      r.cloudType === 'community'
+        ? ['marketplace host: hardware and reliability vary by host']
+        : [],
     unknowns: [],
     status: {},
     source: ucSourceUrl(r),

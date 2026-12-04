@@ -7234,6 +7234,8 @@
     "shortContextTokensNote": "[assumption] KV-cache tokens a conversation holds when it starts (a system prompt and the first exchange): the headline speed reads this much cache per step. Speeds are also given at half and at all of the context window, the slowest point of a conversation that fills it",
     "kvSuggestGain": 0.15,
     "kvSuggestGainNote": "[assumption] an 8-bit KV cache is suggested when it lets the build hold the conversation in memory (at all, without system RAM, or with the asked number of sessions) or makes the full-window speed at least this share faster",
+    "chatWindowWorth": 0.5,
+    "chatWindowWorthNote": "[assumption] asked for a chat, an engine with its own chat window is preferred over a faster one without it only while it runs at least this share of the fastest engine's estimated speed",
     "computeUtilisation": 0.4,
     "computeUtilisationNote": "[assumption] share of the vendor's peak dense FP16/BF16 tensor rate reached by batched decoding; caps aggregate speed at 2 × active parameters FLOPs per token",
     "prefillChunkTokens": 512,

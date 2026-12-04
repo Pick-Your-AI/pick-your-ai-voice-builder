@@ -131,9 +131,6 @@ function memoryUseOf(mix, chosen) {
 // An engine below this share of the fastest engine's estimated speed is not suggested.
 const ENGINE_MUCH_SLOWER = 0.8;
 
-// A chat window is worth a slower engine only down to this share of the fastest engine's speed.
-const CHAT_WINDOW_WORTH = 0.5;
-
 // A speed claim in a recommendation reason needs at least this ratio between the figures shown.
 const SPEEDUP_CLAIM = 1.1;
 
@@ -440,13 +437,19 @@ function hardwareFor(values) {
   return hw;
 }
 
+/** Setups the solutions list shows (solve()'s default limit). */
+const SOLUTIONS_SHOWN = 50;
+
 /** solve() per (model, context, concurrency): slot options are read many times per turn. */
 const solved = new Map();
-function solutionsFor(modelId, contextTokens, concurrency, reserve) {
-  const key = `${modelId}|${contextTokens}|${concurrency}|${reserve}`;
+function solutionsFor(modelId, contextTokens, concurrency, reserve, all = false) {
+  const key = `${modelId}|${contextTokens}|${concurrency}|${reserve}|${all}`;
   if (!solved.has(key)) {
     if (solved.size > 32) solved.clear();
-    solved.set(key, solve({ modelId, contextTokens, concurrency, reserve }));
+    solved.set(
+      key,
+      solve({ modelId, contextTokens, concurrency, reserve, ...(all ? { limit: Infinity } : {}) }),
+    );
   }
   return solved.get(key);
 }
@@ -1893,6 +1896,24 @@ function rentalCandidates(values, market) {
                 ...(r.credit ? { note: r.credit } : {}),
                 row: 'setup',
               }),
+              // Billing text read from the provider's own page, not from the offer feed.
+              ...(r.providerBilling
+                ? [
+                    fact('provider_billing', 'provider billing', r.providerBilling.text, {
+                      source: r.providerBilling.source,
+                      checked: r.providerBilling.checked,
+                      row: 'setup',
+                    }),
+                  ]
+                : []),
+              // A caution about the offer, not a term of the rental.
+              ...(r.cautions ?? []).map((c, i) =>
+                fact(`caution${i || ''}`, 'caution', c, {
+                  ...at,
+                  status: 'inferred',
+                  row: 'setup',
+                }),
+              ),
               ...(speed
                 ? [
                     fact('tps', 'speed', Math.round(speed.perStreamTps), {
@@ -3294,7 +3315,7 @@ export const COLLECTIONS = {
       };
     });
     // Asked for chat, the engines are judged against the fastest one with a chat window of its
-    // own when one runs this here at no worse than CHAT_WINDOW_WORTH of the fastest engine's
+    // own when one runs this here at no worse than `chatWindowWorth` (catalog.assumptions) of the fastest engine's
     // speed: an engine without a window is not the answer for a chat, but a window is not worth
     // a far slower build (that engine is still suggested, with its warning).
     const overall = Math.max(0, ...list.map((e) => e.engineLoadedTps ?? 0));
@@ -3302,7 +3323,7 @@ export const COLLECTIONS = {
       (e) =>
         e.chatUi === true &&
         e.engineLoadedTps != null &&
-        e.engineLoadedTps >= overall * CHAT_WINDOW_WORTH,
+        e.engineLoadedTps >= overall * A.chatWindowWorth,
     );
     const pool = c.values.usage === 'chat' && chatPool.length ? chatPool : list;
     const fastest = Math.max(0, ...pool.map((e) => e.engineLoadedTps ?? 0));
@@ -3315,15 +3336,29 @@ export const COLLECTIONS = {
         ...e,
         bestFor: slow ? [] : e.bestFor,
         fastestHere: compared && e.engineLoadedTps === fastest,
+        chatWindowPct: Math.round(A.chatWindowWorth * 100),
       };
     });
   },
   bundles: (c) => bundles(c),
   solutions: (c) => {
     if (!c.model || c.concurrency == null || c.values.hw) return [];
-    return solutionsFor(c.model.id, c.opts.contextTokens, c.concurrency, c.opts.reserve).map(
-      solutionItem,
+    const serverRole = serverRoleOf(c.values);
+    const list = solutionsFor(
+      c.model.id,
+      c.opts.contextTokens,
+      c.concurrency,
+      c.opts.reserve,
+      serverRole,
     );
+    if (!serverRole) return list.map(solutionItem);
+    // A server's role (own-server route, or a hybrid whose own leg is a server) lists server-class
+    // setups first, as the hardware list does: the solver's own order (by price) is kept within
+    // each class, and the dearer servers are not cut off by its limit before they are ranked.
+    const isServer = (s) => isServerClass(catalog.hardware.find((h) => h.id === s.hwId));
+    return [...list.filter(isServer), ...list.filter((s) => !isServer(s))]
+      .slice(0, SOLUTIONS_SHOWN)
+      .map(solutionItem);
   },
   // Routes: each with its best candidate for the stated situation (to compare routes).
   routes: (c) => ROUTES.map((id) => ({ id, top: c.routeTops?.[id] ?? null })),

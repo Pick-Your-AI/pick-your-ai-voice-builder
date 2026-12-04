@@ -1128,7 +1128,7 @@
   "why.engine_mlx": "this is an MLX version and {item.name} is made for Apple silicon",
   "why.engine_serving": "it's built for high throughput when serving many requests",
   "why.engine_fastest": "of the engines that run this version here it is the fastest, about {item.engineLoadedTps|int} tokens per second for each conversation at your load as an estimate",
-  "why.engine_fastest_nochat": "it is the fastest of the engines that run this version here, about {item.engineLoadedTps|int} tokens per second for each conversation at your load as an estimate, but it has no chat window of its own: pick another engine if you want one",
+  "why.engine_fastest_nochat": "it is the fastest of the engines that run this version here, about {item.engineLoadedTps|int} tokens per second for each conversation at your load as an estimate, but it has no chat window of its own: pick another engine if you want one (a chat window is preferred only for engines at least {item.chatWindowPct}% as fast as the fastest, an assumption)",
   "why.engine_general": [
     { "text": "it works with this version and comes with its own chat app", "maxDetail": 1 },
     { "text": "it runs this version and comes with its own chat app", "minDetail": 2 }
@@ -1138,6 +1138,7 @@
     { "text": "it runs this version and has both a chat app and an API", "minDetail": 2 }
   ],
   "why.hw_fastest": "of these machines it runs this model fastest, up to about {item.modelTps|int} tokens per second as an estimate",
+  "why.hw_not_server": "no server-class machine here runs this model at a usable speed, so this is the lowest-priced personal machine that does, about {item.modelTps|int} tokens per second as an estimate",
   "why.hw_value": "it's the lowest-priced machine here that runs this model at a usable speed, about {item.modelTps|int} tokens per second as an estimate",
   "why.bundle": [
     {

@@ -6,7 +6,7 @@ import { initialState, applyTurn, narrate } from './engine.js';
 
 // Browser-free stub: gauge.js reads matchMedia at load.
 globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {}, addListener() {} });
-const { deriveContext } = await import('./providers.js');
+const { deriveContext, CATALOG } = await import('./providers.js');
 const { SLOT, completeView, makeContext } = await import('./domain.js');
 const { measure } = await import('./compare.js');
 
@@ -312,6 +312,137 @@ check(
       if (focus === 0) assert.ok(Math.abs(g.aloneTps - 85.5) < 0.1);
       else assert.equal(g.aloneTps, null, "the working member never quotes MLX's alone speed");
     }
+  },
+);
+
+check('the chat-window preference is a disclosed assumption, said in the reason', () => {
+  const A = CATALOG.assumptions;
+  assert.equal(typeof A.chatWindowWorth, 'number');
+  assert.match(A.chatWindowWorthNote, /^\[assumption\]/);
+  const c = makeContext({
+    model: 'q122',
+    hw: 'rtxproserver',
+    ctx: 32768,
+    recipe: 'FP8',
+    usage: 'chat',
+    concurrency: 1,
+  });
+  const noChat = SLOT('engine')
+    .options(c)
+    .find((o) => (o.item.because ?? o.because)?.includes('no chat window of its own'));
+  assert.ok(noChat, 'the reproduction keeps the no-chat-window warning');
+  assert.match(
+    noChat.item.because ?? noChat.because,
+    new RegExp(`${Math.round(A.chatWindowWorth * 100)}% as fast`),
+  );
+  assert.match(noChat.item.because ?? noChat.because, /assumption/);
+});
+
+check('memory is quoted against the usable pool on the sheet and in the comparison', async () => {
+  const { sheetData } = await import('./datasheet.js');
+  const { cellOf } = await import('./compare.js');
+  const c = built({
+    model: 'q36',
+    hw: 'm5max',
+    recipe: 'UD-Q4_K_M',
+    engine: 'llamacpp',
+    ctx: 32768,
+    concurrency: 1,
+  });
+  const { poolGb, capacityGb } = c.memoryUse;
+  assert.ok(poolGb < capacityGb, 'unified memory: the usable pool is less than the whole');
+  const r = measure(c).r;
+  const cell = cellOf('memory', { r }, { r }, { capacity: capacityGb });
+  assert.match(cell, new RegExp(`of ${poolGb.toFixed(1)} GB usable`));
+  assert.doesNotMatch(cell, new RegExp(`of ${capacityGb.toFixed(1)} GB`));
+  const row = sheetData(c).rows.find((x) => x.key === 'memory_use').value;
+  assert.match(row, new RegExp(`of ${poolGb} GB usable`));
+});
+
+check(
+  'a rental row keeps the provider page and the offer feed apart, with cautions separate',
+  async () => {
+    const { rentalsFor } = await import('./offers.js');
+    const lambda = rentalsFor({ gpu: 'a10-24gb', count: 1 }).find(
+      (r) => r.provider === 'lambda' && r.via === 'unitedcompute',
+    );
+    assert.ok(lambda, 'a United Compute row for Lambda');
+    assert.doesNotMatch(lambda.terms, /sales tax/, 'the offer terms do not carry the page text');
+    assert.match(lambda.providerBilling.text, /sales tax/);
+    assert.equal(lambda.providerBilling.source, 'https://lambda.ai/pricing');
+    assert.ok(lambda.providerBilling.checked);
+    assert.notEqual(lambda.providerBilling.source, lambda.source);
+    const host = rentalsFor({ gpu: 'rtx4090', count: 1 }).find((r) => r.cloudType === 'community');
+    assert.ok(host.cautions.some((x) => /vary by host/.test(x)));
+    assert.doesNotMatch(host.terms, /vary by host/, 'a caution is not a term of the rental');
+  },
+);
+
+check(
+  'a hybrid with an own server lists servers first and keeps its share on the sheet',
+  async () => {
+    const { sheetData } = await import('./datasheet.js');
+    const legs = 'own_server.restricted.30+model_api.public.70';
+    const values = {
+      org: 'company',
+      route: 'hybrid',
+      legs,
+      model: 'q122',
+      ctx: 32768,
+      concurrency: 16,
+    };
+    const top = SLOT('solutions').options(makeContext(values))[0].item;
+    assert.equal(CATALOG.hardware.find((h) => h.id === top.hwId).word, 'server');
+    const schema = JSON.stringify(
+      (await import('./schema.json', { with: { type: 'json' } })).default,
+    );
+    assert.match(
+      schema,
+      /"route":"\{values\.route\}","legs":"\{values\.legs\}","hw":"\{item\.hwId\}"/,
+    );
+    const c = deriveContext({
+      ...values,
+      hw: top.hwId,
+      recipe: top.recipe,
+      engine: top.engineId,
+      count: top.count,
+    });
+    assert.deepEqual(
+      { share: c.sizedFor.share, total: c.sizedFor.total },
+      { share: 30, total: 16 },
+    );
+    assert.ok(sheetData(c).sizedFor, 'the sheet keeps the share and the total');
+  },
+);
+
+check('the fallback machine for a server role says it is not a server', () => {
+  const c = makeContext({
+    org: 'company',
+    route: 'own_server',
+    model: 'q35b',
+    ctx: 32768,
+    concurrency: 1,
+    engine: 'mlx',
+    recipe: 'UD-Q4_K_M',
+  });
+  const flagged = SLOT('hw')
+    .options(c)
+    .filter((o) => o.item.suggestedNotServer);
+  assert.ok(flagged.length, 'the reproduction has no server that runs it');
+  for (const o of flagged)
+    assert.match(o.item.because ?? o.because ?? '', /no server-class machine/);
+});
+
+check(
+  'an invalid workload does not hide an engine limit the requested sessions already miss',
+  async () => {
+    const { sheetData } = await import('./datasheet.js');
+    const c = built({ ...MAC, concurrency: 4, users: 2, profile: 'agent' });
+    assert.equal(c.mixFit, 'invalid');
+    assert.equal(c.capacityFailure.code, 'engine_limit');
+    const fit = sheetData(c).rows.find((r) => r.key === 'fit').value;
+    assert.match(fit, /one session at a time/);
+    assert.doesNotMatch(fit, /Can't estimate/);
   },
 );
 

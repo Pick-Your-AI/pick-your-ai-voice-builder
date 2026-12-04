@@ -258,11 +258,18 @@ export function neededText(m) {
     ? `${m.lowerBound ? `at${NB}least${NB}` : ''}${Math.round(need * 10) / 10}${NB}GB`
     : null;
 }
+/** The memory a model may use: the usable pool when it is smaller than the total, else the total. */
+export function usableGb(m) {
+  const cap = m?.capacityGb;
+  if (!(cap > 0)) return null;
+  return m.poolGb != null && m.poolGb < cap ? m.poolGb : cap;
+}
+
 /** The memory a model may use, said beside a need: "16 GB", or "12 of 16 GB usable". */
 export function roomText(m) {
   const cap = m?.capacityGb;
   if (!(cap > 0)) return null;
-  return m.poolGb != null && m.poolGb < cap
+  return usableGb(m) < cap
     ? `${fmtGb(m.poolGb)} of ${fmtGb(cap)}${NB}GB usable`
     : `${fmtGb(cap)}${NB}GB`;
 }

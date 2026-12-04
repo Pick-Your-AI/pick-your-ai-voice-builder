@@ -786,10 +786,18 @@ export function rentalsFor({
         region: fact(r.region, null, null),
         // The offer's own billing and conditions; null when the record states none. The data
         // licence is a source credit (`credit`), never a term of the rental.
+        // For a row read through United Compute the provider's own billing text comes from the
+        // provider's page, not the offer: it is kept apart (`providerBilling`) with its own
+        // source and date, so each statement cites the page it was read from.
         terms:
-          [p?.billing, r.term, ...(r.notes ?? []).filter((n) => n !== UC.credit)]
+          [viaUc ? null : p?.billing, r.term, ...(r.notes ?? []).filter((n) => n !== UC.credit)]
             .filter(Boolean)
             .join('; ') || null,
+        providerBilling:
+          viaUc && p?.billing
+            ? { text: p.billing, source: p.pricingUrl, checked: p.checked ?? null }
+            : null,
+        cautions: [...(r.cautions ?? [])],
         source: r.source,
         checked: r.checked,
         checkedAt: r.checkedAt ?? null,

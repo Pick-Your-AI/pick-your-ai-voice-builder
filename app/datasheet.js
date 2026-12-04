@@ -12,7 +12,7 @@ import { measure } from './compare.js';
 import { makeContext, phrases } from './domain.js';
 import { CATALOG, cannotRun } from './providers.js';
 import { staticSvg, HEIGHT as BENCH_H, WIDTH as BENCH_W } from './bench/build.js';
-import { measuredText } from './gauge.js';
+import { measuredText, usableGb } from './gauge.js';
 import {
   KIND_WORD,
   ROUTE_WORD,
@@ -174,7 +174,7 @@ export function sheetData(c) {
     invalid
       ? unknownWorkload
       : m?.usedGb != null &&
-          `${m.lowerBound ? `${say('at_least')} ` : ''}${num(m.usedGb)} of ${num(m.capacityGb)} GB${perMachine}`,
+          `${m.lowerBound ? `${say('at_least')} ` : ''}${num(m.usedGb)} of ${num(usableGb(m))} GB${usableGb(m) < m.capacityGb ? ' usable' : ''}${perMachine}`,
     invalid ? '' : 'est',
   );
   row(
@@ -243,14 +243,18 @@ export function sheetData(c) {
     row(
       'gauge',
       'fit',
-      invalid
+      // A workload the load model cannot take leaves memory and speed unknown, but a capacity
+      // miss already known for the requested sessions (an engine's session limit) still shows.
+      invalid && !c.capacityFailure
         ? unknownWorkload
-        : cap.fits
-          ? say('fits')
-          : cannotRun(cap)
-            ? say('no_fit', { reason: cap.reason })
-            : say('fit_unknown', { reason: cap.reason ?? '' }),
-      invalid ? '' : 'est',
+        : invalid
+          ? say('no_fit', { reason: c.capacityFailure.reason })
+          : cap.fits
+            ? say('fits')
+            : cannotRun(cap)
+              ? say('no_fit', { reason: cap.reason })
+              : say('fit_unknown', { reason: cap.reason ?? '' }),
+      invalid && !c.capacityFailure ? '' : 'est',
     );
   const full = cap?.speed?.full;
   // A public measurement of the same build (measured.js) follows the estimate, with its source.

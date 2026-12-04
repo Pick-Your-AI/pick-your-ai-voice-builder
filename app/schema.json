@@ -2959,6 +2959,8 @@
               "concurrency": "{values.concurrency}",
               "usage": "{values.usage}",
               "purpose": "{values.purpose}",
+              "route": "{values.route}",
+              "legs": "{values.legs}",
               "hw": "{item.hwId}",
               "ram": "{item.ram}",
               "count": "{item.count}",
@@ -3332,6 +3334,14 @@
             "right": { "literal": true }
           },
           "because": [
+            {
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/suggestedNotServer" } },
+                "right": { "literal": true }
+              },
+              "text": "{@why.hw_not_server}"
+            },
             {
               "when": {
                 "op": "eq",
