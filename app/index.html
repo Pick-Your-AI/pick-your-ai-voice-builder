@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pick Your AI · voice builder (local demo)</title>
+    <!-- Theme before first paint: the stored choice, else the system's preference (app.js #theme). -->
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem('vb.theme') ||
+          (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
+    <!-- One playground: the build figure (bench.js) in the middle, the option rail (rail.js)
+         floating at the right, the voice band (orb.js) with the conversation at the bottom and a
+         slim input row under it. Diagnostics live in a drawer. Dark by default, a light paper
+         theme on <html data-theme="light">. -->
+    <style>
+      /* Page palette. Every stylesheet takes its colours from here (the bench figure maps them
+         onto its own --anatomy-* drawing tokens in bench/bench.css). `*-rgb` are the same colours
+         as channels, for translucent use: rgb(var(--ink-rgb) / 0.16). */
+      :root {
+        --bg: #0d0d0f;
+        --bg-rgb: 13 13 15;
+        --fg: #ece9e2;
+        --ink: #f1efe9; /* strongest text, lines and outlines */
+        --ink-rgb: 241 239 233;
+        --text: #d8d5ce;
+        --muted: #a6a29a;
+        --muted-rgb: 166 162 154;
+        --dim: #85827b; /* minor ticks */
+        --border: #3a3a40;
+        --border-strong: #6a6a72;
+        --surface: #17171b;
+        --panel: #121214; /* tooltips */
+        --popover: #131316; /* details pop-ups */
+        --well: #0f0f11; /* recessed cells */
+        --accent: #5fc49a;
+        --accent-rgb: 95 196 154;
+        --on-accent: #0d0d0f;
+        --lit: #ff9a6e; /* the warm lit accent: suggestion, needle, your spot */
+        --lit-rgb: 255 154 110;
+        --ok: #6fd08e;
+        --warn: #e0b052;
+        --warn-rgb: 224 176 82;
+        --bad: #ff8a80;
+        --bad-rgb: 255 138 128;
+        --shadow: #000;
+        --shadow-rgb: 0 0 0;
+        --veil-rgb: 10 10 12; /* backdrop behind the reply over the voice wash */
+        --orb-mode: #c9c5bd;
+        --orb-heard: #dcd8cf;
+        --orb-partial: #bdb8ae;
+        --orb-meter: #5b5852;
+        color-scheme: dark;
+      }
+      /* Light: warm paper, ink lines; accents darkened to keep ≥ 4.5:1 text and ≥ 3:1 graphics. */
+      :root[data-theme='light'] {
+        --bg: #f5f2eb;
+        --bg-rgb: 245 242 235;
+        --fg: #1f1d1a;
+        --ink: #1c1a17;
+        --ink-rgb: 28 26 23;
+        --text: #3d3a35;
+        --muted: #5f5a52;
+        --muted-rgb: 95 90 82;
+        --dim: #8a8478;
+        --border: #c2bbaf;
+        --border-strong: #8a8478;
+        --surface: #fffdf8;
+        --panel: #fffdf8;
+        --popover: #fffdf8;
+        --well: #e9e5dc;
+        --accent: #1b7350;
+        --accent-rgb: 27 115 80;
+        --on-accent: #fffdf8;
+        --lit: #ad4519;
+        --lit-rgb: 173 69 25;
+        --ok: #24733f;
+        --warn: #875a00;
+        --warn-rgb: 135 90 0;
+        --bad: #b02a22;
+        --bad-rgb: 176 42 34;
+        --shadow: rgb(90 74 50 / 0.3);
+        --shadow-rgb: 90 74 50;
+        --veil-rgb: 250 248 243;
+        --orb-mode: #4a463f;
+        --orb-heard: #2f2c28;
+        --orb-partial: #56514a;
+        --orb-meter: #aaa396;
+        color-scheme: light;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: system-ui, sans-serif;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .shell {
+        display: flex;
+        flex-direction: column;
+        min-height: 100dvh;
+      }
+      /* Leftover height goes to the stage (figure and options). The voice wash and the dock stay
+         pinned to the bottom of the screen; on phones the page scrolls behind them when the
+         options and the speedometer need more room. Hiding the controls folds the dock away. */
+      .stage {
+        position: relative;
+        flex: 1 0 auto;
+        padding: 12px 12px 0;
+      }
+      .bottom {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        flex: 0 0 auto;
+      }
+      #rail {
+        margin-top: 8px;
+      }
+      .notes {
+        margin: 8px 4px 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .notes h2 {
+        display: inline;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .notes ul {
+        display: inline;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .notes li {
+        display: inline;
+      }
+      .notes li + li::before {
+        content: ' · ';
+      }
+
+      /* ---------- the input row ---------- */
+      .dock {
+        position: relative;
+        padding: 4px 16px 10px;
+        background: var(--bg);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      button,
+      input {
+        font: inherit;
+        font-size: 14px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--fg);
+        min-height: 32px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--border-strong);
+      }
+      button:focus-visible,
+      input:focus-visible,
+      summary:focus-visible,
+      .ptt:has(input:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button[aria-pressed='true'] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      /* The one prominent control: icon and words ("Talk" on phones). */
+      #mic {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 14px 5px 10px;
+        font-weight: 600;
+        border-color: var(--accent);
+      }
+      .mic-short {
+        display: none;
+      }
+      #type-form {
+        display: flex;
+        flex: 1 1 280px;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        margin: 0;
+      }
+      #type-input,
+      #correction-note {
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+
+      /* ---------- icon buttons: dock tools, send, capacity map ----------
+         Icon only; the words are the aria-label and the tooltip (data-tip, icons.js). A pressed
+         toggle also gets a bar under its icon, and swaps its icon where it has two states. */
+      :root {
+        --ib: 28px;
+      }
+      @media (pointer: coarse) {
+        :root {
+          --ib: 36px;
+        }
+      }
+      @media (pointer: coarse) and (max-width: 600px) {
+        :root {
+          --ib: 32px;
+        }
+      }
+      .ib {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        box-sizing: border-box;
+        width: var(--ib);
+        height: var(--ib);
+        min-height: 0;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .ib:hover {
+        border-color: transparent;
+        background: rgb(var(--ink-rgb) / 0.08);
+        color: var(--fg);
+      }
+      .ib:disabled {
+        opacity: 0.4;
+        background: transparent;
+        color: var(--muted);
+        cursor: default;
+      }
+      .ib[aria-pressed='true'],
+      .ib[aria-expanded='true'],
+      .ptt:has(input:checked),
+      .drawer[open] > summary.ib {
+        border-color: transparent;
+        background: rgb(var(--accent-rgb) / 0.14);
+        color: var(--accent);
+      }
+      .ib[aria-pressed='true']::after,
+      .ib[aria-expanded='true']::after,
+      .ptt:has(input:checked)::after,
+      .drawer[open] > summary.ib::after {
+        content: '';
+        position: absolute;
+        left: 30%;
+        right: 30%;
+        bottom: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: currentColor;
+      }
+      .ib.flag {
+        color: var(--warn);
+      }
+      .tools {
+        gap: 2px;
+        margin-top: 4px;
+      }
+      .tools .sep {
+        width: 1px;
+        height: 16px;
+        margin: 0 5px;
+        background: var(--border);
+      }
+      .history {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      #history-pos {
+        padding: 0 2px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      /* Push to talk keeps its checkbox, laid invisibly over the icon. */
+      .ptt input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border-radius: 50%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #error {
+        color: var(--bad);
+        font-size: 13px;
+        margin: 0 0 6px;
+      }
+      #error:empty {
+        display: none;
+      }
+      .correction {
+        border: 1.5px dashed var(--warn);
+        border-radius: 14px;
+        padding: 4px 14px 12px;
+        margin-bottom: 8px;
+        font-size: 14px;
+      }
+      /* Calm, theme and diagnostics stay together at the row's end (they wrap as one group). */
+      .tools .view {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: auto;
+      }
+      .drawer > summary {
+        list-style: none;
+      }
+      .drawer > summary::-webkit-details-marker {
+        display: none;
+      }
+      /* Tooltip of the icon buttons (icons.js installTips). */
+      .ic-tip {
+        position: fixed;
+        z-index: 50;
+        max-width: 240px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: var(--panel);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 6px 18px -6px var(--shadow);
+        color: var(--fg);
+        font:
+          12px/1.3 system-ui,
+          sans-serif;
+        white-space: nowrap;
+      }
+      .ic-tip[hidden] {
+        display: none;
+      }
+      @media (max-width: 600px) {
+        .dock {
+          padding-inline: 12px;
+        }
+        .mic-long {
+          display: none;
+        }
+        .mic-short {
+          display: inline;
+        }
+        .tools .sep {
+          margin: 0 3px;
+        }
+        /* touching targets keep the row to one line at ~466 px and two at 390 px on touch */
+        .tools,
+        .tools .history,
+        .tools .view {
+          gap: 0;
+        }
+      }
+      .drawer-body {
+        position: absolute;
+        right: 16px;
+        bottom: calc(100% + 8px);
+        z-index: 5;
+        width: min(760px, calc(100vw - 32px));
+        max-height: 70vh;
+        overflow-y: auto;
+        padding: 6px 18px 12px;
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 24px 60px -20px var(--shadow);
+      }
+      .drawer-body p {
+        margin: 6px 0;
+      }
+      details pre {
+        font-size: 12px;
+        white-space: pre-wrap;
+        color: var(--muted);
+      }
+      p.note {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      /* ---------- wide landscape screens: the whole viewport is the playground ---------- */
+      @media (min-width: 1200px) and (orientation: landscape) {
+        .shell {
+          height: 100dvh;
+          min-height: 0;
+        }
+        .stage {
+          flex: 1 1 auto;
+          min-height: 0;
+          padding: 0;
+        }
+        #bench {
+          position: absolute;
+          inset: 0;
+          /* The speedometer has its own column at the left; the bench fills the rest and centres
+             itself in what the rail leaves (bench.css .bench-probe). */
+          left: calc(var(--speedo-col) + 24px);
+          --rail-width: calc(min(340px, 26vw) + 32px);
+        }
+        .stage {
+          --speedo-col: 248px;
+        }
+        #rail {
+          position: absolute;
+          top: 24px;
+          right: 32px;
+          bottom: 8px;
+          width: min(340px, 26vw);
+          max-height: none;
+          margin: 0;
+        }
+        .notes {
+          position: absolute;
+          left: 24px;
+          top: 40px;
+          max-width: 40vw;
+          margin: 0;
+        }
+        /* Speedometer bottom-left; the capacity map opens beside it on demand. */
+        .stage .gauges {
+          position: absolute;
+          left: 24px;
+          bottom: 8px;
+          margin: 0;
+          flex-wrap: nowrap;
+          align-items: flex-end;
+          max-width: calc(100% - min(340px, 26vw) - 96px);
+        }
+        .gauges #capmap {
+          flex: 0 0 auto;
+          width: 540px;
+          height: 380px;
+        }
+        #orb {
+          flex: 0 0 auto;
+        }
+      }
+      .gauges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 16px;
+        margin: 8px 4px 0;
+      }
+      .gauges-col {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      #capmap {
+        box-sizing: border-box;
+        width: 100%;
+        height: 400px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: rgb(var(--bg-rgb) / 0.94);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 24px 60px -24px var(--shadow);
+      }
+      #capmap[hidden],
+      #capmap-toggle[hidden],
+      #speedo[hidden] {
+        display: none;
+      }
+      /* Narrower wide screens: the capacity map takes the options' place, so the figure keeps
+         the middle of the stage instead of shrinking into the strip above the map. */
+      @media (min-width: 1200px) and (max-width: 1699px) and (orientation: landscape) {
+        .stage .gauges #capmap {
+          position: fixed;
+          top: 24px;
+          right: 32px;
+          width: min(540px, 40vw);
+        }
+        .stage:has(#capmap:not([hidden])) #rail {
+          visibility: hidden;
+        }
+      }
+      /* Calm mode: only the talk button and a way back stay in the dock. */
+      #calm-exit {
+        display: none;
+      }
+      .shell.calm #calm-exit {
+        display: inline-grid;
+      }
+      .shell.calm .dock .tools,
+      .shell.calm #type-form,
+      .shell.calm #mic-status {
+        display: none;
+      }
+    </style>
+    <link rel="stylesheet" href="bench/bench.css" />
+    <link rel="stylesheet" href="rail.css" />
+    <link rel="stylesheet" href="orb.css" />
+    <link rel="stylesheet" href="gauges.css" />
+    <link rel="stylesheet" href="compare.css" />
+    <link rel="stylesheet" href="tour.css" />
+    <link rel="stylesheet" href="lab.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <h1 class="sr-only">Pick Your AI voice builder (local demo)</h1>
+      <div class="stage">
+        <!-- Comparison view (compare.js): full screen above the dock, opened from "Compare with …". -->
+        <section id="compare" hidden></section>
+        <figure id="bench" class="bench" aria-label="Your build so far"></figure>
+        <section id="rail" aria-label="Options"></section>
+        <div class="gauges">
+          <div class="gauges-col">
+            <p id="whatif-badge" class="whatif-badge" role="status" hidden>
+              What-if preview: not applied
+            </p>
+            <div id="speedo"></div>
+            <button
+              id="capmap-toggle"
+              class="ib"
+              type="button"
+              aria-expanded="false"
+              aria-controls="capmap"
+              aria-label="What can it handle?"
+              data-tip="What can it handle?"
+              data-icon="map"
+              hidden
+            ></button>
+            <!-- The lab (lab.js): how the speed is worked out, what-if sliders, launch commands,
+                 a link and JSON of the build. Each opens one panel beside the speedometer. -->
+            <div id="lab-tools" class="lab-tools" role="group" aria-label="Look closer" hidden>
+              <button
+                type="button"
+                data-lab="physics"
+                data-need-build
+                aria-controls="lab"
+                aria-expanded="false"
+              >
+                How is this calculated?
+              </button>
+              <button
+                type="button"
+                data-lab="whatif"
+                data-need-build
+                aria-controls="lab"
+                aria-expanded="false"
+              >
+                What if…
+              </button>
+              <button
+                type="button"
+                data-lab="launch"
+                data-need-build
+                aria-controls="lab"
+                aria-expanded="false"
+              >
+                Run it
+              </button>
+              <button type="button" data-lab="share" aria-controls="lab" aria-expanded="false">
+                Share
+              </button>
+            </div>
+          </div>
+          <section id="capmap" aria-label="Capacity map" hidden></section>
+          <section id="lab" hidden></section>
+        </div>
+        <section id="notes-box" class="notes" hidden aria-labelledby="notes-title">
+          <h2 id="notes-title">Noted, not used in the build yet:</h2>
+          <ul id="notes"></ul>
+        </section>
+      </div>
+      <div class="bottom">
+        <section id="orb" aria-label="Conversation"></section>
+        <div class="dock">
+          <p id="error" role="alert"></p>
+          <div id="correction" class="correction" hidden>
+            <p>
+              Correcting turn <span id="correction-turn"></span>. The screen is back to how it was
+              before that turn. Say or click what should have happened: that answer is saved as the
+              correction and this closes. If the turn should have changed nothing, press Done
+              correcting. If a word was misheard, add it to the dictionary in the drawer.<span
+                id="correction-steps"
+              ></span>
+            </p>
+            <div class="row">
+              <label for="correction-note" class="status">Note (optional)</label>
+              <input
+                id="correction-note"
+                type="text"
+                autocomplete="off"
+                placeholder="e.g. 'the 4-bit one' meant the fastest card"
+              />
+              <button id="correction-save" type="button">Done correcting</button>
+              <button id="correction-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+          <div class="row">
+            <button id="mic" type="button" aria-pressed="false" data-icon="mic">
+              <span class="mic-long">Start talking</span><span class="mic-short">Talk</span>
+            </button>
+            <span id="mic-status" class="status">Mic off</span>
+            <button
+              id="tour-start"
+              class="tour-start"
+              type="button"
+              aria-expanded="false"
+              data-icon="help"
+              data-icon-size="16"
+            >
+              Take the tour
+            </button>
+            <button
+              id="calm-exit"
+              class="ib"
+              type="button"
+              aria-label="Show controls"
+              data-tip="Show controls"
+              data-icon="controls-show"
+            ></button>
+            <form id="type-form">
+              <label for="type-input" class="sr-only">Or type</label>
+              <input
+                id="type-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Or type: I want to run the new Qwen model at home"
+              />
+              <button
+                type="submit"
+                class="ib"
+                aria-label="Send"
+                data-tip="Send"
+                data-icon="send"
+              ></button>
+            </form>
+          </div>
+          <div class="row tools">
+            <button
+              id="voice-toggle"
+              class="ib"
+              type="button"
+              aria-pressed="true"
+              aria-label="Voice"
+              data-tip="Voice on"
+              data-icon="voice-on"
+            ></button>
+            <span id="voice-status" class="sr-only"></span>
+            <label class="ib ptt" data-tip="Push to talk (Space)" data-icon="ptt"
+              ><input id="ptt" type="checkbox" aria-label="Push to talk (Space)"
+            /></label>
+            <span class="sep" aria-hidden="true"></span>
+            <span class="history" role="group" aria-label="History">
+              <button
+                id="undo"
+                class="ib"
+                type="button"
+                aria-keyshortcuts="ArrowLeft Control+Z"
+                aria-label="Undo"
+                data-tip="Undo (←, Ctrl+Z)"
+                data-icon="undo"
+              ></button>
+              <span id="history-pos" class="status" aria-live="polite"></span>
+              <button
+                id="redo"
+                class="ib"
+                type="button"
+                aria-keyshortcuts="ArrowRight Control+Shift+Z"
+                aria-label="Redo"
+                data-tip="Redo (→, Ctrl+Shift+Z)"
+                data-icon="redo"
+              ></button>
+            </span>
+            <span class="sep" aria-hidden="true"></span>
+            <button
+              id="less-detail"
+              class="ib"
+              type="button"
+              aria-label="Simpler"
+              data-tip="Simpler"
+              data-icon="simpler"
+            ></button>
+            <button
+              id="more-detail"
+              class="ib"
+              type="button"
+              aria-label="More detail"
+              data-tip="More detail"
+              data-icon="more"
+            ></button>
+            <span class="sep" aria-hidden="true"></span>
+            <button
+              id="flag"
+              class="ib flag"
+              type="button"
+              aria-label="That's wrong"
+              data-tip="That's wrong"
+              data-icon="flag"
+            ></button>
+            <span class="sep" aria-hidden="true"></span>
+            <button
+              id="reset"
+              class="ib"
+              type="button"
+              aria-label="Start over"
+              data-tip="Start over"
+              data-icon="reset"
+            ></button>
+            <span class="view">
+              <button
+                id="calm"
+                class="ib"
+                type="button"
+                aria-label="Hide controls"
+                data-tip="Hide controls"
+                data-icon="controls-hide"
+              ></button>
+              <button
+                id="theme"
+                class="ib"
+                type="button"
+                aria-pressed="false"
+                aria-label="Light theme"
+                data-tip="Light theme"
+                data-icon="moon"
+              ></button>
+              <details class="drawer">
+                <summary
+                  class="ib"
+                  aria-label="Diagnostics"
+                  data-tip="Diagnostics"
+                  data-icon="diagnostics"
+                ></summary>
+                <div class="drawer-body">
+                  <p id="heard" class="status" aria-live="polite"></p>
+                  <p id="jev-status" class="status"></p>
+                  <p id="latency" class="status"></p>
+                  <p id="session" class="status"></p>
+                  <p id="coverage" class="status"></p>
+                  <details>
+                    <summary class="status">
+                      Dictionary (misheard words and recognizer hints)
+                    </summary>
+                    <ul id="dictionary-list" class="status"></ul>
+                    <form id="dictionary-form" class="row">
+                      <label for="dictionary-heard" class="status">Heard</label>
+                      <input
+                        id="dictionary-heard"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="coin"
+                      />
+                      <label for="dictionary-meant" class="status">Meant</label>
+                      <input
+                        id="dictionary-meant"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Qwen"
+                        required
+                      />
+                      <button type="submit">Add</button>
+                    </form>
+                    <p id="dictionary-terms" class="status"></p>
+                  </details>
+                  <details>
+                    <summary class="status">Last Jev answers</summary>
+                    <pre id="jev-log"></pre>
+                  </details>
+                  <p class="note">
+                    Local demo. Model facts and file sizes from the Hugging Face API (checked
+                    2026-12-01). Fit, memory and speed are formula estimates (file size + KV cache +
+                    1 GB engine overhead; 8 GB RAM for the OS; Mac GPU share 75% is an assumption)
+                    and stay "estimate, not verified". Speech: ElevenLabs Scribe realtime.
+                    Decisions: TypeSafe Jev.
+                  </p>
+                </div>
+              </details>
+            </span>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

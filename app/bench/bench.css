@@ -1,0 +1,621 @@
+/* Build figure. Drawing styles from the anatomy skill's kit (kit/iso.css, MIT). Dark theme: the
+   palette of the "loop, as a machine" figure: dark solids, thin light lines, one warm lit accent.
+   Light theme: a line drawing in ink on paper, very light grey faces, the same lit accent
+   darkened (shared colours come from the page palette in index.html :root). */
+.iso {
+  --anatomy-page: #09090a;
+  --anatomy-card: var(--bg);
+  --anatomy-text: #bdbab2;
+  --anatomy-strong: var(--ink);
+  --anatomy-muted: #85827b;
+  --anatomy-paper: var(--bg);
+  --anatomy-face: #1d1b1a;
+  --anatomy-top: #1f1f23;
+  --anatomy-shade-0: #0f0f11;
+  --anatomy-shade-1: #131316;
+  --anatomy-shade-2: #18181b;
+  --anatomy-shade-3: #1c1c20;
+  --anatomy-lit-top: #3a2a22;
+  --anatomy-lit-shade: #2a1f1a;
+  --anatomy-hi: #e6e3dc;
+  --anatomy-mid: #85827c;
+  --anatomy-lo: #504e4a;
+  --anatomy-faint: #33322f;
+  --anatomy-lit: var(--lit);
+  --anatomy-halo: #000;
+  --anatomy-halo-opacity: 0.95;
+  --anatomy-dot: var(--ink);
+  /* the plate's soft light, its hairline ring and drop shadow; the hover caption */
+  --anatomy-glow-rgb: 255 255 255;
+  --anatomy-ring-rgb: 255 255 255;
+  --anatomy-drop: rgb(0 0 0 / 0.95);
+  --anatomy-caption: rgb(20 20 23 / 0.97);
+  --anatomy-weight: 0.65px;
+  --anatomy-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --anatomy-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+:root[data-theme='light'] .iso {
+  --anatomy-page: #efebe3;
+  --anatomy-text: #3d3a35;
+  --anatomy-muted: #6a655c;
+  --anatomy-paper: #faf8f3;
+  --anatomy-face: #f6efe8;
+  --anatomy-top: #fffefb;
+  --anatomy-shade-0: #dcd8d0;
+  --anatomy-shade-1: #e5e1da;
+  --anatomy-shade-2: #ece9e3;
+  --anatomy-shade-3: #f3f1ec;
+  --anatomy-lit-top: #fbe5d8;
+  --anatomy-lit-shade: #f2d5c4;
+  --anatomy-hi: #24221f;
+  --anatomy-mid: #6f6b63;
+  --anatomy-lo: #8c867b;
+  --anatomy-faint: #c9c3b8;
+  --anatomy-halo: #8a8274;
+  --anatomy-halo-opacity: 0.3;
+  --anatomy-ring-rgb: 28 26 23;
+  --anatomy-drop: rgb(90 74 50 / 0.35);
+  --anatomy-caption: rgb(255 253 248 / 0.97);
+}
+.iso-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.iso-svg path,
+.iso-svg circle,
+.iso-svg rect {
+  vector-effect: non-scaling-stroke;
+}
+.iso-fill {
+  fill: var(--anatomy-paper);
+  stroke: none;
+}
+.iso-solid[data-lit] > .iso-fill {
+  fill: var(--anatomy-face);
+}
+.iso-shade,
+.iso-top {
+  stroke: none;
+}
+.iso-shade[data-shade='0'] {
+  fill: var(--anatomy-shade-0);
+}
+.iso-shade[data-shade='1'] {
+  fill: var(--anatomy-shade-1);
+}
+.iso-shade[data-shade='2'] {
+  fill: var(--anatomy-shade-2);
+}
+.iso-shade[data-shade='3'] {
+  fill: var(--anatomy-shade-3);
+}
+.iso-top {
+  fill: var(--anatomy-top);
+}
+.iso-solid[data-lit] > .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+.iso-solid[data-lit] > .iso-shade {
+  fill: var(--anatomy-lit-shade);
+}
+.iso-solid[data-lit] > .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+.iso-halo {
+  fill: var(--anatomy-halo);
+  stroke: none;
+  filter: blur(9px);
+  opacity: var(--anatomy-halo-opacity);
+  transform: translateY(3px);
+}
+.iso-line {
+  fill: none;
+  stroke: var(--anatomy-lo);
+  stroke-width: var(--anatomy-weight);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.iso-line[data-tone='hi'] {
+  stroke: var(--anatomy-hi);
+}
+.iso-line[data-tone='mid'] {
+  stroke: var(--anatomy-mid);
+}
+.iso-line[data-tone='lo'] {
+  stroke: var(--anatomy-lo);
+}
+.iso-line[data-tone='faint'] {
+  stroke: var(--anatomy-faint);
+}
+.iso-line[data-tone='lit'] {
+  stroke: var(--anatomy-lit);
+}
+.iso-dots circle {
+  fill: var(--anatomy-dot);
+  stroke: none;
+  opacity: 0.32;
+}
+.iso-dots[data-tone='hi'] circle {
+  opacity: 0.85;
+}
+.iso-dots[data-tone='mid'] circle {
+  opacity: 0.45;
+}
+.iso-dots[data-tone='lo'] circle {
+  opacity: 0.22;
+}
+.iso-dots[data-tone='faint'] circle {
+  opacity: 0.12;
+}
+.iso-face-text {
+  fill: var(--anatomy-mid);
+  font-family: var(--anatomy-mono);
+  letter-spacing: 0.04em;
+}
+.iso-face-text[data-tone='hi'] {
+  fill: var(--anatomy-hi);
+}
+.tb-body {
+  fill: var(--anatomy-shade-2);
+  stroke: none;
+}
+.tb-shine {
+  fill: var(--anatomy-top);
+  stroke: none;
+}
+
+/* ---------- the card ---------- */
+.bench {
+  margin: 0 0 14px;
+}
+.bench-plate {
+  position: relative;
+  margin: 0 0 8px;
+  padding: 40px 18px 40px;
+  border-radius: 14px;
+  background:
+    radial-gradient(70% 60% at 50% 45%, rgb(var(--anatomy-glow-rgb) / 0.024), rgba(0, 0, 0, 0) 70%),
+    var(--anatomy-card);
+  box-shadow:
+    rgb(var(--anatomy-ring-rgb) / 0.11) 0 0 0 1px,
+    var(--anatomy-drop) 0 40px 90px -50px;
+  overflow: hidden;
+}
+.bench-corner {
+  position: absolute;
+  color: var(--anatomy-muted);
+  font-family: var(--anatomy-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bench-corner[data-corner='fig'] {
+  top: 16px;
+  left: 18px;
+}
+/* The rail width the bench makes room for, resolved to px (set --rail-width on the root). */
+.bench-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: var(--rail-width, 0px);
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.bench-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .bench-plate {
+    padding: 36px 6px 40px;
+  }
+  .bench-plate .iso-svg {
+    width: 116%;
+    margin: 0 -8%;
+  }
+}
+/* Tablets and small laptops (stacked): keep the figure to under half the screen height. */
+@media (min-width: 561px) {
+  .bench-view .iso-svg {
+    max-height: 46vh;
+  }
+}
+
+/* Wide landscape screens (WIDE_QUERY in bench.js): the figure is the playground, filling its
+   root; the drawing takes the region's shape and the bench is centred in what the rail leaves. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .bench {
+    height: 100%;
+    margin: 0;
+  }
+  .bench-plate {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+    padding: 48px 32px 44px;
+    border-radius: 0;
+    box-shadow: none;
+    background: radial-gradient(
+      55% 55% at 45% 48%,
+      rgb(var(--anatomy-glow-rgb) / 0.03),
+      rgba(0, 0, 0, 0) 70%
+    );
+  }
+  .bench-view {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+  .bench-view .iso-svg {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    max-height: none;
+  }
+  .bench-corner[data-corner='fig'] {
+    top: 22px;
+    left: 32px;
+  }
+}
+
+/* ---------- bays: each step's place on the bench is a button ---------- */
+.bench-bay {
+  cursor: pointer;
+  outline: none;
+}
+.bench-bay .bay-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+/* The bay's outside border: faint while empty, hidden around a filled part; on hover or focus it
+   brightens and thickens (the change is not carried by colour alone). */
+.bench-bay .bay-edge {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 0.65px;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition:
+    stroke 0.35s var(--anatomy-ease),
+    stroke-width 0.35s var(--anatomy-ease);
+}
+.bench-bay[data-empty] .bay-edge {
+  stroke: var(--anatomy-faint);
+}
+.bench-bay:hover .bay-edge {
+  stroke: var(--anatomy-hi);
+  stroke-width: 1.5px;
+}
+/* Keyboard focus: a ring that stays 2.5 screen px whatever the zoom, in the accent and the ink
+   (two strokes, so it shows on light and dark parts alike). */
+.bench-bay:focus-visible .bay-edge {
+  stroke: var(--accent);
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 0.6px var(--ink));
+}
+.bench-bay:focus-visible .bay-hit {
+  fill: rgb(var(--accent-rgb) / 0.1);
+}
+/* The "+" on a spot that adds another GPU or machine. */
+.bench-bay .bay-mark {
+  stroke: var(--anatomy-lo);
+  pointer-events: none;
+  transition:
+    stroke 0.35s var(--anatomy-ease),
+    stroke-width 0.35s var(--anatomy-ease);
+}
+.bench-bay:hover .bay-mark,
+.bench-bay:focus-visible .bay-mark {
+  stroke: var(--anatomy-hi);
+  stroke-width: 1.2px;
+}
+.bench-caption {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 3px;
+  max-width: 300px;
+  padding: 8px 11px 9px;
+  border-radius: 10px;
+  background: var(--anatomy-caption);
+  box-shadow:
+    0 0 0 1px rgb(var(--anatomy-ring-rgb) / 0.12),
+    0 16px 40px -16px var(--shadow);
+  color: var(--anatomy-text);
+  font-family: var(--anatomy-mono);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.bench-caption[hidden] {
+  display: none;
+}
+.bench-caption strong {
+  color: var(--anatomy-strong);
+  font-weight: 600;
+}
+.bench-caption-sub {
+  color: var(--anatomy-muted);
+}
+.bench-caption-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 7px;
+}
+.bench-caption-row svg {
+  width: 12px;
+  height: 9px;
+}
+.bench-caption-row span:last-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--anatomy-strong);
+}
+
+/* ---------- parts of the bench ---------- */
+.bench-well {
+  fill: var(--anatomy-shade-0);
+  stroke: var(--anatomy-faint);
+  stroke-width: 0.5px;
+}
+.bench-cell {
+  stroke: none;
+}
+.bench-cell[data-kind='w'] {
+  fill: var(--anatomy-hi);
+  opacity: 0.82;
+}
+.bench-cell[data-kind='kv'] {
+  fill: url(#bench-kv);
+}
+.bench-cell[data-kind='oh'] {
+  fill: url(#bench-oh);
+}
+.bench-cell[data-kind='os'] {
+  fill: url(#bench-os);
+}
+.bench-pat-kv {
+  fill: var(--anatomy-hi);
+}
+.bench-pat-bg {
+  fill: var(--anatomy-shade-3);
+}
+.bench-pat-line {
+  stroke: var(--anatomy-mid);
+  stroke-width: 0.7;
+}
+.bench-pat-faint {
+  stroke: var(--anatomy-lo);
+  stroke-width: 0.6;
+}
+/* Several models: each model's cells in its own pattern; its weights full strength, the cache it
+   reserves lighter, the cache it needs only at busy moments (95th percentile) lightest. */
+.bench-cell[data-m='0'] {
+  fill: var(--anatomy-hi);
+}
+.bench-cell[data-m='1'] {
+  fill: url(#bench-m1);
+}
+.bench-cell[data-m='2'] {
+  fill: url(#bench-m2);
+}
+.bench-cell[data-m='3'] {
+  fill: url(#bench-m3);
+}
+.bench-cell[data-m='4'] {
+  fill: url(#bench-m4);
+}
+.bench-cell[data-m='5'] {
+  fill: url(#bench-m5);
+}
+.bench-cell[data-p='w'] {
+  opacity: 0.88;
+}
+.bench-cell[data-p='r'] {
+  opacity: 0.5;
+}
+.bench-cell[data-p='b'] {
+  opacity: 0.28;
+}
+.bench-pat-ink {
+  stroke: var(--anatomy-hi);
+  stroke-width: 0.55;
+}
+.bench-well-over {
+  fill: none;
+}
+.bench-ghost {
+  opacity: 0.9;
+}
+/* Dashed outlines: where something is not (yet) on the machine (the parking area, overflow). */
+.bench-svg .iso-line[data-dashed] {
+  stroke-dasharray: 2.4 1.8;
+}
+/* A spare server node: an outline only (dashed) over a faint fill, so it reads as held back. */
+.bench-spare {
+  fill: var(--anatomy-face);
+  fill-opacity: 0.35;
+}
+.bench-svg [data-accent-for='spare'] .iso-line[data-dashed] {
+  stroke-width: 1.1px;
+}
+.bench-ghost .iso-fill,
+.bench-ghost .iso-top,
+.bench-ghost .iso-shade {
+  fill-opacity: 0.45;
+}
+/* Route scenes: the data-flow line between your device and the cloud runs (still under reduced
+   motion: dashed, not moving). */
+.bench-svg .bench-flow-line {
+  stroke-width: 1.4px;
+  stroke-dasharray: 3 2.4;
+  animation: bench-flow 1.6s linear infinite;
+}
+@keyframes bench-flow {
+  to {
+    stroke-dashoffset: -10.8;
+  }
+}
+.bench-svg[data-accent='route'] [data-accent-for~='route'] .iso-edge,
+.bench-svg[data-accent='device'] [data-accent-for~='device'] .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+.bench-screen {
+  fill: var(--anatomy-shade-0);
+}
+.bench-screen-ink {
+  fill: var(--anatomy-shade-3);
+  stroke: var(--anatomy-lo);
+  stroke-width: 0.5px;
+}
+.bench-port {
+  fill: var(--anatomy-shade-0);
+}
+.bench-led {
+  fill: var(--anatomy-shade-0);
+  stroke: var(--anatomy-lo);
+  stroke-width: 0.5px;
+}
+.bench-led[data-on='1'] {
+  fill: var(--anatomy-hi);
+  stroke: var(--anatomy-hi);
+}
+
+/* The one lit accent: the part the latest decision changed. */
+.bench-svg[data-accent='count'] [data-accent-for~='count'] .iso-edge,
+.bench-svg[data-accent='hw'] [data-accent-for~='hw'] .iso-edge,
+.bench-svg[data-accent='ram'] [data-accent-for~='ram'] .iso-edge,
+.bench-svg[data-accent='family'] [data-accent-for~='family'] .iso-edge,
+.bench-svg[data-accent='model'] [data-accent-for~='model'] .iso-edge,
+.bench-svg[data-accent='recipe'] [data-accent-for~='recipe'] .iso-edge,
+.bench-svg[data-accent='engine'] [data-accent-for~='engine'] .iso-edge,
+.bench-svg[data-accent='usage'] [data-accent-for~='usage'] .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+.bench-svg[data-accent='hw'] [data-accent-for~='hw'] .iso-top,
+.bench-svg[data-accent='ram'] [data-accent-for~='ram'] .iso-top,
+.bench-svg[data-accent='model'] [data-accent-for~='model'] .iso-top,
+.bench-svg[data-accent='recipe'] [data-accent-for~='recipe'] .iso-top,
+.bench-svg[data-accent='usage'] [data-accent-for~='usage'] .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+.bench-svg[data-accent='purpose'] [data-accent-for~='purpose'] .iso-face-text {
+  fill: var(--anatomy-lit);
+}
+/* Context changed: the KV cache cells are outlined (their fill stays the legend's pattern). */
+.bench-svg[data-accent='ctx'] .bench-cell[data-kind='kv'] {
+  stroke: var(--anatomy-lit);
+  stroke-width: 0.8px;
+}
+.bench-plate[data-hot] .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+.bench-plate[data-hot] .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+.bench-tip .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+.bench-tip .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+
+/* Focus (bench.focusPart): the part brought close stays bright, the rest steps back. */
+.bench-svg[data-focus]
+  .bench-parts
+  > .bench-part:not([data-focus-on]):not(.entering):not(.leaving) {
+  opacity: 0.5;
+}
+/* While zoomed, the drawing fades out toward the free region's edges (set by bench.js in px)
+   instead of being cut off by the frame or running under the rail. */
+.bench-svg[data-zoomed] {
+  --fade: 56px;
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--fx0, 0px),
+      #000 calc(var(--fx0, 0px) + var(--fade)),
+      #000 calc(var(--fx1, 100%) - var(--fade)),
+      transparent var(--fx1, 100%)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent var(--fy0, 0px),
+      #000 calc(var(--fy0, 0px) + var(--fade)),
+      #000 calc(var(--fy1, 100%) - var(--fade)),
+      transparent var(--fy1, 100%)
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--fx0, 0px),
+      #000 calc(var(--fx0, 0px) + var(--fade)),
+      #000 calc(var(--fx1, 100%) - var(--fade)),
+      transparent var(--fx1, 100%)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent var(--fy0, 0px),
+      #000 calc(var(--fy0, 0px) + var(--fade)),
+      #000 calc(var(--fy1, 100%) - var(--fade)),
+      transparent var(--fy1, 100%)
+    );
+  mask-composite: intersect;
+}
+/* The still copy of the bench seen from its old side, fading out while the bench turns. */
+.bench-ghost {
+  pointer-events: none;
+}
+
+/* Motion: parts drop in on a calm spring, leave by lifting out and fading. */
+.bench-part {
+  transition:
+    transform 0.75s cubic-bezier(0.34, 1.32, 0.64, 1),
+    opacity 0.45s ease;
+}
+.bench-part.entering {
+  transform: translateY(-22px);
+  opacity: 0;
+  transition: none;
+}
+/* A removed part: bench.js lifts it (a little up, slightly smaller toward its base, as if pulled
+   out of its socket) and fades it, frame by frame. */
+.bench-part.leaving {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition: none;
+}
+.bench-leave {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bench-part,
+  .bench-part.entering,
+  .bench-bay .bay-edge,
+  .bench-bay .bay-mark {
+    transition: none;
+  }
+  .bench-svg .bench-flow-line {
+    animation: none;
+  }
+}
