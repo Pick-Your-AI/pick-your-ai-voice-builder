@@ -330,15 +330,19 @@ export function createTour({ act, quiet, voice, values }) {
         el.classList.add('tour-spot');
         spots.push(el);
         // On a phone the page scrolls: bring the part into view (a no-op when it already is),
-        // clear of the bar above and of the reply and dock that stick to the bottom.
+        // clear of the bar above and of the reply and dock that stick to the bottom. A part taller
+        // than the room between them shows its top, where its heading and first controls are.
         const foot = document.querySelector('.dock')?.parentElement;
         const sticky = foot && getComputedStyle(foot).position === 'sticky';
-        document.documentElement.style.setProperty(
-          '--tour-foot',
-          `${sticky ? Math.ceil(foot.getBoundingClientRect().height) : 0}px`,
-        );
+        const footH = sticky ? Math.ceil(foot.getBoundingClientRect().height) : 0;
+        document.documentElement.style.setProperty('--tour-foot', `${footH}px`);
+        const room = innerHeight - (bar?.offsetHeight ?? 0) - footH;
+        const tall = narrow() && el.getBoundingClientRect().height > room;
         if (scroll)
-          el.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+          el.scrollIntoView({
+            block: tall ? 'start' : 'nearest',
+            behavior: reduced() ? 'auto' : 'smooth',
+          });
         break;
       }
     }

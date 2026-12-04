@@ -6,15 +6,15 @@ About 4½ minutes, 20 steps. Every reply on screen is the assistant's real templ
 
 ## 1. Before you start
 
-| Check       | How                                                                                                                                                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server      | `npm start`, then open `http://127.0.0.1:5180/` (or the tailnet address). A stale page after an update: reload with the cache off.                                                                                          |
-| Voice       | The speaker icon at the bottom left is **Voice on** after every reload. For a silent run, press it once (tooltip **Voice off**). The tour never speaks unless you tick **Read replies aloud** on the tour bar (paid voice). |
-| Keys        | `.env` with `ELEVENLABS_API_KEY` (speech in and out) and `TYPESAFE_API_KEY` (Jev) for the live version only. The tour and every click work without them.                                                                    |
-| Theme       | Moon / sun icon at the bottom right. Both themes are supported; light reads better on projectors.                                                                                                                           |
-| Screen      | 1920 × 1080 shows the speedometer (left), the figure and the options (right) side by side. On a phone the options sit below the figure and the page scrolls; the tour's notes start folded under **Notice ▸**.              |
-| Recording   | Every turn, clicked or spoken, is recorded to `app/sessions/<id>.jsonl` (local, gitignored). Delete the file after a public demo if you like.                                                                               |
-| Live prices | Rented-GPU and colocation prices refresh from United Compute, Watt & Rack and Coloprice when online. Offline, cards say "snapshot · <date>" and use the committed snapshot.                                                 |
+| Check       | How                                                                                                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Server      | `npm start`, then open `http://127.0.0.1:5180/` (or the tailnet address). A stale page after an update: reload with the cache off.                                                                                                                                                                     |
+| Voice       | The speaker icon at the bottom left is **Voice on** after every reload. For a silent run, press it once (tooltip **Voice off**). The tour never speaks unless you tick **Read replies aloud** on the tour bar (paid voice).                                                                            |
+| Keys        | `.env` with `ELEVENLABS_API_KEY` (speech in and out) and `TYPESAFE_API_KEY` (Jev) for the live version only. The tour and every click work without them.                                                                                                                                               |
+| Theme       | Moon / sun icon at the bottom right. Both themes are supported; light reads better on projectors.                                                                                                                                                                                                      |
+| Screen      | 1920 × 1080 shows the speedometer (left), the figure and the options (right) side by side. On a phone the options sit below the figure and the page scrolls; the tour's notes start folded under **Notice ▸**, and the reply keeps to a few lines (scroll it) so the step's ringed part stays in view. |
+| Recording   | Every turn, clicked or spoken, is recorded to `app/sessions/<id>.jsonl` (local, gitignored). Delete the file after a public demo if you like.                                                                                                                                                          |
+| Live prices | Rented-GPU and colocation prices refresh from United Compute, Watt & Rack and Coloprice when online. Offline, cards say "snapshot · <date>" and use the committed snapshot.                                                                                                                            |
 
 ## 2. Two ways to run it
 
@@ -56,7 +56,7 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 - **Say:** "Go back. She has a Mac too."
 - **Click:** close the source popover, Undo (←) once, then **Mac**.
-- **Notice:** undo brings back the device question and its reply exactly, with no new call to Jev or the voice; the counter beside the arrows; one suggested build for a Mac with the reason from the model card, memory marked as an estimate; **Show apps instead** stays offered.
+- **Notice:** undo brings back the device question and its reply exactly, with no new call to Jev or the voice; the counter beside the arrows; one pick for the Mac with the reason from the model card, memory marked as an estimate. The machine is an assumed base MacBook until the visitor names one: the note above the pick says more memory can be set later (step 6 does that). **Show apps instead** stays offered.
 
 ### 6. A bigger Mac, a bigger pick
 
@@ -72,17 +72,17 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 - **Notice:** under the dial, "at the start · ↓ … with 128K filled"; the reply suggests MLX's 8-bit KV cache with the exact flag (`--kv-bits 8`), the estimated gain, that MLX's docs give no quality note, and the trade-off (one request at a time).
 - **Numbers:** both speeds and the gain are **estimates**. The model is calibrated against published measurements (LOAD_MODEL.md §7), but the figures on screen are not measurements of this machine.
 
-### 8. Take the tip: an 8-bit KV cache
+### 8. Take the tip: a quantized KV cache
 
 - **Say:** "Yes, the 8-bit cache."
 - **Click:** **8-bit** in the KV-cache step.
-- **Notice:** the speed when full rises; Compare, Add model and the lab buttons under the dial (**How is this calculated?**, **What if…**, **Run it**, **Share**) come with the finished build.
+- **Notice:** the speed when full rises; **Compare with …** and **Add model** come with the finished build. The lab buttons under the dial (**How is this calculated?**, **What if…**, **Run it**, **Share**) were there since step 6: they need only a model and a machine.
 
 ### 9. What can it handle? The capacity map
 
 - **Say:** "What can it handle?"
 - **Click:** the map icon under the speedometer, then a cell (the tour picks one session at 64K: with the 8-bit cache MLX serves one session at a time, and the map shows the other rows as not fitting).
-- **Notice:** context across, sessions up; bands by pattern and number as well as colour; the memory limit; picking a cell sets context and sessions; the figure moves aside.
+- **Notice:** context across, sessions up; bands by pattern and number as well as colour; the memory limit; picking a cell sets context and sessions; the figure moves aside. If asked why the rows above read "doesn't fit" on a 128 GB Mac: the cell says it, MLX with a quantized KV cache serves one session at a time; it is the engine's limit, not memory.
 - **Numbers:** every cell is an **estimate**.
 
 ### 10. How is this calculated?
@@ -116,7 +116,7 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 ### 14. Unit economics and quality
 
 - **Click:** scroll the comparison to **Unit economics**, its **Break-even with an API** row, then **Quality**. On a phone the rented-GPU column is the one in view, so its chart shows.
-- **Notice:** cost per million output tokens at the stated use; **Break-even with an API**: a chart of $ a month against requests a day for the rented GPU (renting, solid; the cheapest API at this use, dashed; the crossing and what the option can serve, worded under it); cash over 1, 3 and 5 years; options whose inputs are missing (the Mac's power draw, hours of use) say "unknown" and name what is missing. Quality: the Epoch Capabilities Index, per task an independent score (LMArena, a leaderboard) beside the vendor's own number labelled vendor-reported, "no independent benchmark" or "vendor figures only" where that is all there is, and **This version**: what the chosen quantization costs, from a general study, not this model.
+- **Notice:** cost per million output tokens at the stated use; **Break-even with an API**: a chart of $ a month against requests a day for the rented GPU (renting, solid; the cheapest API at this use, dashed; the crossing and what the option can serve, worded under it). The reference API is the cheapest in the offers at this use, whatever its model (in this run a much smaller one), so read it as a price floor, not a like-for-like model. Cash over 1, 3 and 5 years; options whose inputs are missing (the Mac's power draw, hours of use) say "unknown" and name what is missing. Quality: the Epoch Capabilities Index, per task an independent score (LMArena, a leaderboard) beside the vendor's own number labelled vendor-reported, "no independent benchmark" or "vendor figures only" where that is all there is, and **This version**: what the chosen quantization costs, from a general study, not this model.
 - **Numbers:** cost and break-even are **estimates** built from **sourced** prices (rental per hour, API rates, electricity) and the use you stated; scores are **sourced** (Epoch AI, LMArena, model cards; source and date per score).
 
 ### 15. The data sheet
@@ -129,7 +129,7 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 - **Say:** "Start over. It's for our clinic: 40 people, 10 at the same time, patient data."
 - **Click:** Start over, **For a team or organisation**, **A team**, **An app**, then seats (40 is not a tile: type it, or say it), **10** at once, **Health or patient data**.
-- **Notice:** seats and people at once are separate; the one-time reminder never to share records.
+- **Notice:** seats and people at once are separate; the one-time reminder never to share records; the must-have chips (the next question) are ringed on the right.
 
 ### 17. A signed BAA, and the evidence panel
 
@@ -149,7 +149,7 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 - **Say:** "Keep patient data in-house and send the rest to an app. About 30/70."
 - **Click:** **A split**, the preset "restricted data on your own server, public text on an app", then **30 / 70**.
-- **Notice:** shares add up to 100%; each leg's cost follows its share; no leg falls back to the other; the own-server leg lists setups that meet the load.
+- **Notice:** shares add up to 100% and say which data goes where; each leg is priced on its own terms (the app leg per seat, for every seat, whatever its share; the own-server leg for the load it must carry); no leg falls back to the other; the own-server leg lists setups that meet the load.
 
 ### 20. Her phone again: notes that never leave it
 
@@ -179,13 +179,13 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 ## 5. When something is down
 
-| Down                               | What happens                                                                                                                                                        | What to do                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Jev (TypeSafe) or its key          | Spoken and typed turns show "Jev is disabled"; clicks keep working.                                                                                                 | Run the tour, or click through section 3.                                                    |
-| ElevenLabs (speech in or out)      | The talk button is disabled or the voice is silent; replies still appear in the conversation band.                                                                  | Type, click, or run the tour. Turn the voice off so no reply waits for audio.                |
-| Network                            | Live rental and colocation prices keep the snapshot ("snapshot · date"); source links and engine docs do not open. Break-even and cash rows use the snapshot rates. | Say "these are the committed snapshots, dated on each card".                                 |
-| The demo server                    | Nothing loads (it serves the page and records turns).                                                                                                               | `npm start`; on the shared machine restart the `voice-demo3` service instead of stopping it. |
-| A step's control is missing        | The tour commits the same click action where a step has no control on screen, or skips the part and says so.                                                        | Carry on; mention it if asked.                                                               |
-| A what-if left open                | The dial stays tagged "What-if preview: not applied" until it ends.                                                                                                 | **Back to my build**, or close the panel (×, Esc): the build was never changed.              |
-| The clipboard (Copy, Copy link)    | A browser that blocks the clipboard turns the button into "Select and copy".                                                                                        | Select the command or link by hand.                                                          |
-| A pop-up blocker on the data sheet | "Open printable sheet" falls back to downloading the SVG.                                                                                                           | Show the in-page preview instead.                                                            |
+| Down                               | What happens                                                                                                                                                        | What to do                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Jev (TypeSafe) or its key          | Spoken and typed turns show "Jev is disabled"; clicks keep working.                                                                                                 | Run the tour, or click through section 3.                                                           |
+| ElevenLabs (speech in or out)      | The talk button is disabled or the voice is silent; replies still appear in the conversation band.                                                                  | Type, click, or run the tour. Turn the voice off so no reply waits for audio.                       |
+| Network                            | Live rental and colocation prices keep the snapshot ("snapshot · date"); source links and engine docs do not open. Break-even and cash rows use the snapshot rates. | Say "these are the committed snapshots, dated on each card".                                        |
+| The demo server                    | Nothing loads (it serves the page and records turns).                                                                                                               | `npm start`; on the shared machine restart the `voice-builder-live` service instead of stopping it. |
+| A step's control is missing        | The tour commits the same click action where a step has no control on screen, or skips the part and says so.                                                        | Carry on; mention it if asked.                                                                      |
+| A what-if left open                | The dial stays tagged "What-if preview: not applied" until it ends.                                                                                                 | **Back to my build**, or close the panel (×, Esc): the build was never changed.                     |
+| The clipboard (Copy, Copy link)    | A browser that blocks the clipboard turns the button into "Select and copy".                                                                                        | Select the command or link by hand.                                                                 |
+| A pop-up blocker on the data sheet | "Open printable sheet" falls back to downloading the SVG.                                                                                                           | Show the in-page preview instead.                                                                   |

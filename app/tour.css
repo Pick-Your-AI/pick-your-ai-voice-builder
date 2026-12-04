@@ -334,6 +334,16 @@ html.touring {
   html.touring body {
     padding-top: var(--tour-h, 0px);
   }
+  /* The reply band sticks to the bottom and the bar to the top: during the tour the reply keeps
+     to a few lines (it scrolls), so the ringed part of the step has room between them. */
+  html.touring .orb {
+    min-height: 0;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  html.touring .orb-text {
+    max-height: 15vh;
+  }
   .tour-sheet {
     width: calc(100vw - 16px);
   }

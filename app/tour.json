@@ -62,7 +62,7 @@
       "caption": "Every turn leaves a frame: undo puts the build, the screen and that turn's reply back exactly, without asking the model or the voice again. From the device question, a Mac gets one pick that fits its memory, and the way out stays offered: show apps instead.",
       "notice": [
         "The counter beside the arrows shows where you are in the history; ← and → do the same when the tour is not running.",
-        "One suggested build, tagged SUGGESTED, with the reason taken from the model card; memory is an estimate and says so."
+        "One pick for an assumed MacBook, with the reason taken from the model card; a note says so and that more memory can be set later. Memory is an estimate and says so."
       ],
       "do": [
         { "click": ".src-pop:not([hidden]) .src-x", "optional": true },
@@ -97,7 +97,7 @@
       "id": "depth",
       "title": "Speed by conversation depth, and a KV-cache tip",
       "say": "MLX, with long conversations: 128K.",
-      "caption": "Speed drops as a conversation fills its context. The dial shows the start and, under it, the speed when a long conversation is full. With long conversations the reply suggests the engine's 8-bit KV cache, with the exact flag, the estimated gain and its trade-off.",
+      "caption": "Speed drops as a conversation fills its context. The dial shows the start and, under it, the speed when a long conversation is full. With long conversations the reply suggests the engine's quantized KV cache, with the exact flag, the estimated gain and its trade-off.",
       "notice": [
         "The line under the dial: at the start, and ↓ when the conversation is full.",
         "The tip says what the engine's own docs say about quality, and what the setting costs."
@@ -108,12 +108,12 @@
     },
     {
       "id": "kv",
-      "title": "Take the tip: an 8-bit KV cache",
+      "title": "Take the tip: a quantized KV cache",
       "say": "Yes, the 8-bit cache.",
-      "caption": "The build is complete. Choosing the 8-bit cache lifts the speed when a long conversation is full, live, from the same formulas.",
+      "caption": "The build is complete. Choosing the quantized cache lifts the speed when a long conversation is full, live, from the same formulas.",
       "notice": [
         "The KV-cache step keeps the tip beside the choice, trade-off in words.",
-        "Compare buttons, Add model and the lab buttons under the dial come with the finished build."
+        "Compare buttons and Add model come with the finished build; the lab buttons under the dial were there as soon as a model and a machine were known."
       ],
       "do": [{ "action": "set:kv:kv8" }],
       "spot": ["#speedo"],
@@ -126,7 +126,7 @@
       "caption": "Context across, sessions at once up. Each cell is banded by speed per session (fast, usable, slow, doesn't fit) by pattern and number, not colour alone, with the memory limit drawn. Picking a cell sets the context and sessions.",
       "notice": [
         "The figure moves aside to make room for the map.",
-        "Engine chips compare engines in place; every cell is an estimate."
+        "Rows above your build read “doesn't fit” here because MLX with a quantized KV cache serves a single session at a time; each cell says why. Every cell is an estimate."
       ],
       "do": [
         { "click": "#capmap-toggle" },
@@ -163,6 +163,8 @@
       ],
       "do": [
         { "click": "#lab-tools [data-lab='whatif']" },
+        { "wait": 600 },
+        { "scroll": "#lab input[data-w='ctx']", "block": "center", "optional": true },
         { "wait": 900 },
         { "slide": "#lab input[data-w='ctx']", "to": "max", "every": 1200 },
         { "wait": 6000, "read": true },
@@ -220,7 +222,7 @@
     {
       "id": "economics",
       "title": "Unit economics and quality",
-      "caption": "Further down, the same columns in money and quality: cost per million tokens at her use, a break-even chart against the cheapest API, cash over the years, then sourced benchmark scores per task and what the chosen version costs in quality.",
+      "caption": "Further down, the same columns in money and quality: cost per million tokens at her use, a break-even chart against the cheapest API at this use (a price floor: its model is not hers), cash over the years, then sourced benchmark scores per task and what the chosen version costs in quality.",
       "notice": [
         "The chart's crossing is worded under it; anything unknown is named, never drawn or summed as zero.",
         "Each score names its benchmark and source; a task without one says so."
@@ -254,7 +256,7 @@
       "say": "Give me its data sheet.",
       "caption": "Any finished build exports a one-page data sheet: isometric and plan views, a specifications table where every row is marked estimate or sourced, a block diagram with memory to scale, sources and assumptions.",
       "notice": [
-        "This preview is the exported sheet itself (A4).",
+        "This preview is the exported sheet itself, one printed page.",
         "Open it to print or save as PDF; Letter and square sizes are there too."
       ],
       "do": [
@@ -271,7 +273,7 @@
       "caption": "An organisation skips the personal questions. Seats are billed; people at the same moment size a server. Naming health data gets a one-time reminder never to share records here.",
       "notice": [
         "Seats and people at once are separate answers.",
-        "The data step asks for the kind of data, never the data."
+        "The data step asks for the kind of data, never the data; the must-haves come next (ringed)."
       ],
       "do": [
         { "close": "sheet" },
@@ -287,9 +289,15 @@
         { "wait": 700 },
         { "action": "set:peakConcurrency:10" },
         { "wait": 700 },
-        { "action": "set:dataClass:health" }
+        { "action": "set:dataClass:health" },
+        { "wait": 1200 },
+        {
+          "scroll": "#rail .rg:has([data-action^='set:requirements:'])",
+          "block": "start",
+          "optional": true
+        }
       ],
-      "spot": ["#rail"],
+      "spot": ["#rail .rg:has([data-action^='set:requirements:'])", "#rail"],
       "hold": 8
     },
     {
@@ -338,7 +346,7 @@
       "id": "hybrid",
       "title": "A hybrid split",
       "say": "Keep patient data in-house and send the rest to an app. About 30/70.",
-      "caption": "A split maps to legs: restricted data on your own server, public text on an app. The shares add up to the whole and each leg's cost follows its share. No leg falls back to the other.",
+      "caption": "A split maps to legs: restricted data on your own server, public text on an app. The shares add up to the whole and say which data goes where; each leg is priced on its own terms, an app per seat, a server for the load it carries. No leg falls back to the other.",
       "notice": [
         "The own-server leg lists setups that meet the load, cheapest first.",
         "Each setup has its own data sheet."
