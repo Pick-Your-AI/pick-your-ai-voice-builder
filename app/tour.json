@@ -222,7 +222,7 @@
     {
       "id": "economics",
       "title": "Unit economics and quality",
-      "caption": "Further down, the same columns in money and quality: cost per million tokens at her use, a break-even chart against the cheapest API at this use (a price floor: its model is not hers), cash over the years, then sourced benchmark scores per task and what the chosen version costs in quality.",
+      "caption": "Further down, the same columns in money and quality: cost per million tokens at her use, a break-even chart against an API serving the same model (another model's API only as a labelled price floor), cash over the years, then sourced scores per task and what the chosen version costs in quality.",
       "notice": [
         "The chart's crossing is worded under it; anything unknown is named, never drawn or summed as zero.",
         "Each score names its benchmark and source; a task without one says so."
@@ -273,7 +273,7 @@
       "caption": "An organisation skips the personal questions. Seats are billed; people at the same moment size a server. Naming health data gets a one-time reminder never to share records here.",
       "notice": [
         "Seats and people at once are separate answers.",
-        "The data step asks for the kind of data, never the data; the must-haves come next (ringed)."
+        "The data step asks for the kind of data, never the data; the must-haves come next (ringed), the BAA already locked on."
       ],
       "do": [
         { "close": "sheet" },
@@ -304,7 +304,7 @@
       "id": "baa",
       "title": "A signed BAA, and the evidence panel",
       "say": "We need a signed BAA.",
-      "caption": "A requirement filters team plans by the vendors' own statements. The evidence panel lists what is met with its source, what is missing, and the questions to ask. It is a checklist, never a compliance verdict.",
+      "caption": "Naming health data already made a signed BAA a must (its chip is locked on); saying it confirms it. Team plans are filtered by the vendors' own statements. The evidence panel lists what is met with its source, what is missing, and the questions to ask: a checklist, never a compliance verdict.",
       "notice": [
         "Plans without a confirmed BAA are left out or listed apart, each with the reason.",
         "A printable decision and evidence request comes from the same data."
@@ -346,7 +346,7 @@
       "id": "hybrid",
       "title": "A hybrid split",
       "say": "Keep patient data in-house and send the rest to an app. About 30/70.",
-      "caption": "A split maps to legs: restricted data on your own server, public text on an app. The shares add up to the whole and say which data goes where; each leg is priced on its own terms, an app per seat, a server for the load it carries. No leg falls back to the other.",
+      "caption": "A split maps to legs: restricted data on your own server, public text on an app. The shares add up to the whole and say which data goes where; each leg is priced on its own terms, an app per seat, a server for its share of the load. No leg falls back to the other.",
       "notice": [
         "The own-server leg lists setups that meet the load, cheapest first.",
         "Each setup has its own data sheet."

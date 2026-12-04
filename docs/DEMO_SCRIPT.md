@@ -116,7 +116,7 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 ### 14. Unit economics and quality
 
 - **Click:** scroll the comparison to **Unit economics**, its **Break-even with an API** row, then **Quality**. On a phone the rented-GPU column is the one in view, so its chart shows.
-- **Notice:** cost per million output tokens at the stated use; **Break-even with an API**: a chart of $ a month against requests a day for the rented GPU (renting, solid; the cheapest API at this use, dashed; the crossing and what the option can serve, worded under it). The reference API is the cheapest in the offers at this use, whatever its model (in this run a much smaller one), so read it as a price floor, not a like-for-like model. Cash over 1, 3 and 5 years; options whose inputs are missing (the Mac's power draw, hours of use) say "unknown" and name what is missing. Quality: the Epoch Capabilities Index, per task an independent score (LMArena, a leaderboard) beside the vendor's own number labelled vendor-reported, "no independent benchmark" or "vendor figures only" where that is all there is, and **This version**: what the chosen quantization costs, from a general study, not this model.
+- **Notice:** cost per million output tokens at the stated use; **Break-even with an API**: a chart of $ a month against requests a day for the rented GPU (renting, solid; the API, dashed; the crossing and what the option can serve, worded under it). When a hosted endpoint serves the same open model (here DeepInfra), the chart is against that endpoint's rates, so it is a like-for-like comparison. Only when no endpoint serves the model, or none of those has a usable rate, does it fall back to the cheapest model API, labelled as a different model and a price floor. Cash over 1, 3 and 5 years uses the same reference; options whose inputs are missing (the Mac's power draw, hours of use) say "unknown" and name what is missing. Quality: the Epoch Capabilities Index, per task an independent score (LMArena, a leaderboard) beside the vendor's own number labelled vendor-reported, "no independent benchmark" or "vendor figures only" where that is all there is, and **This version**: what the chosen quantization costs, from a general study, not this model.
 - **Numbers:** cost and break-even are **estimates** built from **sourced** prices (rental per hour, API rates, electricity) and the use you stated; scores are **sourced** (Epoch AI, LMArena, model cards; source and date per score).
 
 ### 15. The data sheet
@@ -129,12 +129,12 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 - **Say:** "Start over. It's for our clinic: 40 people, 10 at the same time, patient data."
 - **Click:** Start over, **For a team or organisation**, **A team**, **An app**, then seats (40 is not a tile: type it, or say it), **10** at once, **Health or patient data**.
-- **Notice:** seats and people at once are separate; the one-time reminder never to share records; the must-have chips (the next question) are ringed on the right.
+- **Notice:** seats and people at once are separate; the one-time reminder never to share records; the must-have chips (the next question) are ringed on the right, with **BAA (required for health data)** already on: naming health data makes it a must by itself. The reply still lists the BAA among the must-haves to pick; it is the same requirement, already set.
 
 ### 17. A signed BAA, and the evidence panel
 
 - **Say:** "We need a signed BAA."
-- **Click:** the **BAA** requirement chip; scroll to the evidence panel.
+- **Click:** the **BAA** chip is already on (locked by the health data); tapping it, or saying it, confirms it. Scroll to the evidence panel.
 - **Notice:** plans left out or listed apart with reasons; met / missing evidence with sources; the buyer questions; the printable decision and evidence request. It never says "compliant".
 - **Numbers:** seat prices **sourced**; BAA availability is **vendor_states** (what the vendor says on its own pages), never a verdict.
 
@@ -142,14 +142,14 @@ Each step: what to say, what to click if not speaking, and what to point at. "Nu
 
 - **Say:** "What if we buy servers instead? Qwen 3.5 122B, 16 at once, with a spare node."
 - **Click:** **Servers you buy**, **Qwen models**, **Qwen 3.5 122B**, **16** sessions, **one spare node**; scroll to the load panel.
-- **Notice:** capacity at the target and with one node down; the peak-load card on the figure (speed per user, the chance a request waits, reply time); up-front price for the nodes; energy lines; colocation shown as a market reference per kW-month, not a quote.
+- **Notice:** capacity at the target and with one node down; the peak-load card on the figure (speed per user, the chance a request waits, reply time); up-front price for the nodes, also spread over three years next to the monthly cost; energy lines; colocation shown as a market reference per kW-month, not a quote.
 - **Numbers:** load and power **estimates**; server list prices and electricity price **sourced** (with tariff and PUE assumptions labelled); colocation reference **sourced** (Coloprice / Watt & Rack, CC BY 4.0), the fee itself unknown until quoted.
 
 ### 19. A hybrid split
 
 - **Say:** "Keep patient data in-house and send the rest to an app. About 30/70."
 - **Click:** **A split**, the preset "restricted data on your own server, public text on an app", then **30 / 70**.
-- **Notice:** shares add up to 100% and say which data goes where; each leg is priced on its own terms (the app leg per seat, for every seat, whatever its share; the own-server leg for the load it must carry); no leg falls back to the other; the own-server leg lists setups that meet the load.
+- **Notice:** shares add up to 100% and say which data goes where; each leg is priced on its own terms (the app leg per seat, for every seat, whatever its share; the own-server leg sized for its share of the peak, which the reply states); no leg falls back to the other; the own-server leg lists setups that meet that load.
 
 ### 20. Her phone again: notes that never leave it
 
