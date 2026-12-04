@@ -1,0 +1,175 @@
+{
+  "source": {
+    "repository": "Pick-Your-AI/pick-your-ai-website",
+    "pull_request": 365,
+    "pull_request_url": "https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365",
+    "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+    "commit_time": "2026-12-04T00:20:16Z"
+  },
+  "files": {
+    "catalog": {
+      "path": "demo/voice-builder/catalog.json",
+      "git_blob": "e955ad9a730563e4ee552271e2ad077517cbbae0",
+      "sha256": "7d30ef8f87fc2219e1327d3f6999ca728508d2a0597c38006cdbf4b7693e43d6"
+    },
+    "electricity": {
+      "path": "demo/voice-builder/electricity.json",
+      "git_blob": "2b3e89cfe222e58acb2c59a54f016b494ab72d01",
+      "sha256": "01471de9af18ed35164e83512f31acc7b75f768de72537d1ff3ccb9cdbde15f9"
+    }
+  },
+  "contract": {
+    "repository": "Pick-Your-AI/pick-your-ai-research",
+    "commit": "01608126652bd67bafd61763039a2e2d9ffaf8e1",
+    "path": "contracts/v1",
+    "schema_version": "1.0.0"
+  },
+  "source_counts": {
+    "catalog.families": 7,
+    "catalog.needs": 6,
+    "catalog.devices": 5,
+    "catalog.models": 20,
+    "catalog.models.artifacts": 116,
+    "catalog.hardware": 12,
+    "catalog.hosts": 6,
+    "catalog.ram": 5,
+    "catalog.contexts": 4,
+    "catalog.engines": 5,
+    "catalog.usageProfiles": 5,
+    "catalog.assumptions.keys": 71,
+    "electricity.sources": 3,
+    "electricity.sources.entries": 95,
+    "electricity.zones": 88
+  },
+  "drift": "none (source counts equal source.json expected_counts)",
+  "reconciliation": [
+    {
+      "section": "models",
+      "source": 20,
+      "v1": 0,
+      "vnext": 20,
+      "v1_derived": {
+        "model_provider": 7
+      }
+    },
+    {
+      "section": "models.artifacts",
+      "source": 116,
+      "vnext_embedded": 116
+    },
+    {
+      "section": "hardware",
+      "source": 12,
+      "v1": 5,
+      "vnext": 12,
+      "note": "every entry is a vNext system; the GPU card of the 5 dedicated-memory entries is also a v1 accelerator"
+    },
+    {
+      "section": "hardware.price",
+      "source": 12,
+      "v1_rates": 3,
+      "vnext_rates": 5,
+      "unpriced": 4
+    },
+    {
+      "section": "engines",
+      "source": 5,
+      "v1": 0,
+      "vnext": 5
+    },
+    {
+      "section": "usageProfiles",
+      "source": 5,
+      "v1": 5,
+      "vnext": 0
+    },
+    {
+      "section": "hosts",
+      "source": 6,
+      "vnext": 6
+    },
+    {
+      "section": "families",
+      "source": 7,
+      "vnext": 7
+    },
+    {
+      "section": "needs",
+      "source": 6,
+      "vnext": 6
+    },
+    {
+      "section": "devices",
+      "source": 5,
+      "vnext": 5
+    },
+    {
+      "section": "ram",
+      "source": 5,
+      "vnext": 5
+    },
+    {
+      "section": "contexts",
+      "source": 4,
+      "vnext": 4
+    },
+    {
+      "section": "assumptions",
+      "source": 71,
+      "vnext_parameters": 48,
+      "note": "value, Note and Source keys grouped per parameter"
+    },
+    {
+      "section": "electricity.sources",
+      "source": 3,
+      "vnext": 3
+    },
+    {
+      "section": "electricity.entries",
+      "source": 95,
+      "vnext": 95
+    },
+    {
+      "section": "electricity.zones",
+      "source": 88,
+      "vnext": 88
+    }
+  ],
+  "v1": {
+    "catalog_items_by_kind": {
+      "accelerator": 5,
+      "model_provider": 7,
+      "workload": 5
+    },
+    "pricebook_rates": 3
+  },
+  "vnext": {
+    "records_by_kind": {
+      "context_option": 4,
+      "device_archetype": 5,
+      "estimator_parameter_set": 1,
+      "host_platform": 6,
+      "inference_engine": 5,
+      "model": 20,
+      "model_family": 7,
+      "need": 6,
+      "ram_option": 5,
+      "system": 12
+    },
+    "records_by_class": {
+      "estimator_parameters": 1,
+      "placeholder": 6,
+      "real_record": 36,
+      "reference_class": 6,
+      "ui_vocabulary": 22
+    },
+    "models_missing_v1_fields": [
+      "max_output_tokens",
+      "modalities_in",
+      "modalities_out"
+    ],
+    "engines_missing_v1_fields": [
+      "supported_precisions"
+    ]
+  }
+}

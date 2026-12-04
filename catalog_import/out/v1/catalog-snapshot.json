@@ -1,0 +1,1319 @@
+{
+  "schema_version": "1.0.0",
+  "id": "voice-builder.catalog.c920729b48b5",
+  "revision": 1,
+  "captured_at": "2026-12-04T00:20:16Z",
+  "items": [
+    {
+      "schema_version": "1.0.0",
+      "id": "cat.model_provider.qwen",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "Qwen (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/Qwen",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of Qwen/Qwen3.8-2.4T-A95B, Qwen/Qwen-AgentWorld-35B-A3B, Qwen/Qwen3-Coder-Next, Qwen/Qwen3-Next-80B-A3B-Instruct, Qwen/Qwen3.8-27B, Qwen/Qwen3.8-Flash-Next, Qwen/Qwen3.6-35B-A3B, Qwen/Qwen3.5-9B, Qwen/Qwen3.5-122B-A10B"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/0",
+          "/models/1",
+          "/models/2",
+          "/models/3",
+          "/models/4",
+          "/models/5",
+          "/models/6",
+          "/models/7",
+          "/models/8"
+        ],
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t1-provider-qwen.json",
+            "target_id": "cat.model_provider.qwen",
+            "target_version": "2026-10-16",
+            "relation": "same_entity_earlier_version"
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.openai-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "openai (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/openai",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of openai/gpt-oss-20b, openai/gpt-oss-120b"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/9",
+          "/models/10"
+        ],
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t1-provider-openai.json",
+            "target_id": "cat.model_provider.openai",
+            "relation": "same_organisation_different_offering",
+            "note": "research record is the OpenAI API provider; this is the open-weight publisher on Hugging Face"
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.google-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "google (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/google",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of google/gemma-4-31B-it, google/gemma-4-26B-A4B-it, google/gemma-4-E4B-it"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/11",
+          "/models/12",
+          "/models/13"
+        ],
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t1-provider-google.json",
+            "target_id": "cat.model_provider.google",
+            "relation": "same_organisation_different_offering",
+            "note": "research record is the Gemini API; this is the Gemma publisher on Hugging Face"
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.meta-llama-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "meta-llama (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/meta-llama",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of meta-llama/Llama-3.3-70B-Instruct, meta-llama/Llama-4-Scout-17B-16E-Instruct"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/14",
+          "/models/15"
+        ],
+        "x_crosswalk": []
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.mistralai-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "mistralai (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/mistralai",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of mistralai/Mistral-Small-3.2-24B-Instruct-2506, mistralai/Mistral-Small-4-119B-2603"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/16",
+          "/models/17"
+        ],
+        "x_crosswalk": []
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.microsoft-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "microsoft (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/microsoft",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of microsoft/phi-4"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/18"
+        ],
+        "x_crosswalk": []
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.model_provider.deepseek-ai-hf",
+      "kind": "model_provider",
+      "tier": "T1",
+      "name": "deepseek-ai (Hugging Face model publisher)",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {},
+      "description": "Publisher of open-weight model repositories cited by the voice-builder catalog. Derived from the owner of each model repository; no API offering is implied.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/models at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://huggingface.co/deepseek-ai",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): repository owner of deepseek-ai/DeepSeek-V4.1-Flash-1017"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/models"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_source_models": [
+          "/models/19"
+        ],
+        "x_crosswalk": []
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "nvidia-geforce-rtx-5090",
+      "kind": "accelerator",
+      "tier": "T2",
+      "name": "NVIDIA GeForce RTX 5090",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "accelerator_type": "gpu",
+        "vendor": "NVIDIA",
+        "model_name": "GeForce RTX 5090",
+        "vram_gb": 32,
+        "backends": [
+          "cuda"
+        ],
+        "precisions": [
+          "bf16",
+          "fp16"
+        ],
+        "rated_power_w": 575,
+        "interconnect": "pcie"
+      },
+      "description": "GPU card facts from the voice-builder catalog (website PR #365). Advertised memory, peak bandwidth and peak tensor rate are vendor ratings, not measured fit or speed.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/hardware/0 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02)"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02); PCIe link"
+        },
+        {
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): FP16/BF16 tensor rate (precisions); rated power"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/hardware/0",
+          "source_id": "desktop5090"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_memory_bandwidth_gb_s": {
+          "value": 1792,
+          "unit": "GB/s",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/",
+          "checked": "2026-12-02",
+          "note": "vendor-stated peak memory bandwidth (per GPU where the machine has several)",
+          "source_pointer": "/hardware/0/gpuBandwidthGBs"
+        },
+        "x_peak_dense_fp16_tflops": {
+          "value": 209.5,
+          "unit": "TFLOPS",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked": "2026-12-02",
+          "note": "Peak dense FP16/BF16 tensor TFLOPS with FP32 accumulate (whitepaper Appendix A; 419 with sparsity)",
+          "source_pointer": "/hardware/0/tflopsFp16"
+        },
+        "x_derived_fields": {
+          "spec.precisions": "bf16/fp16 from the cited FP16/BF16 tensor-rate source; other precisions not stated in the voice-builder catalog",
+          "spec.backends": "catalog backends list mapped to v1 enum"
+        },
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t2-compute-nvidia-geforce-rtx-5090-2026-10-18.json",
+            "target_id": "nvidia-geforce-rtx-5090",
+            "target_version": "2026-10-18",
+            "relation": "same_entity_earlier_version"
+          },
+          {
+            "target": "Pick-Your-AI/pick-your-ai-hardware#2@27969803ab491435f59d1fb87a26ff5d9edea21d:catalog/proposed/gpu/nvidia-rtx-5090-fe.json",
+            "target_id": "nvidia-rtx-5090-fe",
+            "relation": "board_variant_of"
+          }
+        ],
+        "x_proposals": [
+          "P4"
+        ],
+        "x_pcie_link": {
+          "value": {
+            "gen": 5,
+            "lanes": 16
+          },
+          "metric_class": "spec",
+          "basis": "inferred",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+          "checked": "2026-12-03",
+          "note": "spec table 'PCI Express Gen 5'; x16 is the card's edge connector [inferred]",
+          "source_pointer": "/hardware/0/gpuLink"
+        }
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "nvidia-geforce-rtx-4090",
+      "kind": "accelerator",
+      "tier": "T2",
+      "name": "NVIDIA GeForce RTX 4090",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "accelerator_type": "gpu",
+        "vendor": "NVIDIA",
+        "model_name": "GeForce RTX 4090",
+        "vram_gb": 24,
+        "backends": [
+          "cuda"
+        ],
+        "precisions": [
+          "bf16",
+          "fp16"
+        ],
+        "rated_power_w": 450,
+        "interconnect": "pcie"
+      },
+      "description": "GPU card facts from the voice-builder catalog (website PR #365). Advertised memory, peak bandwidth and peak tensor rate are vendor ratings, not measured fit or speed.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/hardware/2 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02); PCIe link"
+        },
+        {
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02)"
+        },
+        {
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): FP16/BF16 tensor rate (precisions); rated power"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/hardware/2",
+          "source_id": "desktop4090"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_memory_bandwidth_gb_s": {
+          "value": 1008,
+          "unit": "GB/s",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/",
+          "checked": "2026-12-02",
+          "note": "vendor-stated peak memory bandwidth (per GPU where the machine has several)",
+          "source_pointer": "/hardware/2/gpuBandwidthGBs"
+        },
+        "x_peak_dense_fp16_tflops": {
+          "value": 165.2,
+          "unit": "TFLOPS",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked": "2026-12-02",
+          "note": "Peak dense FP16/BF16 tensor TFLOPS with FP32 accumulate (RTX Blackwell whitepaper Appendix A, RTX 4090 column; 330.4 with sparsity)",
+          "source_pointer": "/hardware/2/tflopsFp16"
+        },
+        "x_derived_fields": {
+          "spec.precisions": "bf16/fp16 from the cited FP16/BF16 tensor-rate source; other precisions not stated in the voice-builder catalog",
+          "spec.backends": "catalog backends list mapped to v1 enum"
+        },
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t2-compute-nvidia-geforce-rtx-4090-2026-10-18.json",
+            "target_id": "nvidia-geforce-rtx-4090",
+            "target_version": "2026-10-18",
+            "relation": "same_entity_earlier_version"
+          }
+        ],
+        "x_proposals": [
+          "P4"
+        ],
+        "x_pcie_link": {
+          "value": {
+            "gen": 4,
+            "lanes": 16
+          },
+          "metric_class": "spec",
+          "basis": "inferred",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4090/",
+          "checked": "2026-12-03",
+          "note": "spec table 'PCI Express Gen 4'; x16 is the card's edge connector [inferred]",
+          "source_pointer": "/hardware/2/gpuLink"
+        }
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "nvidia-geforce-rtx-5080",
+      "kind": "accelerator",
+      "tier": "T2",
+      "name": "NVIDIA GeForce RTX 5080",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "accelerator_type": "gpu",
+        "vendor": "NVIDIA",
+        "model_name": "GeForce RTX 5080",
+        "vram_gb": 16,
+        "backends": [
+          "cuda"
+        ],
+        "precisions": [
+          "bf16",
+          "fp16"
+        ],
+        "rated_power_w": 360,
+        "interconnect": "pcie"
+      },
+      "description": "GPU card facts from the voice-builder catalog (website PR #365). Advertised memory, peak bandwidth and peak tensor rate are vendor ratings, not measured fit or speed.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/hardware/3 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02)"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5080/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02); PCIe link"
+        },
+        {
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): FP16/BF16 tensor rate (precisions); rated power"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/hardware/3",
+          "source_id": "desktop5080"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_memory_bandwidth_gb_s": {
+          "value": 960,
+          "unit": "GB/s",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/",
+          "checked": "2026-12-02",
+          "note": "vendor-stated peak memory bandwidth (per GPU where the machine has several)",
+          "source_pointer": "/hardware/3/gpuBandwidthGBs"
+        },
+        "x_peak_dense_fp16_tflops": {
+          "value": 112.6,
+          "unit": "TFLOPS",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf",
+          "checked": "2026-12-02",
+          "note": "Peak dense FP16/BF16 tensor TFLOPS with FP32 accumulate (whitepaper Appendix A; 225.1 with sparsity)",
+          "source_pointer": "/hardware/3/tflopsFp16"
+        },
+        "x_derived_fields": {
+          "spec.precisions": "bf16/fp16 from the cited FP16/BF16 tensor-rate source; other precisions not stated in the voice-builder catalog",
+          "spec.backends": "catalog backends list mapped to v1 enum"
+        },
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t2-compute-nvidia-geforce-rtx-5080-2026-10-18.json",
+            "target_id": "nvidia-geforce-rtx-5080",
+            "target_version": "2026-10-18",
+            "relation": "same_entity_earlier_version"
+          }
+        ],
+        "x_proposals": [
+          "P4"
+        ],
+        "x_pcie_link": {
+          "value": {
+            "gen": 5,
+            "lanes": 16
+          },
+          "metric_class": "spec",
+          "basis": "inferred",
+          "source_uri": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5080/",
+          "checked": "2026-12-03",
+          "note": "spec table 'PCI Express Gen 5'; x16 is the card's edge connector [inferred]",
+          "source_pointer": "/hardware/3/gpuLink"
+        }
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "nvidia-rtx-pro-6000-blackwell-workstation",
+      "kind": "accelerator",
+      "tier": "T2",
+      "name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "accelerator_type": "gpu",
+        "vendor": "NVIDIA",
+        "model_name": "RTX PRO 6000 Blackwell Workstation Edition",
+        "vram_gb": 96,
+        "backends": [
+          "cuda"
+        ],
+        "precisions": [
+          "bf16",
+          "fp16"
+        ],
+        "rated_power_w": 600,
+        "interconnect": "pcie"
+      },
+      "description": "GPU card facts from the voice-builder catalog (website PR #365). Advertised memory, peak bandwidth and peak tensor rate are vendor ratings, not measured fit or speed.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/hardware/4 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02)"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): FP16/BF16 tensor rate (precisions)"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/content/dam/en-zz/Solutions/data-center/rtx-pro-6000-blackwell-workstation-edition/workstation-blackwell-rtx-pro-6000-workstation-edition-nvidia-us-3519208-web.pdf",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): rated power; PCIe link"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/hardware/4",
+          "source_id": "pro6000"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_memory_bandwidth_gb_s": {
+          "value": 1792,
+          "unit": "GB/s",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/",
+          "checked": "2026-12-02",
+          "note": "vendor-stated peak memory bandwidth (per GPU where the machine has several)",
+          "source_pointer": "/hardware/4/gpuBandwidthGBs"
+        },
+        "x_peak_dense_fp16_tflops": {
+          "value": 503.8,
+          "unit": "TFLOPS",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf",
+          "checked": "2026-12-02",
+          "note": "Peak dense FP16/BF16 tensor TFLOPS with FP32 accumulate, Workstation Edition (RTX PRO Blackwell whitepaper Appendix A; 1,007.6 with sparsity)",
+          "source_pointer": "/hardware/4/tflopsFp16"
+        },
+        "x_derived_fields": {
+          "spec.precisions": "bf16/fp16 from the cited FP16/BF16 tensor-rate source; other precisions not stated in the voice-builder catalog",
+          "spec.backends": "catalog backends list mapped to v1 enum"
+        },
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-research@01608126652bd67bafd61763039a2e2d9ffaf8e1:catalog/proposals/t2-compute-nvidia-rtx-pro-6000-blackwell-workstation-2026-10-18.json",
+            "target_id": "nvidia-rtx-pro-6000-blackwell-workstation",
+            "target_version": "2026-10-18",
+            "relation": "same_entity_earlier_version"
+          },
+          {
+            "target": "Pick-Your-AI/pick-your-ai-hardware#2@27969803ab491435f59d1fb87a26ff5d9edea21d:catalog/proposed/gpu/nvidia-rtx-pro-6000-blackwell-workstation.json",
+            "target_id": "nvidia-rtx-pro-6000-blackwell-workstation",
+            "relation": "same_entity"
+          }
+        ],
+        "x_proposals": [
+          "P4"
+        ],
+        "x_pcie_link": {
+          "value": {
+            "gen": 5,
+            "lanes": 16
+          },
+          "metric_class": "spec",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/content/dam/en-zz/Solutions/data-center/rtx-pro-6000-blackwell-workstation-edition/workstation-blackwell-rtx-pro-6000-workstation-edition-nvidia-us-3519208-web.pdf",
+          "checked": "2026-12-03",
+          "note": "p.3 'System Interface PCIe 5.0 x16'",
+          "source_pointer": "/hardware/4/gpuLink"
+        }
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "nvidia-rtx-pro-6000-blackwell-server",
+      "kind": "accelerator",
+      "tier": "T2",
+      "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "accelerator_type": "gpu",
+        "vendor": "NVIDIA",
+        "model_name": "RTX PRO 6000 Blackwell Server Edition",
+        "vram_gb": 96,
+        "backends": [
+          "cuda"
+        ],
+        "precisions": [
+          "bf16",
+          "fp16"
+        ],
+        "rated_power_w": 600,
+        "interconnect": "pcie"
+      },
+      "description": "GPU card facts from the voice-builder catalog (website PR #365). Advertised memory, peak bandwidth and peak tensor rate are vendor ratings, not measured fit or speed.",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/hardware/9 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02); FP16/BF16 tensor rate (precisions); rated power"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/data-center/products/rtx-pro-server/",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02)"
+        },
+        {
+          "source_uri": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-family/",
+          "checked_at": "2026-12-03T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-03): PCIe link"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/hardware/9",
+          "source_id": "rtxproserver"
+        },
+        "x_record_class": "real_record",
+        "x_source_checked": "2026-12-02",
+        "x_memory_bandwidth_gb_s": {
+          "value": 1597,
+          "unit": "GB/s",
+          "metric_class": "theoretical_peak",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+          "checked": "2026-12-02",
+          "note": "vendor-stated peak memory bandwidth (per GPU where the machine has several)",
+          "source_pointer": "/hardware/9/gpuBandwidthGBs"
+        },
+        "x_peak_dense_fp16_tflops": {
+          "value": 500,
+          "unit": "TFLOPS",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "source_uri": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+          "checked": "2026-12-02",
+          "note": "[assumption] NVIDIA's quick specs give FP16/BF16 Tensor 1 PFLOP per GPU without saying whether that includes sparsity; NVIDIA's other RTX PRO 6000 figures double with sparsity (Workstation Edition 503.8 dense, 1,007.6 sparse), so half is used as the dense rate",
+          "source_pointer": "/hardware/9/tflopsFp16"
+        },
+        "x_derived_fields": {
+          "spec.precisions": "bf16/fp16 from the cited FP16/BF16 tensor-rate source; other precisions not stated in the voice-builder catalog",
+          "spec.backends": "catalog backends list mapped to v1 enum"
+        },
+        "x_crosswalk": [
+          {
+            "target": "Pick-Your-AI/pick-your-ai-hardware#2@27969803ab491435f59d1fb87a26ff5d9edea21d:catalog/proposed/gpu/nvidia-rtx-pro-6000-blackwell-server.json",
+            "target_id": "nvidia-rtx-pro-6000-blackwell-server",
+            "relation": "same_entity"
+          }
+        ],
+        "x_proposals": [
+          "P4"
+        ],
+        "x_pcie_link": {
+          "value": {
+            "gen": 5,
+            "lanes": 16
+          },
+          "metric_class": "spec",
+          "basis": "published",
+          "source_uri": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-family/",
+          "checked": "2026-12-03",
+          "note": "series table 'Graphics Bus' PCIe 5.0 x16; the server's host board, CPUs, memory population and GPU switch topology are the vendor's choice and not in the catalog",
+          "source_pointer": "/hardware/9/gpuLink"
+        }
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.workload.chat",
+      "kind": "workload",
+      "tier": "T0",
+      "name": "Chat usage profile",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "workload_type": "chat",
+        "modalities": [
+          "text"
+        ],
+        "avg_input_tokens": 1155,
+        "avg_output_tokens": 211
+      },
+      "description": "Prompt (with history) and reply sizes are the means of Azure's conversation trace (19,366 requests, 2023-11-16). [assumption] 60 s of reading and typing between requests; no prefix-cache credit",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/usageProfiles/0 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2023.md",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): Prompt (with history) and reply sizes are the means of Azure's conversation trace (19,366 requests, 2023-11-16)."
+        },
+        {
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "estimated",
+          "notes": "[assumption] 60 s of reading and typing between requests; no prefix-cache credit"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/usageProfiles/0",
+          "source_id": "chat"
+        },
+        "x_record_class": "workload_profile",
+        "x_source_checked": "2026-12-02",
+        "x_token_basis": {
+          "value": {
+            "avg_input_tokens": 1155,
+            "avg_output_tokens": 211
+          },
+          "metric_class": "observed",
+          "basis": "published",
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2023.md",
+          "checked": "2026-12-02",
+          "note": "Prompt (with history) and reply sizes are the means of Azure's conversation trace (19,366 requests, 2023-11-16).",
+          "source_pointer": "/usageProfiles/0"
+        },
+        "x_cached_input_share": {
+          "value": 0,
+          "unit": "share of prompt tokens",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/0/cachedShare"
+        },
+        "x_think_seconds": {
+          "value": 60,
+          "unit": "s between requests",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/0/thinkSeconds"
+        },
+        "x_derived_fields": {
+          "spec.modalities": "text: the profile is token counts of text LLM requests; the source has no modality field",
+          "spec.workload_type": "profile id 'chat' mapped to the v1 enum"
+        },
+        "x_proposals": [
+          "V-WORKLOAD"
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.workload.completion",
+      "kind": "workload",
+      "tier": "T0",
+      "name": "Code completion usage profile",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "workload_type": "completion",
+        "modalities": [
+          "text"
+        ],
+        "avg_input_tokens": 2048,
+        "avg_output_tokens": 28
+      },
+      "description": "Prompt and completion sizes are the means of Azure's code trace (8,819 requests, 2023-11-16). [assumption] one request per 10 s of typing; no prefix-cache credit",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/usageProfiles/1 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2023.md",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): Prompt and completion sizes are the means of Azure's code trace (8,819 requests, 2023-11-16)."
+        },
+        {
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "estimated",
+          "notes": "[assumption] one request per 10 s of typing; no prefix-cache credit"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/usageProfiles/1",
+          "source_id": "completion"
+        },
+        "x_record_class": "workload_profile",
+        "x_source_checked": "2026-12-02",
+        "x_token_basis": {
+          "value": {
+            "avg_input_tokens": 2048,
+            "avg_output_tokens": 28
+          },
+          "metric_class": "observed",
+          "basis": "published",
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2023.md",
+          "checked": "2026-12-02",
+          "note": "Prompt and completion sizes are the means of Azure's code trace (8,819 requests, 2023-11-16).",
+          "source_pointer": "/usageProfiles/1"
+        },
+        "x_cached_input_share": {
+          "value": 0,
+          "unit": "share of prompt tokens",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/1/cachedShare"
+        },
+        "x_think_seconds": {
+          "value": 10,
+          "unit": "s between requests",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/1/thinkSeconds"
+        },
+        "x_derived_fields": {
+          "spec.modalities": "text: the profile is token counts of text LLM requests; the source has no modality field",
+          "spec.workload_type": "profile id 'completion' mapped to the v1 enum"
+        },
+        "x_proposals": [
+          "V-WORKLOAD"
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.workload.agent",
+      "kind": "workload",
+      "tier": "T0",
+      "name": "Coding agent usage profile",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "workload_type": "agentic",
+        "modalities": [
+          "text"
+        ],
+        "avg_input_tokens": 67890,
+        "avg_output_tokens": 528
+      },
+      "description": "Per model call, GitHub Copilot coding-agent traces (June 1–7, 2026; 9.3M calls): 631.4B prompt tokens of which 540.95B cached, 4.91B completion tokens. [assumption] 5 s of tool work between calls, and a local engine's prefix cache hits as often as Copilot's",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/usageProfiles/2 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/GitHubCopilotCodingAgentDataset2026.md",
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "unverified",
+          "notes": "Cited by the voice-builder catalog (checked 2026-12-02): Per model call, GitHub Copilot coding-agent traces (June 1–7, 2026; 9.3M calls): 631.4B prompt tokens of which 540.95B cached, 4.91B completion tokens."
+        },
+        {
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "estimated",
+          "notes": "[assumption] 5 s of tool work between calls, and a local engine's prefix cache hits as often as Copilot's"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/usageProfiles/2",
+          "source_id": "agent"
+        },
+        "x_record_class": "workload_profile",
+        "x_source_checked": "2026-12-02",
+        "x_token_basis": {
+          "value": {
+            "avg_input_tokens": 67890,
+            "avg_output_tokens": 528
+          },
+          "metric_class": "observed",
+          "basis": "published",
+          "source_uri": "https://github.com/Azure/AzurePublicDataset/blob/master/GitHubCopilotCodingAgentDataset2026.md",
+          "checked": "2026-12-02",
+          "note": "Per model call, GitHub Copilot coding-agent traces (June 1–7, 2026; 9.3M calls): 631.4B prompt tokens of which 540.95B cached, 4.91B completion tokens.",
+          "source_pointer": "/usageProfiles/2"
+        },
+        "x_cached_input_share": {
+          "value": 0.857,
+          "unit": "share of prompt tokens",
+          "metric_class": "observed",
+          "basis": "published",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/2/cachedShare"
+        },
+        "x_think_seconds": {
+          "value": 5,
+          "unit": "s between requests",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/2/thinkSeconds"
+        },
+        "x_derived_fields": {
+          "spec.modalities": "text: the profile is token counts of text LLM requests; the source has no modality field",
+          "spec.workload_type": "profile id 'agent' mapped to the v1 enum"
+        },
+        "x_proposals": [
+          "V-WORKLOAD"
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.workload.rag",
+      "kind": "workload",
+      "tier": "T0",
+      "name": "Documents (RAG) usage profile",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "workload_type": "rag",
+        "modalities": [
+          "text"
+        ],
+        "avg_input_tokens": 8000,
+        "avg_output_tokens": 300
+      },
+      "description": "[assumption] retrieved passages make an 8,000-token prompt, a 300-token answer, 90 s between questions; no sourced survey found",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/usageProfiles/3 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "estimated",
+          "notes": "[assumption] retrieved passages make an 8,000-token prompt, a 300-token answer, 90 s between questions; no sourced survey found"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/usageProfiles/3",
+          "source_id": "rag"
+        },
+        "x_record_class": "workload_profile",
+        "x_source_checked": "2026-12-02",
+        "x_token_basis": {
+          "value": {
+            "avg_input_tokens": 8000,
+            "avg_output_tokens": 300
+          },
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/3"
+        },
+        "x_cached_input_share": {
+          "value": 0,
+          "unit": "share of prompt tokens",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/3/cachedShare"
+        },
+        "x_think_seconds": {
+          "value": 90,
+          "unit": "s between requests",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/3/thinkSeconds"
+        },
+        "x_derived_fields": {
+          "spec.modalities": "text: the profile is token counts of text LLM requests; the source has no modality field",
+          "spec.workload_type": "profile id 'rag' mapped to the v1 enum"
+        },
+        "x_proposals": [
+          "V-WORKLOAD"
+        ]
+      }
+    },
+    {
+      "schema_version": "1.0.0",
+      "id": "voice-builder.workload.batch",
+      "kind": "workload",
+      "tier": "T0",
+      "name": "Batch jobs usage profile",
+      "version": "2026-12-02",
+      "status": "active",
+      "billing_class": "unknown",
+      "spec": {
+        "workload_type": "batch",
+        "modalities": [
+          "text"
+        ],
+        "avg_input_tokens": 1000,
+        "avg_output_tokens": 500
+      },
+      "description": "[assumption] each user is a worker sending the next request as soon as the last one ends (always busy)",
+      "provenance": [
+        {
+          "source_uri": "https://github.com/Pick-Your-AI/pick-your-ai-website/blob/c920729b48b5c2c664f97e90a70829f09976bc5e/demo/voice-builder/catalog.json",
+          "checked_at": "2026-12-04T00:20:16Z",
+          "verification_status": "unverified",
+          "notes": "Imported from demo/voice-builder/catalog.json#/usageProfiles/4 at website commit c920729b48b5c2c664f97e90a70829f09976bc5e (PR #365); checked_at is that commit time."
+        },
+        {
+          "checked_at": "2026-12-02T00:00:00Z",
+          "verification_status": "estimated",
+          "notes": "[assumption] each user is a worker sending the next request as soon as the last one ends (always busy)"
+        }
+      ],
+      "updated_at": "2026-12-02T00:00:00Z",
+      "extensions": {
+        "x_source": {
+          "repository": "Pick-Your-AI/pick-your-ai-website",
+          "pull_request": 365,
+          "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+          "path": "demo/voice-builder/catalog.json",
+          "pointer": "/usageProfiles/4",
+          "source_id": "batch"
+        },
+        "x_record_class": "workload_profile",
+        "x_source_checked": "2026-12-02",
+        "x_token_basis": {
+          "value": {
+            "avg_input_tokens": 1000,
+            "avg_output_tokens": 500
+          },
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/4"
+        },
+        "x_cached_input_share": {
+          "value": 0,
+          "unit": "share of prompt tokens",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/4/cachedShare"
+        },
+        "x_think_seconds": {
+          "value": 0,
+          "unit": "s between requests",
+          "metric_class": "assumption",
+          "basis": "assumed",
+          "checked": "2026-12-02",
+          "source_pointer": "/usageProfiles/4/thinkSeconds"
+        },
+        "x_derived_fields": {
+          "spec.modalities": "text: the profile is token counts of text LLM requests; the source has no modality field",
+          "spec.workload_type": "profile id 'batch' mapped to the v1 enum"
+        },
+        "x_proposals": [
+          "V-WORKLOAD"
+        ]
+      }
+    }
+  ]
+}
