@@ -249,6 +249,14 @@ function spendCheck(plan, price, spendPreference, hard, soft) {
   return true;
 }
 
+// Sold to schools and universities: left out for any other stated organisation (a person, a team,
+// a company); an organisation not stated yet leaves it not confirmed.
+function educationCheck(plan, org, hard, soft) {
+  if (plan.scope !== 'education') return;
+  if (org != null && org !== 'school') hard.push('for schools and universities only');
+  else soft.push('requires an eligible school or university');
+}
+
 // The stated tasks against the plan's entitlements: coverage rows; an unconfirmed one is soft.
 function coverageChecks(plan, needList, soft) {
   const coverage = needList.map((n) => needCoverage(plan, n));
@@ -271,6 +279,7 @@ export function plansFor({
   dataBoundary = 'any',
   seats = 1,
   have = [],
+  org,
   plans = plansFile.plans,
 } = {}) {
   const us = marketId(market) === PRICED_MARKET;
@@ -291,7 +300,7 @@ export function plansFor({
     if (!spendCheck(plan, price, spendPreference, hard, soft) && !price) {
       soft.push(us ? 'price on request from sales' : 'price for your market unknown');
     }
-    if (plan.scope === 'education') soft.push('requires an eligible school or university');
+    educationCheck(plan, org, hard, soft);
     const coverage = coverageChecks(plan, needList, soft);
     const eligibility = hard.length ? 'excluded' : soft.length ? 'not_confirmed' : 'eligible';
     const costWord =
@@ -775,7 +784,12 @@ export function rentalsFor({
         ),
         monthly: { amount, currency: CURRENCY, basis, partial: amount != null, unknowns },
         region: fact(r.region, null, null),
-        terms: [p?.billing, ...(r.notes ?? [])].filter(Boolean).join('; '),
+        // The offer's own billing and conditions; null when the record states none. The data
+        // licence is a source credit (`credit`), never a term of the rental.
+        terms:
+          [p?.billing, r.term, ...(r.notes ?? []).filter((n) => n !== UC.credit)]
+            .filter(Boolean)
+            .join('; ') || null,
         source: r.source,
         checked: r.checked,
         checkedAt: r.checkedAt ?? null,
@@ -919,6 +933,7 @@ export function teamPlansFor({
   needs,
   spendPreference = 'any',
   dataBoundary = 'any',
+  org,
   plans = plansFile.plans,
 } = {}) {
   const seatCount = Math.max(1, Math.ceil(finite(seats) ?? 1));
@@ -948,7 +963,7 @@ export function teamPlansFor({
       const reason = `${REQUIREMENT_LABEL[key]}: ${OUTCOME_WORD[r.outcome]}`;
       (r.outcome === 'no' ? hard : soft).push(reason);
     }
-    if (plan.scope === 'education') soft.push('requires an eligible school or university');
+    educationCheck(plan, org, hard, soft);
     // The request's own checks, as for a personal plan: privacy boundary, free-only, the task.
     privacyCheck(plan, dataBoundary, hard, soft, notes);
     const free = spendCheck(plan, p.price, spendPreference, hard, soft);

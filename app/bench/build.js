@@ -34,17 +34,25 @@ let ZONE = BOARD_ZONE;
 let STRIP_Y = BASE_STRIP_Y;
 let PURPOSE_PLATE = { x: -200, y: STRIP_Y + 1, w: 62, d: 14, r: 1.4 };
 
+// `extra` is how far the bench has grown toward the front; the rack scene reports RACK_FIT instead,
+// and is also fitted to the racks standing on the room floor behind the bench, up to their caps.
+const RACK_FIT = -1;
 // Fit to the bench and the tallest things that can stand on it (DIMMs, the GPU, the engine, the screen).
-const fitPoints = (extra) => [
-  ...k.boxCorners({ ...BASE_BENCH, d: BASE_BENCH.d + extra }, -BENCH_H - FOOT_H, 0),
-  [-126, -82, 36],
-  [-36, -82, 36],
-  [-196, 20 + extra, 48],
-  [146, -88, 20],
-  [198, -88, 20],
-  [146, 9, 57],
-  [200, 9, 57],
-];
+const fitPoints = (extra) => {
+  const grown = extra === RACK_FIT ? 0 : extra;
+  const points = [
+    ...k.boxCorners({ ...BASE_BENCH, d: BASE_BENCH.d + grown }, -BENCH_H - FOOT_H, 0),
+    [-126, -82, 36],
+    [-36, -82, 36],
+    [-196, 20 + grown, 48],
+    [146, -88, 20],
+    [198, -88, 20],
+    [146, 9, 57],
+    [200, 9, 57],
+  ];
+  if (extra === RACK_FIT) points.push(...k.boxCorners(ROOM, 0, rackTop() + 3));
+  return points;
+};
 const projections = new Map();
 /** The camera's usual turn; the bench may turn within VIEW_TURNS to fit a free region better. */
 export const AZIMUTH = 58;
@@ -2140,8 +2148,8 @@ export function sceneOf(c) {
   if (!route || route === 'own_device' || !ROUTE_WORD[route]) return null;
   if (route === 'hybrid') return hybridScene(c);
   if (RACK_ROUTES.has(route)) return rackScene(c);
-  const list = c.shortlist ?? [];
-  const cand = c.candidate ?? list.find((x) => x.route === route) ?? null;
+  // A plan nobody has picked is not drawn as the pick: the figure shows the open choice.
+  const cand = c.candidate ?? null;
   const device = c.values?.device ?? null;
   const form = DEVICE_FORM[device] ?? 'laptop';
   const deviceWord = DEVICE_WORD[DEVICE_FORM[device] ?? 'unknown'];
@@ -2791,7 +2799,7 @@ function rackBench(c, s, frame) {
   );
   add(`sign:${signLines(s).join('|')}`, 13, signSvg(s));
   parts.sort((a, b) => a.order - b.order);
-  return { parts, shuttles: [], bays: rackBays(s, plans), extra: 0 };
+  return { parts, shuttles: [], bays: rackBays(s, plans), extra: RACK_FIT };
 }
 
 /** Hit regions of the rack scene: the racks (the option), the facility strip, the sign. */
@@ -3008,7 +3016,12 @@ export function buildBench(
   { purposeLabel = '', region = frameRegion(), azimuth = AZIMUTH } = {},
 ) {
   const scene = sceneOf(c);
-  if (scene) return routeBench(c, scene, projectionFor(region, 0, azimuth));
+  if (scene)
+    return routeBench(
+      c,
+      scene,
+      projectionFor(region, scene.kind === 'rack' ? RACK_FIT : 0, azimuth),
+    );
   const lay = layoutOf(c);
   setDepth(lay.extra);
   const frame = projectionFor(region, lay.extra, azimuth);

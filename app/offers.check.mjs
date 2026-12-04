@@ -724,7 +724,7 @@ check('United Compute: credit on the file, every row and every rental it prices'
       }
       n += 1;
       assert.equal(r.credit, UC.credit, r.id);
-      assert.ok(r.terms.includes(UC.credit), r.id);
+      assert.ok(!String(r.terms).includes(UC.credit), r.id);
       assert.ok(r.perGpuHour.note.includes(UC.credit), r.id);
       assert.match(r.source, /^https:\/\/unitedcompute\.ai\/api\/v1\/offers\?/, r.id);
       assert.ok(['on_demand', 'spot'].includes(r.commitment), r.id);
@@ -1935,7 +1935,10 @@ check(
     const sys = buy.shortlist[0];
     assert.equal(sys.monthlyCost.excludes[0].key, 'hardware');
     assert.equal(sys.monthlyCost.excludes[0].amount, sys.upfront.amount);
-    assert.match(costText(sys.monthlyCost).sub, /hardware purchase \(\$[\d,.]+ up front\)/);
+    assert.match(
+      costText(sys.monthlyCost).sub,
+      /hardware purchase \(\$[\d,.]+ up front, about \$[\d,]+ a month if spread over 3 years\)/,
+    );
     assert.equal(upfrontText(sys.upfront).scope, 'nodes');
     assert.ok(sys.economics.perMtok.applies);
     assert.equal(sys.economics.reference.key, buy.routeTops.model_api.key);
@@ -2009,6 +2012,19 @@ check('rental GPU classifiers reach every catalog rental GPU; binary units conve
   assert.equal(labelVramGb('H100 80 GiB'), 85.9);
   assert.equal(labelVramGb('H100 80 GB'), 80);
   assert.equal(labelVramGb('H100'), null);
+});
+
+check('teamPlansFor: an education plan is left out for any organisation but a school', () => {
+  const edu = (org) => teamPlansFor({ seats: 20, org }).find((p) => p.id === 'chatgpt-edu');
+  assert.equal(edu('company').eligibility, 'excluded');
+  assert.match(edu('company').why, /schools and universities only/);
+  assert.equal(edu('team').eligibility, 'excluded');
+  assert.equal(edu('school').eligibility, 'not_confirmed');
+  assert.equal(
+    edu(undefined).eligibility,
+    'not_confirmed',
+    'organisation not stated: not confirmed',
+  );
 });
 
 let failed = 0;

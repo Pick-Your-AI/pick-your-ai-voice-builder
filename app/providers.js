@@ -55,6 +55,148 @@ const paceOf = (tps) =>
   tps == null ? 'unknown' : tps >= A.fastTps ? 'fast' : tps >= A.minUsableTps ? 'steady' : 'slow';
 
 /**
+ * The "GB needed" every reason and fact shows: to a tenth of a GB, rounded up so a figure never
+ * understates what must fit. Eligibility compares the raw need, never this.
+ */
+function neededGbShown(gb) {
+  return Math.ceil(gb * 10) / 10;
+}
+
+/** The key of a recipe tag's words (phrasebook `tag.describe.*`, `tag.purpose.*`). */
+function tagWordOf(tag, bits) {
+  if (tag !== 'suggested') return tag ?? null;
+  return bits >= A.defaultMaxBits ? 'suggested_near' : 'suggested_reduced';
+}
+
+/**
+ * One conversation alone: the placement with a single session (`loaded`, the placement for every
+ * asked session, when that is already one). Only a hypothetical when the engine cannot serve the
+ * asked sessions at once: say it as "one conversation alone would run at about X", never as the
+ * speed of the build (`startPlacement` refuses that case).
+ */
+function alonePlacement(model, artifact, hw, opts, loaded) {
+  return opts.sessions > 1 ? placeArtifact(model, artifact, hw, { ...opts, sessions: 1 }) : loaded;
+}
+
+/** Whether the engine in `hw` serves the asked sessions at once with this artifact's format. */
+const engineServes = (artifact, hw, opts) =>
+  !hw.engine || !(opts.sessions > sessionLimit(hw.engine, formatOf(artifact)));
+
+/**
+ * One conversation at its start: the placement with a single session. Every "at the start" speed
+ * comes from here, and only for a build that can serve the sessions it is asked for: null when
+ * the engine serves fewer sessions at once than asked (the verdict is a miss, capacityOf's
+ * `engine_limit`, and a speed would pass it off as running).
+ */
+function startPlacement(model, artifact, hw, opts, loaded) {
+  return engineServes(artifact, hw, opts)
+    ? alonePlacement(model, artifact, hw, opts, loaded)
+    : null;
+}
+
+/**
+ * A row's `placed()` figures with its speeds at a conversation's start, which is what the rows
+ * and badges say (the sized placement's speeds have every asked session active).
+ */
+function atStart(model, p, hw, opts, built) {
+  if (!(opts.sessions > 1) || !FITS.has(p.fit)) return built;
+  const start = startPlacement(model, p.artifact, hw, opts, p);
+  return {
+    ...built,
+    tps: start?.tps ?? null,
+    tpsFull: start?.tpsFull ?? null,
+    dropKey: start ? dropKeyOf(start) : 'unknown',
+  };
+}
+
+/**
+ * Memory in use out of the GPU's share, for the dial and the side panel. A mix reports its busy
+ * time figure (load.js), and none when the load model could not place it (an invalid workload:
+ * the single model's figure would answer a different question); one model what its placement
+ * holds (`chosen`).
+ */
+function memoryUseOf(mix, chosen) {
+  if (mix && !mix.machine) return null;
+  const machine = mix?.machine;
+  const use = machine
+    ? { usedGb: machine.memoryGb.pq, poolGb: machine.poolGb }
+    : chosen
+      ? { usedGb: chosen.gpuGb, poolGb: chosen.poolGb }
+      : null;
+  if (!use) return null;
+  const capacityGb = chosen?.capacityGb ?? use.poolGb;
+  return { ...use, capacityGb, share: use.poolGb < capacityGb ? 'total' : null };
+}
+
+// An engine below this share of the fastest engine's estimated speed is not suggested.
+const ENGINE_MUCH_SLOWER = 0.8;
+
+// A chat window is worth a slower engine only down to this share of the fastest engine's speed.
+const CHAT_WINDOW_WORTH = 0.5;
+
+// A speed claim in a recommendation reason needs at least this ratio between the figures shown.
+const SPEEDUP_CLAIM = 1.1;
+
+/**
+ * Why the suggested version is the pick (estimator bestOf's `because`), judged on the figures
+ * the tiles show: a speed-up is claimed only when the pick is estimated that much faster than
+ * the larger version it passes over (`top`), and "stays in fast memory" only when the pick
+ * itself has nothing in system RAM. Fields merged onto the placement item.
+ */
+function bestWhyOf(because, pick, top, tpsOf) {
+  if (!because) return { bestWhy: null };
+  if (because === 'top') return { bestWhy: 'top' };
+  if (because === 'offload')
+    return { bestWhy: pick.fit === 'offload' ? 'offload_least' : 'offload_fast' };
+  // Both at one conversation's start (the figures the tiles show), never one loaded, one solo.
+  const pickTps = tpsOf(pick);
+  const topTps = top ? tpsOf(top) : null;
+  const speedup = pickTps > 0 && topTps > 0 ? pickTps / topTps : null;
+  return speedup != null && speedup >= SPEEDUP_CLAIM
+    ? { bestWhy: 'full_faster', bestSpeedup: speedup, bestFromTps: topTps }
+    : { bestWhy: 'full_smaller' };
+}
+
+/** A placement's speed at one conversation's start (see `startPlacement`); null when the engine cannot serve the asked sessions. */
+function startTpsOf(model, p, hw, opts) {
+  return FITS.has(p.fit) ? (startPlacement(model, p.artifact, hw, opts, p)?.tps ?? null) : p.tps;
+}
+
+/** capacity.js reasons that mean the asked sessions cannot run (a verdict), as against unknown. */
+const CANNOT_RUN = new Set([
+  'too_big',
+  'no_offload',
+  'concurrency',
+  'engine_limit',
+  'context_too_long',
+]);
+
+/** Whether a capacityOf() result is a failed verdict: the build cannot serve what it is asked for. */
+export const cannotRun = (r) => Boolean(r && !r.fits && CANNOT_RUN.has(r.reasonCode));
+
+/**
+ * What one conversation alone would run at, from the capacityOf() input of a build that cannot
+ * serve its asked sessions: a hypothetical, labelled "alone" wherever it is said, never the
+ * speed of the build. null when the build does not run even alone (or asks for one session).
+ */
+export function aloneSpeedOf(input) {
+  if (!(Number(input.concurrency) > 1)) return null;
+  const solo = capacityOf({ ...input, concurrency: 1, suggest: false });
+  return solo.fits && solo.perStreamTps != null
+    ? { tps: solo.perStreamTps, full: solo.speed?.full ?? null }
+    : null;
+}
+
+/** Whether a full window is slower, by the rounded figures the words show (see `placed`). */
+function dropKeyOf(p) {
+  return p.tpsFull == null || p.tps == null
+    ? 'unknown'
+    : Math.round(p.tpsFull) < Math.round(p.tps)
+      ? 'drops'
+      : 'holds';
+}
+
+/**
  * Placement enriched with what the view draws and the slots compare. `othersGb`: memory other
  * models on the same machine hold; `fitWithOthers` says where it would live next to them.
  */
@@ -90,6 +232,9 @@ function placed(model, p, hw, othersGb = 0) {
     tps: p.tps,
     // Speed when every conversation fills the context window (the headline is its start).
     tpsFull: p.tpsFull ?? null,
+    // Whether a full window is slower, by the rounded figures the words show: 'drops', 'holds'
+    // (they read the same), or 'unknown'. Phrases pick their wording from it (speed.drop.*).
+    dropKey: dropKeyOf(p),
     ctxK: p.contextTokens != null ? Math.round(p.contextTokens / 1024) : null,
     totalGb: p.totalGb,
     gpuGb: p.gpuGb,
@@ -411,7 +556,48 @@ function deriveOne(values, detail, othersGb = 0) {
   const fitSaid = ready ? fitSaidOf(model, hw, opts, fit) : null;
   const artifact = model?.artifacts.find((a) => artifactKey(model, a) === String(values.recipe));
   const placement = ready && artifact ? placeArtifact(model, artifact, hw, opts) : null;
-  const chosen = placement ? placed(model, placement, hw, othersGb) : null;
+  // The verdict for the sessions asked (capacityOf): when the build cannot serve them (an engine
+  // that runs one session at a time asked for four, a cache that does not fit), every surface
+  // says so with its reason, and the speed of one conversation alone is only said as that.
+  const capacityInput =
+    placement && engine
+      ? {
+          modelId: model.id,
+          recipe: values.recipe,
+          hwId: hw.id,
+          ram: hw.ramGb ?? undefined,
+          count: Number(values.count ?? 1),
+          engineId: engine.id,
+          contextTokens: opts.contextTokens,
+          concurrency: concurrency ?? 1,
+          reserve: Boolean(values.reserve),
+          kvCache: values.kv ?? null,
+          ...gpuChoiceOf(values),
+        }
+      : null;
+  const capacityResult = capacityInput ? capacityOf({ ...capacityInput, suggest: false }) : null;
+  const alone = cannotRun(capacityResult) ? aloneSpeedOf(capacityInput) : null;
+  const capacityFailure = cannotRun(capacityResult)
+    ? {
+        code: capacityResult.reasonCode,
+        reason: capacityResult.reason,
+        aloneTps: alone?.tps ?? null,
+        aloneTpsFull: alone?.full ?? null,
+      }
+    : null;
+  // The conversation's start (startPlacement) beside the sized figures, which every asked session
+  // shares: `chosen.start` is what "at the start of a conversation" quotes. None for a build that
+  // cannot serve the sessions asked.
+  const start =
+    placement && !capacityFailure ? startPlacement(model, artifact, hw, opts, placement) : null;
+  const chosen = placement
+    ? {
+        ...placed(model, placement, hw, othersGb),
+        start: start
+          ? { tps: start.tps, tpsFull: start.tpsFull ?? null, dropKey: dropKeyOf(start) }
+          : null,
+      }
+    : null;
   // Several GPUs and no engine yet: the speed depends on the engine and its split (vLLM's tensor
   // split, llama.cpp's layer split), so the reply gives the range its engine rows show, not one
   // engine's figure before another is suggested (QA 61).
@@ -423,6 +609,8 @@ function deriveOne(values, detail, othersGb = 0) {
   const ttftPlacement =
     placement ??
     (gpuOnly && FITS_IN_MEMORY.has(gpuOnly.fit) && !(gpuOnly.ramGb > 0) ? gpuOnly : null);
+  // One conversation at its start: the headline and every "at the start" figure, whatever number
+  // of sessions the build is sized for (`chosen` speeds are per stream with all of them active).
   const solutions =
     model && concurrency != null && !values.hw
       ? solutionsFor(model.id, opts.contextTokens, concurrency, opts.reserve)
@@ -445,6 +633,9 @@ function deriveOne(values, detail, othersGb = 0) {
     fit,
     fitSaid,
     chosen,
+    capacityFailure,
+    startTps: start?.tps ?? null,
+    startTpsFull: start?.tpsFull ?? null,
     engine,
     kvTip: ready && model ? kvTipOf(model, values, opts, chosen, engine, concurrency) : null,
     waysOut:
@@ -452,7 +643,11 @@ function deriveOne(values, detail, othersGb = 0) {
         ? waysOut(model, hw, opts, catalog.models, (m, p) => usable(hw)(p))
         : null,
     contextLabel: contextsOf(model, hw).find((x) => x.tokens === opts.contextTokens)?.label,
-    otherHardware: catalog.hardware.filter((h) => h.id !== values.hw),
+    // "Compare with …" chips: a server is compared with other servers, a personal machine with
+    // other personal machines.
+    otherHardware: catalog.hardware.filter(
+      (h) => h.id !== values.hw && isServerClass(hw) === isServerClass(h),
+    ),
     hwReady: Boolean(hw && (!hw.ramConfigurable || hw.ramGb != null)),
     solveNone: solutions && !solutions.length ? solutions.reasonCode : null,
     solveClosest: solutions && !solutions.length ? solutions.closest : null,
@@ -526,7 +721,10 @@ function gpuOptionsOf(values, hw, model, chosen, engine, opts, concurrency) {
         engineName: engine.name,
         isDefault: s.id === engine.multiGpu?.split,
         ...run({ split: s.id }),
-      })),
+      }))
+      // A split whose memory check fails is not offered (a data-parallel copy that cannot fit one
+      // GPU): unless it is the one already chosen, which then says why it fails.
+      .filter((s) => s.code !== 'too_big' || s.id === values.split),
   );
   const links = fastest(
     o.links.map((l) =>
@@ -588,6 +786,27 @@ function othersGbOf(values, view) {
 const PROFILES = new Map((catalog.usageProfiles ?? []).map((p) => [p.id, p]));
 // Replies at a server's peak are one chat reply long (catalog usage profile "chat").
 const CHAT_OUTPUT_TOKENS = PROFILES.get('chat')?.outputTokens ?? null;
+
+/**
+ * The one precedence between the two verdicts: the sessions asked (capacityOf) first, then the
+ * busy-time workload (loadFor). A member whose build cannot serve the sessions it is asked for
+ * (one session at a time asked for four) makes the whole mix 'no', whatever the percentile
+ * workload fits; the failure travels as `requestedFailure` for the gauge, compare and sheet.
+ */
+function requestedFirst(mix, ready) {
+  const failed = ready.find((m) => m.capacityFailure);
+  return failed && mix.machine
+    ? {
+        ...mix,
+        fit: 'no',
+        reason:
+          ready.length > 1
+            ? `${failed.name}: ${failed.capacityFailure.reason}`
+            : failed.capacityFailure.reason,
+        requestedFailure: failed.capacityFailure,
+      }
+    : mix;
+}
 
 /** Why loadOf() refused the mix, for the words: the model, and its context against its profile. */
 function mixProblemOf(mix, ready) {
@@ -671,17 +890,45 @@ const BINDING_ORDER = ['swap', 'memory', 'bandwidth', 'compute'];
  * (`newcomer`, `stalled`), passed through for conditions.
  */
 export function deriveContext(values, detail = 2, focus = 0, view = focus, talk = {}) {
-  const own = deriveOne(project(values, view), detail, othersGbOf(values, view));
+  const own = deriveOne(project(ownLegSized(values), view), detail, othersGbOf(values, view));
   // A machine a bare name stood for ("a MacBook") is an example, not something the person stated.
   own.hwAssumed =
     talk.assumed?.hw != null && String(talk.assumed.hw) === String(project(values, view).hw);
-  const routeContext = routesOf(values, own);
+  // In a hybrid the own build serves only its leg's share: keep the share beside the total it is
+  // part of, so every label can tell "5 of 16" from "16".
+  const ownLeg =
+    values.route === 'hybrid'
+      ? legsOf(values.legs).find(
+          (l) => (l.route === 'own_server' || l.route === 'own_device') && l.share > 0,
+        )
+      : null;
+  own.sizedFor =
+    ownLeg && values.concurrency != null && values.concurrency !== ''
+      ? {
+          share: ownLeg.share,
+          sessions: legValues(values, ownLeg).concurrency,
+          total: Number(values.concurrency),
+        }
+      : null;
+  own.sessionsWords =
+    own.concurrency == null
+      ? null
+      : own.sizedFor
+        ? `${own.sizedFor.sessions} sessions (your ${own.sizedFor.share}% share of ${own.sizedFor.total})`
+        : `${own.concurrency} sessions`;
+  const routeContext = routesOf(
+    values,
+    own,
+    (v) => deriveOne(project(v, view), detail, othersGbOf(values, view)),
+    talk,
+  );
   const defaults = GROUP?.defaults ?? {};
   const ks = [...new Set([...membersOf(values), focus])].sort((a, b) => a - b);
   const contexts = new Map(); // member index → its own derived context
   const members = ks.map((k) => {
     const v = project(values, k);
-    const c = k === view ? own : deriveOne(v, detail);
+    // Every member asks for the sessions of the own leg's share, not the total (ownLegSized).
+    const c = k === view ? own : deriveOne(project(ownLegSized(values), k), detail);
     contexts.set(k, c);
     const profile = PROFILES.get(v.profile ?? defaults.profile) ?? null;
     return {
@@ -703,10 +950,16 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
       result: null,
       resident: null,
       // The headline: one conversation at its start (the single-model estimate, as the gauge).
-      startTps: c.chosen?.tps ?? null,
+      startTps: c.startTps,
+      startTpsFull: c.startTpsFull,
       // Per user at busy times (the load model's percentile), once there is a mix.
       tps: null,
       status: c.chosen && c.engine ? 'invalid' : 'pending',
+      // The build cannot serve the sessions it is asked for (capacityOf): the reason, and what one
+      // conversation alone would run at, said only as that.
+      capacityFailure: c.capacityFailure,
+      capacityReason: c.capacityFailure?.reason ?? null,
+      aloneTps: c.capacityFailure?.aloneTps ?? null,
       // What would stop more users first, and at how many (load.js maxUsers), est.
       growthLimit: null,
       maxUsers: null,
@@ -733,10 +986,13 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
         profile: m.profile?.id ?? defaults.profile,
       })),
     });
+    mix = requestedFirst(mix, ready);
     ready.forEach((m, i) => {
       const r = mix.deployments[i] ?? null;
       m.result = r;
       m.resident = r ? r.loaded : null;
+      // The limit this member hits: why it cannot serve its asked sessions, else the load model's.
+      m.binding = m.capacityFailure?.code ?? r?.binding ?? null;
       // No speed for a mix that does not fit or cannot be estimated: it would not run that way.
       const runsAsIs = mix.fit === 'yes' || mix.fit === 'swap';
       m.tps = runsAsIs ? (r?.perStreamTps?.pq ?? null) : null;
@@ -754,7 +1010,14 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
     });
   } else if (!active)
     // One model for one user is the single-model estimate: its speed at a conversation's start.
-    for (const m of ready) m.status = m.startTps != null ? 'single' : 'unknown';
+    for (const m of ready)
+      m.status = m.capacityFailure
+        ? m.aloneTps != null
+          ? 'nocap_alone'
+          : 'nocap'
+        : m.startTps != null
+          ? 'single'
+          : 'unknown';
   const results = ready.map((m) => m.result).filter(Boolean);
   const unknown = mixUnknownOf(mix, ready, members, contexts);
   // Memory of the whole machine, in three parts: weights (with each engine's own overhead), cache
@@ -775,9 +1038,10 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
   // The limit that binds now: memory when the mix does not fit, else what slows a model's busy
   // streams below the usable speed (load.js `binding`). What would stop more users is separate
   // (each member's `growthLimit`, at `maxUsers`).
+  // A failed requested-capacity verdict names its own reason (cannotRun's), not memory.
   const binding =
     mix?.fit === 'no'
-      ? 'memory'
+      ? (mix.requestedFailure?.code ?? 'memory')
       : (BINDING_ORDER.find((b) => results.some((r) => r.binding === b)) ?? null);
   const focusMember = members.find((m) => m.index === view) ?? null;
   return {
@@ -801,6 +1065,10 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
     // The member in view has its model, version and engine, so the mix says how it does.
     mixReady: Boolean(mix && own.chosen && own.engine),
     mixMemory: memory,
+    // The one memory figure every surface quotes: what the build holds (at busy times for a mix)
+    // out of the share of memory the GPU may use, and `share: 'total'` when that is less than
+    // the machine's whole memory (unified memory), so both are labelled apart.
+    memoryUse: memoryUseOf(mix, own.chosen),
     mixBinding: binding,
     mixGrowth: focusMember?.growthLimit
       ? { limit: focusMember.growthLimit, maxUsers: focusMember.maxUsers }
@@ -818,9 +1086,9 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
     // speed at busy times when there is a mix, and a public measurement where one matches.
     headline: own.chosen
       ? {
-          tps: own.chosen.tps,
+          tps: own.startTps,
           basis: 'start',
-          fullTps: own.chosen.tpsFull,
+          fullTps: own.startTpsFull,
           ctxK: own.chosen.ctxK,
           busyTps: focusMember?.tps ?? null,
           percentile: mix?.percentile ?? null,
@@ -874,7 +1142,10 @@ const factOf = (f) => (f && typeof f === 'object' && 'value' in f ? f : null);
 const valueOf = (f) => (factOf(f) ? f.value : (f ?? null));
 // Hard requirements said ("none" settles the step without one), nice-to-haves, the data class.
 const requirementsOf = (values) => listOf(values.requirements).filter((r) => r !== 'none');
-const niceOf = (values) => listOf(values.niceToHave).filter((r) => r !== 'none');
+const niceOf = (values) =>
+  listOf(values.niceToHave).filter(
+    (r) => r !== 'none' && !OFFERS.impliedRequirements(dataClassOf(values) ?? 'none').includes(r),
+  );
 const dataClassOf = (values) =>
   values.dataClass && values.dataClass !== 'none' ? values.dataClass : null;
 // Team plans (workspace admin, seats) instead of personal ones: an organisation, several seats,
@@ -903,6 +1174,19 @@ export function legsOf(v) {
         share: share === '' || share == null ? null : Number(share),
       };
     });
+}
+
+/** A machine for a server's job (catalog `word`), not a personal one: the one classification. */
+export const isServerClass = (h) => h?.word === 'server';
+
+/** Whether the build's own machine is a server: the own-server route, or a hybrid whose own leg is one. */
+function serverRoleOf(values) {
+  if (values.route === 'own_server') return true;
+  if (values.route !== 'hybrid') return false;
+  const own = legsOf(values.legs).filter(
+    (l) => (l.route === 'own_server' || l.route === 'own_device') && l.share !== 0,
+  );
+  return own.length > 0 && own.every((l) => l.route === 'own_server');
 }
 export const legsValue = (legs) =>
   legs.map((l) => `${l.route}.${l.dataClass}.${l.share ?? ''}`).join('+');
@@ -1102,6 +1386,7 @@ function plansOf(values, market) {
       : 'any',
     seats: numberOr(values.seats, 1),
     have: listOf(values.have),
+    org: values.org ?? undefined,
   };
   const device = values.device ?? null;
   return cached(`plans:${JSON.stringify(args)}:${device}`, () =>
@@ -1557,7 +1842,7 @@ function rentalCandidates(values, market) {
           const at = { source: src, checked };
           const gpuName = r.gpuLabel ?? g.label ?? g.gpu;
           const id = r.id ?? `${r.provider}|${r.sku}`;
-          const free = Math.round((unitVramGb - need.gb) * 10) / 10;
+          const free = Math.round((unitVramGb - neededGbShown(need.gb)) * 10) / 10;
           return {
             key: `rental:${id}`,
             route: 'rented_gpu',
@@ -1584,7 +1869,7 @@ function rentalCandidates(values, market) {
                     ? `${units} separate instances of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}, each holding the whole model and serving ${perReplica} session${perReplica === 1 ? '' : 's'}`
                     : `one instance of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}`,
               }),
-              fact('need', 'memory needed in each instance', Math.round(need.gb * 10) / 10, {
+              fact('need', 'memory needed in each instance', neededGbShown(need.gb), {
                 unit: 'GB',
                 status: need.kvKnown ? 'inferred' : 'unknown',
                 note: need.kvKnown
@@ -1600,8 +1885,12 @@ function rentalCandidates(values, market) {
                 status: s.hoursPerMonth == null ? 'inferred' : 'user_supplied',
               }),
               fact('perGpuHour', 'per GPU-hour', r.perGpuHour ?? null),
-              fact('terms', 'terms', r.terms ?? r.term ?? r.commitment ?? null, {
+              // The offer's own billing and terms, else "not stated"; its data licence is the
+              // source credit beside the figure, not a term.
+              fact('terms', 'terms', r.terms ?? 'not stated', {
                 ...at,
+                ...(r.terms == null ? { status: 'unknown' } : {}),
+                ...(r.credit ? { note: r.credit } : {}),
                 row: 'setup',
               }),
               ...(speed
@@ -1698,9 +1987,9 @@ function localCandidate(values, own) {
         status: own.hwAssumed ? 'assumed' : 'user_supplied',
         row: 'setup',
       }),
-      ...(own.chosen.tps != null
+      ...(own.startTps != null
         ? [
-            fact('tps', 'speed', Math.round(own.chosen.tps), {
+            fact('tps', 'speed', Math.round(own.startTps), {
               unit: 'tokens/s',
               status: 'inferred',
               row: 'speed',
@@ -1882,6 +2171,7 @@ function teamAll(values, market) {
     requirements: requirementsOf(values),
     dataClass: dataClassOf(values) ?? undefined,
     needs: values.needs ?? undefined,
+    org: values.org ?? undefined,
     spendPreference: values.spendPreference ?? 'any',
     dataBoundary: ['device_only', 'no_training'].includes(values.dataBoundary)
       ? values.dataBoundary
@@ -2049,8 +2339,10 @@ function evidenceOf(x, values) {
 }
 
 /** Seats billed for a plan, kept apart from how many use it at once (never multiplied by it). */
-function licenseOf(x, values, market) {
+function licenseOf(x, values, market, newcomer = false) {
   if (x.kind !== 'plan') return null;
+  // One person on the newcomer path is not told about seats or a licence.
+  if (newcomer && numberOr(values.seats, 1) <= 1) return null;
   if (x.teamLicense) return x.teamLicense;
   const amount = market.unknown ? null : x.monthlyCost.amount;
   return {
@@ -2266,6 +2558,23 @@ function unifiedShort(s, needGb) {
   };
 }
 
+/** Years over which a purchase is spread to read it as a monthly figure (no resale or interest). */
+const HARDWARE_YEARS = 3;
+const amortisedMonthly = (amount) =>
+  `$${Math.round(amount / (HARDWARE_YEARS * 12)).toLocaleString('en-US')}`;
+
+/** Why a server that holds the model is still not confirmed to serve the peak (data, not a bug). */
+function notConfirmedWhy(load, kwPerNode) {
+  return [
+    load?.basis === 'memory'
+      ? 'it holds the model by memory, but there is no speed estimate for this model on it, so serving the peak at a usable speed is not confirmed'
+      : 'its speed at the peak is not confirmed',
+    kwPerNode == null ? 'its power draw is not published, so the electricity is unknown' : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
+}
+
 /**
  * A system to buy, sized for the peak: with a catalog twin (catalogHw), nodes and speed come from
  * capacity.js; without one, from memory alone (sessions that fit), its speed not estimated, so
@@ -2415,6 +2724,10 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
           amount: upfrontAmount,
           currency: 'USD',
           quote: Boolean(s.price?.quote),
+          when:
+            upfrontAmount == null
+              ? undefined
+              : `up front, about ${amortisedMonthly(upfrontAmount)} a month if spread over ${HARDWARE_YEARS} years`,
         },
       ],
     },
@@ -2443,7 +2756,10 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
       ? `would need more than ${MAX_NODES} nodes`
       : perNode != null && perNode < 1
         ? slowText
-        : null,
+        : eligibility === 'not_confirmed'
+          ? notConfirmedWhy(load, kwPerNode)
+          : null,
+    unresolved: eligibility === 'not_confirmed' ? ['speed_estimate'] : [],
     reasonCode: tooMany ? 'too_many_nodes' : perNode != null && perNode < 1 ? 'too_slow' : null,
     reason: 'system',
     action: `set:system:${s.id}`,
@@ -2475,7 +2791,8 @@ function systemGroups(values, market) {
   ];
   return cached(`systems:${key.join(':')}`, () => {
     // A node must hold the model with one session; offers.js leaves out systems that cannot.
-    const need = Math.ceil(rentalNeedGb(model, 1, ctx).gb);
+    // To a tenth of a GB, rounded up, so the figure in the reasons matches the dial's rounding.
+    const need = neededGbShown(rentalNeedGb(model, 1, ctx).gb);
     const systems = OFFERS.onpremFor({ gpusNeeded: 1, memoryGb: need }).map((s) =>
       unifiedShort(s, need),
     );
@@ -2518,16 +2835,31 @@ function legValues(values, leg) {
 }
 
 /**
+ * In a hybrid, the build you run yourself (the own-server or own-device leg) serves its share of
+ * the traffic, not all of it: the values the build is sized by (sessions, requests), scaled to
+ * that share. Anything else (no hybrid, no such leg, shares not stated) is returned as it is.
+ */
+function ownLegSized(values) {
+  if (values.route !== 'hybrid') return values;
+  const leg = legsOf(values.legs).find(
+    (l) => (l.route === 'own_server' || l.route === 'own_device') && l.share > 0,
+  );
+  return leg ? { ...legValues(values, leg), route: values.route } : values;
+}
+
+/**
  * Each leg with its candidate from the leg route's own logic (the chosen build for a server or
  * computer; else the first of that route's shortlist, marked as an example), its cost at its
  * share, and no fallback: a leg that is down sends nothing to another leg. The total is the sum
  * of known leg costs; a leg without a cost leaves it partial, named.
  */
-function hybridOf(values, own, market, enrich) {
+function hybridOf(values, ownFor, market, enrich) {
   const legs = legsOf(values.legs).map((leg) => {
     let candidate = null;
+    const v = legValues(values, leg);
     if (leg.share > 0) {
-      const v = legValues(values, leg);
+      // The build is sized for this leg's share of the sessions, not for all of them.
+      const own = leg.route === 'own_server' || leg.route === 'own_device' ? ownFor(v) : null;
       candidate =
         leg.route === 'own_server'
           ? serverCandidate(v, own, market)
@@ -2538,7 +2870,7 @@ function hybridOf(values, own, market, enrich) {
     const example = Boolean(candidate && HOSTED_ROUTES.includes(leg.route));
     return {
       ...leg,
-      candidate: candidate ? enrich(candidate) : null,
+      candidate: candidate ? enrich(candidate, v) : null,
       example,
       monthlyCost: candidate?.monthlyCost ?? {
         amount: null,
@@ -2595,10 +2927,13 @@ function hybridOf(values, own, market, enrich) {
   return {
     legs,
     hybridTotal: {
-      amount: known.length
-        ? Math.round(known.reduce((s, l) => s + l.monthlyCost.amount, 0) * 100) / 100
-        : null,
-      currency: known.length ? 'USD' : null,
+      // A split that cannot be used bills nothing: its total is blocked, never the sum of the legs.
+      amount:
+        known.length && !legsBlocked
+          ? Math.round(known.reduce((s, l) => s + l.monthlyCost.amount, 0) * 100) / 100
+          : null,
+      currency: known.length && !legsBlocked ? 'USD' : null,
+      blocked: legsBlocked,
       partial: legs.some((l) => l.monthlyCost.amount == null || l.monthlyCost.partial),
       unknowns: legs.filter((l) => l.monthlyCost.amount == null).map((l) => l.key),
       shareSum,
@@ -2666,21 +3001,25 @@ function legEdits(values) {
 }
 
 /** Chips that toggle one requirement in a step holding several ("sso,baa"); "none" stands alone. */
-function toggles(slotId, current, keys) {
+function toggles(slotId, current, keys, locked = []) {
   const on = listOf(current);
   return keys.map((key) => {
-    const isOn = on.includes(key);
+    const isLocked = locked.includes(key);
+    const isOn = isLocked || on.includes(key);
     const next =
       key === 'none'
         ? isOn
           ? []
           : ['none']
-        : isOn
+        : isOn && !isLocked
           ? on.filter((k) => k !== key)
-          : [...on.filter((k) => k !== 'none'), key];
+          : [...new Set([...on.filter((k) => k !== 'none'), key])];
     return {
       key,
       on: isOn,
+      locked: isLocked,
+      // A locked chip's action keeps it on; its chip id carries the wording for it.
+      chip: isLocked ? `${key}_locked` : key,
       action: next.length ? `set:${slotId}:${next.join(',')}` : `clear:${slotId}`,
     };
   });
@@ -2702,24 +3041,24 @@ export const CHOSEN_SLOT = {
  * best candidate per route (to compare routes), and for the chosen candidate (else the first on
  * the shortlist) its licence, load, facility and evidence rows.
  */
-function routesOf(values, own) {
+function routesOf(values, own, ownFor, talk = {}) {
   const route = ROUTES.includes(values.route) ? values.route : null;
   const market = marketOf(values);
   const hostedLoad = vendorLoad(values);
-  // In place: the step's options (the same cached candidates) then carry the same rows and words.
-  const enrich = (x) =>
-    x &&
-    Object.assign(x, {
-      license: licenseOf(x, values, market),
+  // `at`: the values the candidate was sized for (a hybrid leg's share of the traffic, not all of it).
+  const enrich = (x, at = values) =>
+    x && {
+      ...x,
+      license: licenseOf(x, at, market, Boolean(talk.newcomer)),
       load:
         x.kind === 'system' || x.route === 'own_server'
           ? x.load
           : HOSTED_ROUTES.includes(x.route)
-            ? hostedLoad
+            ? vendorLoad(at)
             : null,
       facility: x.facility ?? null,
       evidence: evidenceOf(x, values),
-    });
+    };
   const tops = {};
   for (const r of HOSTED_ROUTES) tops[r] = enrich(shortlistFor(r, values, market)[0] ?? null);
   tops.own_device = localCandidate(values, own);
@@ -2770,7 +3109,7 @@ function routesOf(values, own) {
   const have = listOf(values.have);
   const hybrid =
     route === 'hybrid'
-      ? hybridOf(values, own, market, enrich)
+      ? hybridOf(values, ownFor, market, enrich)
       : {
           legs: [],
           hybridTotal: null,
@@ -2783,6 +3122,7 @@ function routesOf(values, own) {
   const requirementKeys = OFFERS.REQUIREMENTS;
   return {
     route,
+    legsDeviceOnly: values.dataBoundary === 'device_only',
     routes: activeRoutes(values),
     hostedRoute: HOSTED_ROUTES.includes(route),
     serverRoute: SERVER_ROUTES.includes(route),
@@ -2806,11 +3146,20 @@ function routesOf(values, own) {
     facility: focus?.facility ?? null,
     evidence: focus ? focus.evidence : evidenceOf(null, values),
     ...hybrid,
-    requirementChips: toggles('requirements', values.requirements, [...requirementKeys, 'none']),
+    // A requirement the data class implies (health: BAA) is locked in as a must-have: pressed and
+    // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it.
+    requirementChips: toggles(
+      'requirements',
+      values.requirements,
+      OFFERS.impliedRequirements(dataClassOf(values) ?? 'none').length
+        ? requirementKeys
+        : [...requirementKeys, 'none'],
+      OFFERS.impliedRequirements(dataClassOf(values) ?? 'none'),
+    ),
     niceChips: toggles(
       'niceToHave',
       values.niceToHave,
-      requirementKeys.filter((k) => !requirementsOf(values).includes(k)),
+      requirementKeys.filter((k) => !hardOf(values).includes(k)),
     ),
   };
 }
@@ -2866,10 +3215,18 @@ export const COLLECTIONS = {
         (!c.engine || enginesFor(c.hw, p.artifact, p).some((e) => e.id === c.engine.id)),
     );
     return all.map((p) => ({
-      ...placed(c.model, p, c.hw, c.opts.othersGb),
+      ...atStart(c.model, p, c.hw, c.opts, placed(c.model, p, c.hw, c.opts.othersGb)),
       tag: tags.get(p.artifact) ?? null,
+      // The tag's words: a suggested version claims nearly the best quality only when it keeps
+      // 8 or more bits (the cap bestOf picks within); a lower-bit one says it gives some up.
+      tagWord: tagWordOf(tags.get(p.artifact), p.artifact.bits),
       // Why the suggested version (estimator bestOf) is the pick: what it trades.
-      bestWhy: p.artifact === tags.pick ? tags.because : null,
+      ...bestWhyOf(
+        p.artifact === tags.pick ? tags.because : null,
+        p,
+        all.find((q) => tags.get(q.artifact) === 'best'),
+        (q) => startTpsOf(c.model, q, c.hw, c.opts),
+      ),
       top: p === fits[0],
       smallest: p === fits.at(-1),
       // What the "fastest" preference picks: the quickest usable version, whatever tag it shows.
@@ -2881,8 +3238,13 @@ export const COLLECTIONS = {
       const tooLong = Boolean(c.model?.contextMax && x.tokens > c.model.contextMax);
       if (!c.chosen) return { ...x, tooLong };
       const artifact = c.model.artifacts.find((a) => artifactKey(c.model, a) === c.chosen.key);
-      const p = placeArtifact(c.model, artifact, c.hw, { ...c.opts, contextTokens: x.tokens });
-      return { ...placed(c.model, p, c.hw, c.opts.othersGb), ...x, tooLong };
+      const opts = { ...c.opts, contextTokens: x.tokens };
+      const p = placeArtifact(c.model, artifact, c.hw, opts);
+      return {
+        ...atStart(c.model, p, c.hw, opts, placed(c.model, p, c.hw, c.opts.othersGb)),
+        ...x,
+        tooLong,
+      };
     }),
   // KV-cache precisions the chosen engine documents (catalog `kvCache`), the 8-bit one marked
   // when it changes fit or speed materially for this build.
@@ -2898,9 +3260,11 @@ export const COLLECTIONS = {
   gpuLinks: (c) => c.gpuOptions?.links ?? [],
   // Engines for this kind of machine (phone apps on phones, computer engines elsewhere), each with
   // the chosen version's speed on it at a conversation's start (`engineTps`, est.; a public
-  // measurement where one matches, `engineMeasured`).
-  engines: (c) =>
-    ENGINES.filter((e) => (e.class === 'phone') === isPhone(c.hw)).map((e) => {
+  // measurement where one matches, `engineMeasured`). An engine estimated much slower than
+  // another that runs it here is not "best for" anything on this build (`bestFor` is emptied, so
+  // no recommendation rule picks it).
+  engines: (c) => {
+    const list = ENGINES.filter((e) => (e.class === 'phone') === isPhone(c.hw)).map((e) => {
       const format = c.chosen?.format ?? null;
       const artifact = c.chosen
         ? c.model.artifacts.find((a) => artifactKey(c.model, a) === c.chosen.key)
@@ -2917,6 +3281,7 @@ export const COLLECTIONS = {
         compatible,
         engineTps: on?.tps ?? null,
         engineTpsFull: on?.tpsFull ?? null,
+        engineLoadedTps: on?.loadedTps ?? null,
         engineMeasured: on?.measured ?? null,
         // It runs this version here, but serves fewer sessions at once than were asked for.
         sessionLimit: Number.isFinite(limit) ? limit : null,
@@ -2927,7 +3292,32 @@ export const COLLECTIONS = {
           c.opts.sessions > limit,
         ),
       };
-    }),
+    });
+    // Asked for chat, the engines are judged against the fastest one with a chat window of its
+    // own when one runs this here at no worse than CHAT_WINDOW_WORTH of the fastest engine's
+    // speed: an engine without a window is not the answer for a chat, but a window is not worth
+    // a far slower build (that engine is still suggested, with its warning).
+    const overall = Math.max(0, ...list.map((e) => e.engineLoadedTps ?? 0));
+    const chatPool = list.filter(
+      (e) =>
+        e.chatUi === true &&
+        e.engineLoadedTps != null &&
+        e.engineLoadedTps >= overall * CHAT_WINDOW_WORTH,
+    );
+    const pool = c.values.usage === 'chat' && chatPool.length ? chatPool : list;
+    const fastest = Math.max(0, ...pool.map((e) => e.engineLoadedTps ?? 0));
+    const compared = list.filter((e) => e.engineLoadedTps != null).length > 1;
+    // Dropping the slower engines must not leave the undecided without a suggestion: the fastest
+    // engine that runs this here is the one `fastestHere` marks (a schema rule suggests it).
+    return list.map((e) => {
+      const slow = e.engineLoadedTps != null && e.engineLoadedTps < fastest * ENGINE_MUCH_SLOWER;
+      return {
+        ...e,
+        bestFor: slow ? [] : e.bestFor,
+        fastestHere: compared && e.engineLoadedTps === fastest,
+      };
+    });
+  },
   bundles: (c) => bundles(c),
   solutions: (c) => {
     if (!c.model || c.concurrency == null || c.values.hw) return [];
@@ -3035,8 +3425,17 @@ function bundles(c) {
 function engineSpeedOf(c, engine) {
   const hw = hardwareFor({ ...c.values, engine: engine.id });
   const artifact = c.model.artifacts.find((a) => artifactKey(c.model, a) === c.chosen.key);
-  const p = placeArtifact(c.model, artifact, hw, { ...c.opts, kv: kvOptionOf(engine, null) });
-  return placed(c.model, p, hw);
+  const opts = { ...c.opts, kv: kvOptionOf(engine, null) };
+  const placement = placeArtifact(c.model, artifact, hw, opts);
+  // The figure shown is one conversation at its start (startPlacement), none for an engine that
+  // serves fewer sessions at once than asked; `loadedTps` is the speed with every asked session
+  // active, which ranks the engines for the load being sized.
+  const start = startPlacement(c.model, artifact, hw, opts, placement);
+  return {
+    ...placed(c.model, start ?? placement, hw),
+    ...(start ? {} : { tps: null, tpsFull: null, dropKey: 'unknown' }),
+    loadedTps: placement.tps,
+  };
 }
 
 /** The chosen version's speed range over the engines that run it here ({ min, max }), else null. */
@@ -3113,7 +3512,13 @@ function hardwareForModel(c) {
   // preferring a speed backed by measurements of that class of machine over a low-confidence one;
   // not simply the fastest machine in the catalog.
   const good = rated.filter(runsWell).sort(byValue);
-  const value = good.find((h) => h.modelCalibrated) ?? good[0];
+  // A server's role (own-server route, or a hybrid whose own leg is a server) is suggested a
+  // server-class machine; a desk machine only when no server runs it at a usable speed.
+  const serverRole = serverRoleOf(c.values);
+  const goodServers = serverRole ? good.filter(isServerClass) : [];
+  const pool = goodServers.length ? goodServers : good;
+  const value = pool.find((h) => h.modelCalibrated) ?? pool[0];
+  const valueIsFallback = Boolean(serverRole && value && !goodServers.length);
   // With many machines the list is ordered for the model: those that run it at a usable speed
   // (by value, as the suggestion), then those that run it slowly, then unknown, then too big;
   // within each, data-centre systems (several GPUs per machine, data-centre GPUs) come after the
@@ -3128,6 +3533,8 @@ function hardwareForModel(c) {
       ...h,
       fastestForModel: h === fastest,
       suggestedForModel: h === (value ?? fastest),
+      // A server was asked for, but only a desk machine runs it at a usable speed here.
+      suggestedNotServer: valueIsFallback && h === value,
     }))
     .sort((a, b) => tier(a) - tier(b) || rack(a) - rack(b) || (tier(a) < 2 ? byValue(a, b) : 0));
 }

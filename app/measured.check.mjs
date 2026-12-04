@@ -287,7 +287,16 @@ globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {}, addList
 const gauge = await import('./gauge.js');
 const { applyTurn, initialState } = await import('./engine.js');
 const { deriveContext } = await import('./providers.js');
-const { cellOf, measure } = await import('./compare.js');
+const {
+  addableHardware,
+  breakEvenWords,
+  cellOf,
+  hasYourColumn,
+  measure,
+  noBreakEvenWhy,
+  referenceIsOtherModel,
+  withHostedReference,
+} = await import('./compare.js');
 const built = (acts) =>
   deriveContext(
     acts.reduce(
@@ -353,6 +362,75 @@ check('an idle percentile is shown as idle, never 0.0 tok/s or ∞× slower', ()
   assert.match(text, /while at least one stream is busy/);
   assert.doesNotMatch(text, /0\.0|∞|Infinity|NaN|slower/);
 });
+
+check('compare: without your build no column is reserved for it', () => {
+  assert.equal(hasYourColumn([{ index: 0 }, { index: 1 }, { index: 2 }]), false);
+  assert.equal(hasYourColumn([{ index: -1 }, { index: 0 }]), true);
+});
+
+check('compare: a flat-fee plan is never "pays per use"; an API or endpoint is', () => {
+  assert.doesNotMatch(noBreakEvenWhy('plan'), /pays per use|nothing fixed/);
+  assert.match(noBreakEvenWhy('plan'), /flat price/);
+  assert.match(noBreakEvenWhy('api'), /pays per use/);
+  assert.match(noBreakEvenWhy('endpoint'), /pays per use/);
+});
+
+check('compare: a break-even against another model names it and calls it a price floor', () => {
+  const be = {
+    requestsPerDay: 1200,
+    capacityRequestsPerDay: 5000,
+    stated: 800,
+    statedBeats: false,
+  };
+  const cand = { kind: 'rental' };
+  const other = breakEvenWords(be, cand, 'Command R7B', { name: 'Qwen4 80B' });
+  assert.match(other, /Command R7B \(a different model, not Qwen4 80B\)/);
+  assert.match(other, /price floor for a different model/);
+  const same = breakEvenWords(be, cand, 'AkashML');
+  assert.doesNotMatch(same, /different model|price floor/);
+});
+
+check('compare: the break-even prefers a hosted endpoint serving the same model', () => {
+  const c = built([
+    ['route', 'own_server'],
+    ['model', 'gptoss120'],
+    ['peakConcurrency', 16],
+    ['hw', 'rtxproserver'],
+  ]);
+  const rental = c.routeTops.rented_gpu;
+  const hosted = c.routeTops.hosted_weights;
+  assert.equal(hosted.kind, 'endpoint');
+  assert.equal(referenceIsOtherModel(rental.economics), true, 'default reference is a model API');
+  const ctx = {
+    scenario: c.scenario,
+    reference: c.routeTops.model_api,
+    rental,
+    rentalSessions: 16,
+    state: 'US',
+    tariff: 'commercial',
+  };
+  const e = withHostedReference(rental, rental.economics, hosted, ctx);
+  assert.equal(e.reference.key, hosted.key);
+  assert.equal(referenceIsOtherModel(e), false);
+  assert.deepEqual(e.perMtok, rental.economics.perMtok, 'the build own figures are untouched');
+  // With no endpoint serving the model the model API stays (and is said to be another model).
+  assert.equal(withHostedReference(rental, rental.economics, null, ctx), rental.economics);
+});
+
+check(
+  'compare: beside a server only other servers, beside a personal machine only personal ones',
+  () => {
+    const hw = [
+      { id: 'desktop5090' },
+      { id: 'm5max' },
+      { id: 'hgxh200', word: 'server' },
+      { id: 'dgxb200', word: 'server' },
+    ];
+    const ids = (shown, server) => addableHardware(hw, new Set(shown), server).map((h) => h.id);
+    assert.deepEqual(ids(['hgxh200'], true), ['dgxb200']);
+    assert.deepEqual(ids(['m5max'], false), ['desktop5090']);
+  },
+);
 
 let failed = 0;
 for (const [name, fn] of checks) {

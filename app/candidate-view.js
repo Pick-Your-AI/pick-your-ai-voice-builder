@@ -789,6 +789,7 @@ export const NO_RECORDS =
 
 const n0 = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 });
 const n1 = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const n2 = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const amountOf = (v) => (v && typeof v === 'object' ? (v.amount ?? v.value ?? null) : v);
 
 /**
@@ -1020,7 +1021,7 @@ export function facilityText(f) {
     rate == null
       ? null
       : cur === 'USD'
-        ? `${(Number(rate) * 100).toFixed(1)}¢/kWh`
+        ? `${Number((Number(rate) * 100).toFixed(2))}¢/kWh`
         : `${money(rate, cur)}/kWh`;
   // Colocation: the published per-kW range that fits the load (retail rate cards, or the
   // wholesale benchmark from 250 kW), × kW when the load is known, then where it came from
@@ -1034,7 +1035,7 @@ export function facilityText(f) {
   const rangeText = shown
     ? `Published ${shown === ref.wholesale ? 'wholesale benchmark' : 'retail rate cards'} ${perKw(shown)} per kW-month` +
       (amountRange && f.itKw != null
-        ? ` (≈ ${perKw(amountRange)}/month at ${n1(f.itKw)} kW)`
+        ? ` (≈ ${perKw(amountRange)}/month at ${n2(f.itKw)} kW)`
         : '') +
       ', not a quote'
     : ref?.tier
@@ -1074,13 +1075,13 @@ export function facilityText(f) {
     unknown: m.amount == null,
     partial: Boolean(m.partial || unknowns.length),
     sub: unknowns.length ? `Not included: ${unknowns.join(', ')}` : '',
-    power: f.itKw != null ? `${n1(f.itKw)} kW` : 'unknown',
+    power: f.itKw != null ? `${n2(f.itKw)} kW` : 'unknown',
     pue: pue != null ? String(pue) : 'unknown',
     pueUser: assumption('pue')?.status === 'user' || f.pueAssumed === false,
     tariff: `${tariff}${tariffWhy ? ` (${tariffWhy})` : ''}, ${where}`,
     rate: perKwh ?? 'unknown',
     hours: `${n0(hours)} h`,
-    formula: `${f.itKw != null ? `${n1(f.itKw)} kW` : '? kW'} × PUE ${pue ?? '?'} × ${perKwh ?? '? per kWh'} × ${n0(hours)} h`,
+    formula: `${f.itKw != null ? `${n2(f.itKw)} kW` : '? kW'} × PUE ${pue ?? '?'} × ${perKwh ?? '? per kWh'} × ${n0(hours)} h`,
     colo: f.colo ? 'Colocation: quote required' : 'On your own site',
     coloRate: refRate != null ? `${money(refRate, cur)} per kW-month` : null,
     coloRef: ref ? [rangeText, rangeText && freshness, refWords].filter(Boolean).join(' · ') : null,

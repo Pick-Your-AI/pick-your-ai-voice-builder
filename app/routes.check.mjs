@@ -3,6 +3,8 @@
 // says or taps, what the app must do next, a fact it must show and an assumption it must not make.
 // Run: node app/routes.check.mjs [--replies]
 import assert from 'node:assert/strict';
+import { sceneOf } from './bench/build.js';
+import { facilityText } from './candidate-view.js';
 import { capacityOf } from './capacity.js';
 import catalog from './catalog.json' with { type: 'json' };
 import { SLOT, makeContext } from './domain.js';
@@ -19,6 +21,7 @@ import {
   validShared,
   viewModel,
 } from './engine.js';
+import { gbOf, legCostWords, legsBlockedOnDevice } from './rail-words.js';
 
 const showReplies = process.argv.includes('--replies');
 const transcript = []; // replies of the case being run, printed with --replies
@@ -667,6 +670,55 @@ check('agency needing FedRAMP Moderate: processing region left as an open requir
   assertEvidenceWording(t.log);
 });
 
+check(
+  'health data: the BAA is locked in as a must-have, never a nice-to-have or "nothing special"',
+  () => {
+    const t = conversation();
+    t.say('We run a clinic and it is patient data.', {
+      slots: { org: 'team', dataClass: 'health' },
+    });
+    const c = t.c;
+    const baa = c.requirementChips.find((x) => x.key === 'baa');
+    assert.ok(baa?.on && baa.locked, 'BAA pressed and locked');
+    assert.ok(baa.action.includes('baa'), 'its action keeps the BAA, never removes it');
+    assert.ok(!c.requirementChips.some((x) => x.key === 'none'), 'no "nothing special" beside it');
+    assert.ok(!c.niceChips.some((x) => x.key === 'baa'), 'not offered as nice to have');
+    assert.ok(c.hardRequirements.includes('baa'));
+  },
+);
+
+check(
+  'rack buyer: purchase beside the month, electricity inputs shown whole, why not confirmed',
+  () => {
+    const t = conversation();
+    t.say('We want to buy servers to serve Qwen 35B to 64 people at once.', {
+      slots: { route: 'buy_or_colo', org: 'company', model: 'q35b', concurrency: 64 },
+      choose: { stance_route: 'chosen' },
+      literacy: 3,
+    });
+    const c = t.c;
+    for (const x of c.shortlist) {
+      const f = facilityText(x.facility);
+      const up = x.monthlyCost.excludes.find((e) => e.key === 'hardware');
+      if (up.amount != null)
+        assert.match(up.when, /up front, about \$[\d,]+ a month if spread over 3 years/, x.title);
+      // The shown power × PUE × rate × hours reproduces the shown month (to the cent's rounding).
+      const rate = Number(/^([\d.]+)¢/.exec(f.rate)[1]) / 100;
+      const kw = Number(/^([\d.]+) kW/.exec(f.power)[1]);
+      const shown = kw * Number(f.pue) * rate * 730;
+      assert.ok(Math.abs(shown - x.facility.monthly.amount) < 1, `${x.title}: ${shown}`);
+    }
+    // A box held back says why: no speed estimate for it, and an unpublished power draw.
+    assert.ok(c.notConfirmed.length);
+    for (const x of c.notConfirmed) {
+      assert.match(x.reasonText, /no speed estimate/, x.title);
+      assert.ok(x.unresolved.includes('speed_estimate'), x.title);
+    }
+    // The memory the model needs is one figure, to a tenth, in the reasons for leaving a box out.
+    assert.ok(c.excluded.some((e) => /\d+\.\d GB needed/.test(e.why ?? '')));
+  },
+);
+
 check('rack buyer: at target beside one node down, from capacity.js on N−1', () => {
   const t = conversation();
   t.say('We want to buy servers to serve Qwen 35B to 64 people at once.', {
@@ -1081,6 +1133,142 @@ check('Jev request size stays reasonable', () => {
   console.log(`     Jev request tokens: ${JSON.stringify(sizes)}`);
   for (const n of Object.values(sizes)) assert.ok(n < 16000, `${n} tokens`);
 });
+
+check(
+  'hybrid, by clicks: the privacy question is reachable, and device-only blocks every leg',
+  () => {
+    const h = conversation();
+    h.tapOnScreen('focus:org');
+    h.tapOnScreen('set:org:company');
+    h.tapOnScreen('set:route:hybrid');
+    assert.equal(h.c.legsDeviceOnly, false);
+    // The split question carries the privacy choice: reachable by a click, no share link needed.
+    h.tapOnScreen('set:dataBoundary:device_only');
+    h.tapOnScreen('set:legs:own_server.restricted.+model_api.public.');
+    h.tapOnScreen('set:legs:own_server.restricted.50+model_api.public.50');
+    assert.equal(h.c.legsDeviceOnly, true);
+    assert.equal(h.c.legsBlocked, true);
+    assert.ok(h.c.legs.every((l) => l.blocked));
+    // A split that cannot be used is blocked, not billed: its total is not a sum of its legs.
+    assert.equal(h.c.hybridTotal.blocked, true);
+    assert.equal(h.c.hybridTotal.amount, null);
+    // Every split and add action on offer leaves this device: marked blocked, never offered as fine.
+    const legsOptions = SLOT('legs').options(context(h.state));
+    const added = legsOptions.filter((o) => o.item.kind === 'add');
+    assert.ok(added.length > 0, 'Add an app / Add a rented GPU are on offer');
+    for (const o of legsOptions.filter((o) => ['preset', 'share', 'add'].includes(o.item.kind)))
+      assert.equal(legsBlockedOnDevice(true, o.item.legs), true, o.value);
+    assert.equal(legsBlockedOnDevice(false, legsOptions[0].item.legs), false);
+    assert.equal(legsBlockedOnDevice(true, [{ route: 'own_device' }]), false);
+    // A blocked leg's cost reads blocked, not "no published price".
+    const unknown = { unknown: true, sub: 'No published price' };
+    assert.match(legCostWords({ blocked: 'x' }, unknown), /blocked/);
+    assert.doesNotMatch(legCostWords({ blocked: 'x' }, unknown), /published/);
+    assert.match(legCostWords({}, unknown), /no published price/);
+  },
+);
+
+check('hybrid: the own-server leg is sized by its share of the sessions, not all of them', () => {
+  const h = conversation();
+  h.tapOnScreen('focus:org');
+  h.tapOnScreen('set:org:company');
+  h.tap('set:family:qwen');
+  h.tap('set:model:q122');
+  h.tap('set:concurrency:16');
+  h.tap('set:peakConcurrency:16');
+  h.tap('set:ctx:32768');
+  h.tap('set:route:hybrid');
+  h.tap('set:legs:own_server.restricted.+model_api.public.');
+  h.tap('set:legs:own_server.restricted.30+model_api.public.70');
+  assert.equal(h.state.values.concurrency, 16, 'the stated sessions stay as said');
+  assert.equal(h.c.concurrency, 5, '30% of 16 sessions is what the own-server build serves');
+  assert.deepEqual(
+    { ...h.c.sizedFor },
+    { share: 30, sessions: 5, total: 16 },
+    'the share is kept beside the total',
+  );
+  assert.match(h.c.sessionsWords, /5 sessions .*30%.* 16/);
+  // The app leg's load is the app's own 70% share, as its licence says, not the whole 16.
+  const app = h.c.legs.find((l) => l.route === 'model_api');
+  assert.equal(app.candidate.load.peakStreams, 11);
+});
+
+check('newcomer on a phone: no plan is drawn as chosen, and no seats or licence wording', () => {
+  const t = conversation();
+  t.say('Hello?', { choose: { intent_social: 'greeting' }, act: 'social', literacy: 0 });
+  t.say('What is the best AI for someone at home?', {
+    slots: { advice: true },
+    act: 'ask',
+    literacy: 0,
+  });
+  t.tap('set:needs:everyday');
+  t.tap('set:device:phone');
+  assert.equal(t.c.candidate, null);
+  const scene = sceneOf(t.c);
+  assert.equal(scene.chosen, false);
+  assert.equal(scene.cand, null, 'the figure shows the open choice, not the first plan');
+  assert.ok(t.c.shortlist.length > 0);
+  assert.ok(
+    t.c.shortlist.every((x) => x.license == null),
+    'one person is not told about seats or a licence',
+  );
+});
+
+check(
+  'a link rate is not a memory size, and only personal computers offer to keep memory free',
+  () => {
+    assert.equal(gbOf('about 63 GB/s each way'), null);
+    assert.equal(gbOf('130 GB file'), 130);
+    const reserveOffered = (hw) => {
+      const t = conversation();
+      for (const a of ['set:route:own_device', 'set:family:qwen', 'set:model:q35b', `set:hw:${hw}`])
+        t.tap(a);
+      if (t.asks === 'ram') t.tap('set:ram:64');
+      return viewModel(t.state)
+        .sections.flatMap((s) => s.items ?? [])
+        .some((i) => i.action === 'set:reserve:true');
+    };
+    // A second GPU does not turn a desktop into a server: it keeps the offer.
+    const t2 = conversation();
+    for (const a of [
+      'set:route:own_device',
+      'set:family:qwen',
+      'set:model:q35b',
+      'set:hw:desktop5090',
+      'set:count:2',
+    ])
+      t2.tap(a);
+    if (t2.asks === 'ram') t2.tap('set:ram:64');
+    assert.equal(t2.state.values.count, 2);
+    assert.ok(
+      viewModel(t2.state)
+        .sections.flatMap((s) => s.items ?? [])
+        .some((i) => i.action === 'set:reserve:true'),
+      'two GPUs in a desktop still offer to keep memory free',
+    );
+    assert.equal(reserveOffered('desktop5090'), true);
+    assert.equal(reserveOffered('m5max'), true);
+    assert.equal(reserveOffered('rtxproserver'), false, '8 GPUs in a server');
+    assert.equal(reserveOffered('hgxh200'), false);
+  },
+);
+
+check(
+  'a server build offers to compare with other servers, a personal machine with personal ones',
+  () => {
+    const others = (hw) => {
+      const t = conversation();
+      for (const a of ['set:route:own_device', 'set:family:qwen', 'set:model:q35b', `set:hw:${hw}`])
+        t.tap(a);
+      if (t.asks === 'ram') t.tap('set:ram:64');
+      return makeContext(t.state.values).otherHardware.map((h) => h.word);
+    };
+    const server = others('rtxproserver');
+    assert.ok(server.length > 0 && server.every((w) => w === 'server'), server.join());
+    const desk = others('desktop5090');
+    assert.ok(desk.length > 0 && desk.every((w) => w !== 'server'), desk.join());
+  },
+);
 
 let failed = 0;
 for (const [name, fn] of cases) {

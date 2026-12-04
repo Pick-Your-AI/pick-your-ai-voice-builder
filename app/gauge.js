@@ -4,13 +4,46 @@
 // Unknown speed shows a dashed "?" dial, never a guess. Shared formatters and the speed bands
 // are exported for the capacity map (capacity-map.js).
 import catalog from './catalog.json' with { type: 'json' };
+import { capacityOf } from './capacity.js';
 import { phrases } from './domain.js';
+import { aloneSpeedOf, cannotRun } from './providers.js';
 
 const A = catalog.assumptions;
 const NS = 'http://www.w3.org/2000/svg';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 /** A no-break space: a figure stays with its unit ("13.3 tok/s", "32K × 1") when a caption wraps. */
 export const NB = '\u00a0';
+
+/**
+ * The one headline speed: one conversation at its start. `result` is capacityOf() for `input`,
+ * whose per-stream figures have every asked session active; with more than one session this
+ * swaps in the single-conversation speed (and its full-window speed), keeping the all-active
+ * figure as `loadedTps`. Memory, totals and the verdict stay those of the sized build. Every
+ * surface that quotes "at the start" takes it from here. A build that cannot serve its asked
+ * sessions keeps its failed verdict and has no running speed: one conversation alone is only
+ * `aloneTps` / `aloneSpeed`, said as "alone" wherever it is shown.
+ */
+export function withStartSpeed(result, input) {
+  if (cannotRun(result)) {
+    const alone = aloneSpeedOf(input);
+    return {
+      ...result,
+      perStreamTps: null,
+      aggregateTps: null,
+      speed: null,
+      aloneTps: alone?.tps ?? null,
+      aloneSpeed: alone ? { full: alone.full, fullTokens: input.contextTokens ?? null } : null,
+    };
+  }
+  if (!result?.fits || !(Number(input.concurrency) > 1)) return result;
+  const solo = capacityOf({ ...input, concurrency: 1 });
+  return {
+    ...result,
+    loadedTps: result.perStreamTps,
+    perStreamTps: solo.perStreamTps ?? null,
+    speed: solo.speed ?? null,
+  };
+}
 
 /**
  * With several models on the machine (or users stated), the model in view as the load model sees
@@ -25,6 +58,9 @@ export function mixGauge(c) {
   if (!c.mix || !d?.ready) return null;
   const m = c.mix.machine;
   const fits = c.mixFit === 'yes' || c.mixFit === 'swap';
+  // A failed requested-capacity verdict (providers.js requestedFirst) keeps its own code and the
+  // speed of one conversation alone, never the workload's.
+  const failure = c.mix.requestedFailure ?? null;
   const reason =
     c.mixFit === 'invalid'
       ? phrases.say('members.fit.invalid', c)
@@ -38,13 +74,13 @@ export function mixGauge(c) {
   ]
     .filter(Boolean)
     .join(`${NB}· `);
-  const full = d.chosen?.tpsFull ?? null;
+  const full = d.startTpsFull ?? null;
   return {
     result: {
       fits,
       reasonCode:
         c.mixFit === 'no'
-          ? 'too_big'
+          ? (failure?.code ?? 'too_big')
           : fits
             ? null
             : c.mixUnknown === 'kv'
@@ -52,6 +88,12 @@ export function mixGauge(c) {
               : 'speed_unknown',
       reason,
       perStreamTps: fits ? (d.startTps ?? null) : null,
+      // What the member in view would run at alone: its own figure, never another member's.
+      aloneTps: d.capacityFailure?.aloneTps ?? null,
+      aloneSpeed:
+        d.capacityFailure?.aloneTps != null
+          ? { full: d.capacityFailure.aloneTpsFull ?? null, fullTokens: d.contextTokens ?? null }
+          : null,
       // Each user's speed at busy times (load.js percentile): labelled, never the headline.
       busyTps: fits ? (d.tps ?? null) : null,
       percentile: c.mix.percentile ?? null,
@@ -68,7 +110,7 @@ export function mixGauge(c) {
       measured: fits ? (d.chosen?.measured ?? null) : null,
       memory: m
         ? {
-            capacityGb: m.poolGb,
+            capacityGb: c.memoryUse?.capacityGb ?? m.poolGb,
             poolGb: m.poolGb,
             usedGb: m.memoryGb.pq,
             weightsGb: c.mixMemory?.weightsGb ?? null,
@@ -525,7 +567,7 @@ export function createSpeedometer(host) {
     // there up to the needle, and one line under the dial).
     const full = per != null ? (r.speed?.full ?? null) : null;
     const filled = r?.speed ? fmtTokens(r.speed.fullTokens) : '';
-    const drops = full != null && full < per * 0.99;
+    const drops = full != null && full < per * 0.99 && fmtTps(full) !== fmtTps(per);
     range.setAttribute('d', drops ? arc(fracOf(full, DECADES), fracOf(per, DECADES), R + 4) : '');
     // Each user at busy times (several models or users): labelled beside the headline.
     const busy = per != null && r.busyTps != null ? r.busyTps : null;
@@ -563,9 +605,13 @@ export function createSpeedometer(host) {
         m.poolGb != null && m.poolGb < cap
           ? `${fmtGb(m.poolGb)}${NB}GB usable`
           : `${fmtGb(cap)}${NB}GB`;
+      // Unified memory: the GPU's usable share is the denominator, the whole memory said apart.
+      const shared = m.poolGb != null && m.poolGb < cap;
       memText.textContent = over
         ? `needs ${need}${NB}· ${room}${each}`
-        : `${fmtGb(m.usedGb)}${NB}/${NB}${fmtGb(cap)}${NB}GB${each}${off}`;
+        : shared
+          ? `${fmtGb(m.usedGb)}${NB}/${NB}${fmtGb(m.poolGb)}${NB}GB usable${NB}· ${fmtGb(cap)}${NB}GB total${each}${off}`
+          : `${fmtGb(m.usedGb)}${NB}/${NB}${fmtGb(cap)}${NB}GB${each}${off}`;
     } else {
       memW.style.width = '0%';
       memBar.dataset.pool = 'false';

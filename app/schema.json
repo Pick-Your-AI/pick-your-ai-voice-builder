@@ -403,6 +403,12 @@
       "left": { "ref": { "scope": "answer", "slot": "route" } },
       "right": { "literal": "buy_or_colo" }
     },
+    "personalMachine": {
+      "about": "The machine is a person's own computer (desktop or laptop), not a server: only then does the person need memory kept free for other apps. A second GPU does not make a desktop a server.",
+      "op": "ne",
+      "left": { "ref": { "scope": "context", "pointer": "/hw/word" } },
+      "right": { "literal": "server" }
+    },
     "hybridRoute": {
       "op": "eq",
       "left": { "ref": { "scope": "answer", "slot": "route" } },
@@ -987,6 +993,7 @@
         "op": "any",
         "args": [
           { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "dataBoundary" } } },
+          "@hybridRoute",
           {
             "op": "eq",
             "left": { "ref": { "scope": "answer", "slot": "needs" } },
@@ -1290,7 +1297,7 @@
           "type": "chips",
           "each": "requirementChips",
           "item": {
-            "label": "{each.key|phrase:req.chip}",
+            "label": "{each.chip|phrase:req.chip}",
             "action": "{each.action}",
             "hl": "{each.on}",
             "solid": "{each.on}",
@@ -4433,7 +4440,7 @@
                   }
                 ]
               },
-              "text": "{item.tag|phrase:tag.describe}: {@recipe.describe}; {@recipe.nvfp4}"
+              "text": "{item.tagWord|phrase:tag.describe}: {@recipe.describe}; {@recipe.nvfp4}"
             },
             {
               "when": {
@@ -4445,7 +4452,7 @@
                   }
                 }
               },
-              "text": "{item.tag|phrase:tag.describe}: {@recipe.describe}"
+              "text": "{item.tagWord|phrase:tag.describe}: {@recipe.describe}"
             },
             {
               "when": {
@@ -4806,6 +4813,17 @@
           }
         },
         {
+          "when": {
+            "op": "any",
+            "args": [
+              "@personalMachine",
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/opts/reserve" } },
+                "right": { "literal": true }
+              }
+            ]
+          },
           "type": "chips",
           "items": [
             {
@@ -5046,11 +5064,56 @@
         },
         {
           "when": {
+            "op": "all",
+            "args": [
+              {
+                "op": "contains",
+                "left": { "ref": { "scope": "item", "pointer": "/bestFor" } },
+                "right": { "literal": "chat_app" }
+              },
+              { "op": "exists", "value": { "ref": { "scope": "item", "pointer": "/api" } } }
+            ]
+          },
+          "because": "{@why.engine_general_api}"
+        },
+        {
+          "when": {
             "op": "contains",
             "left": { "ref": { "scope": "item", "pointer": "/bestFor" } },
             "right": { "literal": "chat_app" }
           },
           "because": "{@why.engine_general}"
+        },
+        {
+          "when": {
+            "op": "all",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/fastestHere" } },
+                "right": { "literal": true }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "answer", "slot": "usage" } },
+                "right": { "literal": "chat" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/chatUi" } },
+                "right": { "literal": false }
+              }
+            ]
+          },
+          "because": "{@why.engine_fastest_nochat}"
+        },
+        {
+          "when": {
+            "op": "eq",
+            "left": { "ref": { "scope": "item", "pointer": "/fastestHere" } },
+            "right": { "literal": true }
+          },
+          "because": "{@why.engine_fastest}"
         }
       ],
       "say": "{@inspect.engine}",
@@ -5967,6 +6030,38 @@
             "right": { "literal": ["class", "add", "remove"] }
           },
           "item": { "label": "{option.label}", "w": 230 }
+        },
+        {
+          "about": "Where the work may go is asked on this step too, by click: keep everything on this device (every leg that leaves it is then blocked), or allow data to leave it again.",
+          "type": "chips",
+          "items": [
+            {
+              "key": "legs-device-only",
+              "label": [
+                {
+                  "when": {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "answer", "slot": "dataBoundary" } },
+                    "right": { "literal": "device_only" }
+                  },
+                  "text": "{@chip.legs_allow_leave}"
+                },
+                { "text": "{@chip.legs_device_only}" }
+              ],
+              "action": [
+                {
+                  "when": {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "answer", "slot": "dataBoundary" } },
+                    "right": { "literal": "device_only" }
+                  },
+                  "text": "clear:dataBoundary"
+                },
+                { "text": "set:dataBoundary:device_only" }
+              ],
+              "w": 260
+            }
+          ]
         }
       ]
     }
@@ -6157,7 +6252,23 @@
           }
         }
       },
-      "say": "{@reply.complete}",
+      "say": [
+        {
+          "when": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/capacityFailure/aloneTps" } }
+          },
+          "text": "{@reply.complete_no_fit} {@reply.complete_alone}"
+        },
+        {
+          "when": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+          },
+          "text": "{@reply.complete_no_fit}"
+        },
+        { "text": "{@reply.complete}" }
+      ],
       "sections": [
         {
           "type": "summary",
@@ -6168,12 +6279,50 @@
               "text": "{@summary.title}"
             },
             {
+              "when": {
+                "op": "not",
+                "arg": {
+                  "op": "exists",
+                  "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                }
+              },
               "cls": "warn",
               "text": "{@status.likely_long}"
             },
             {
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+              },
+              "cls": "warn",
+              "text": "{@status.no_fit_long}"
+            },
+            {
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/capacityFailure/aloneTps" } }
+              },
+              "cls": "t",
+              "text": "{@status.no_fit_alone}"
+            },
+            {
               "cls": "t",
               "text": [
+                {
+                  "when": {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": {
+                        "ref": {
+                          "scope": "context",
+                          "pointer": "/memoryUse"
+                        }
+                      }
+                    }
+                  },
+                  "text": "{@summary.memory_unknown}"
+                },
                 {
                   "when": {
                     "op": "eq",
@@ -6497,8 +6646,8 @@
             "profiles": "{profiles}",
             "status": "{each.status}",
             "speedText": "{each.status|phrase:members.speed}",
-            "binding": "{each.result.binding}",
-            "bindingText": "{each.result.binding|phrase:members.binding}",
+            "binding": "{each.binding}",
+            "bindingText": "{each.binding|phrase:members.binding}",
             "startTps": "{each.startTps}",
             "growthText": "{each.growthLimit|phrase:members.growth}",
             "removable": "{canRemoveMember}",
@@ -6692,6 +6841,13 @@
             }
           },
           { "op": "exists", "value": { "ref": { "scope": "context", "pointer": "/chosen/tps" } } },
+          {
+            "op": "not",
+            "arg": {
+              "op": "exists",
+              "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+            }
+          },
           {
             "op": "any",
             "args": [

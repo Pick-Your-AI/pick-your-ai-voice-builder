@@ -405,6 +405,10 @@ html.vb-cmp-moving .shell {
   .cmp-scroller {
     scroll-padding-left: calc(var(--cmp-label) + var(--cmp-col) + 3 * var(--cmp-gap));
   }
+  /* No build of yours to pin: builds snap right of the labels alone. */
+  .cmp[data-no-build='true'] .cmp-scroller {
+    scroll-padding-left: calc(var(--cmp-label) + 2 * var(--cmp-gap));
+  }
 }
 
 /* Column heads. */

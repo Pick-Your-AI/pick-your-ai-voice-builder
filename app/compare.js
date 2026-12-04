@@ -14,14 +14,21 @@
 // Quality rows come from quality.js: per-task benchmark scores with their source, independent
 // first and the vendor's own number beside it, never one score of ours.
 import { artifactKey, capacityOf } from './capacity.js';
-import { CATALOG, COLLECTIONS, gpuChoiceOf } from './providers.js';
+import { CATALOG, COLLECTIONS, cannotRun, gpuChoiceOf, isServerClass } from './providers.js';
 import { DEFS, staticSvg } from './bench/build.js';
 import { iconSvg } from './icons.js';
 import { CURRENCIES, formatMoney, formatRate, regionGroups, resolvePrice } from './electricity.js';
 import { makeContext } from './domain.js';
 import { economicsFor, priceGapWords } from './offers.js';
 import addOptions from './compare.json' with { type: 'json' };
-import { fmtMeasured, measuredHtml, measuredNear, mixGauge, ttftText } from './gauge.js';
+import {
+  fmtMeasured,
+  measuredHtml,
+  measuredNear,
+  mixGauge,
+  ttftText,
+  withStartSpeed,
+} from './gauge.js';
 import {
   ECI_CAPTION,
   QUALITY_TASKS,
@@ -71,14 +78,6 @@ const STORE = 'vb.electricity';
 /** How long the opening and closing moves take: compare.css --cmp-move (ms), read each time. */
 const moveMs = () =>
   parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cmp-move')) || 560;
-/** Reasons that mean "does not run" (as opposed to "not known"). */
-const NO_FIT = new Set([
-  'too_big',
-  'no_offload',
-  'concurrency',
-  'engine_limit',
-  'context_too_long',
-]);
 
 const esc = (s) =>
   String(s).replace(
@@ -129,6 +128,100 @@ export function routeGroups(you, shown = new Set()) {
 }
 
 /**
+ * The machines "Add a machine" offers: beside a server only other servers, beside a personal
+ * machine only personal ones (the same classification as the "Compare with" chips).
+ */
+export const addableHardware = (hardware, shownHw, server = false) =>
+  hardware.filter((h) => !shownHw.has(h.id) && isServerClass(h) === server);
+
+/**
+ * Whether "Add a machine" offers servers: decided by the machines shown (their own class, never
+ * the route's role), and only with none chosen yet by the own-server route.
+ */
+export const offersServers = (route, shownHardware) =>
+  shownHardware.length ? shownHardware.some(isServerClass) : route === 'own_server';
+
+/** Whether the columns include your own build (it is pinned beside the labels on wide screens). */
+export const hasYourColumn = (cols) => cols.some((col) => col.index < 0);
+
+/** Why a column has no break-even chart, worded from its pricing kind. */
+export function noBreakEvenWhy(kind) {
+  if (kind === 'plan') return 'a flat price per seat: no per-use cost to compare with an API';
+  if (kind === 'api' || kind === 'endpoint') return 'pays per use: nothing fixed to win back';
+  return 'no break-even worked out for this option';
+}
+
+/**
+ * The economics against a hosted endpoint that serves the build's own open model (the fairest API
+ * to beat), in place of the cheapest model API, which is another model. Only what depends on the
+ * reference is replaced; `e` is returned as it is when there is nothing to replace.
+ */
+export function withHostedReference(cand, e, hosted, ctx) {
+  if (!e || !hosted || hosted.kind !== 'endpoint' || e.reference?.key === hosted.key) return e;
+  if (!e.breakEven && !e.tco) return e;
+  const h = economicsFor(cand, { ...ctx, reference: hosted });
+  // An endpoint with no rate where the API has one: keep the labelled API reference.
+  if (!h?.reference || (h.reference.perRequest == null && e.reference?.perRequest != null))
+    return e;
+  return {
+    ...e,
+    reference: h.reference,
+    breakEven: h.breakEven,
+    tco: e.tco
+      ? {
+          ...e.tco,
+          years: e.tco.years.map((y) => ({
+            ...y,
+            api: h.tco?.years?.find((x) => x.years === y.years)?.api ?? y.api,
+          })),
+        }
+      : e.tco,
+  };
+}
+
+/** The reference API is another model than the build's (a model API, not a hosted endpoint). */
+export const referenceIsOtherModel = (e) => Boolean(e?.reference?.key?.startsWith('api:'));
+
+const reqText = (n) =>
+  n >= 1e6
+    ? `${Math.round(n / 1e5) / 10}M`
+    : n >= 1e4
+      ? `${Math.round(n / 1e3)}K`
+      : n >= 1e3
+        ? `${Math.round(n / 100) / 10}K`
+        : `${Math.round(n)}`;
+/** Who the fixed line is: owning (your machine, servers) or renting. */
+const fixedWord = (cand) => (cand.kind === 'rental' ? 'Renting' : 'Owning');
+/**
+ * The break-even in one sentence (the chart's text alternative and its visible caption). `other`
+ * ({ name }) is set when the API is another model than the build's: then it is named as that and
+ * called a price floor for a different model.
+ */
+export function breakEvenWords(be, cand, refTitle, other = null) {
+  const who = fixedWord(cand);
+  const r = be.requestsPerDay;
+  const cap = be.capacityRequestsPerDay;
+  const apiName = other
+    ? `${refTitle} (a different model${other.name ? `, not ${other.name}` : ''})`
+    : refTitle;
+  const parts = [
+    `${who} beats ${apiName} above about ${reqText(r)} requests a day`,
+    be.within === false
+      ? `but this option serves only about ${reqText(cap)} a day, so the API stays cheaper at every rate it can serve`
+      : cap != null
+        ? `it serves up to about ${reqText(cap)} a day`
+        : null,
+  ].filter(Boolean);
+  let s = `${parts.join('; ')}.`;
+  if (be.stated != null)
+    s += ` At your ${reqText(be.stated)} a day, ${be.statedBeats ? who.toLowerCase() : 'the API'} is cheaper.`;
+  if (other)
+    s += ` ${refTitle} is a price floor for a different model, not what ${other.name ?? 'this model'} would cost as an API.`;
+  if (be.partial) s += ` Not included: ${be.unknowns.map(unknownWord).join(', ')}.`;
+  return s;
+}
+
+/**
  * Everything one column shows, from a build's context: capacity at the build's own context and
  * session count, which context windows fit at that session count, and the machine's facts.
  * null when the build has no model or machine yet.
@@ -160,19 +253,24 @@ export function measure(c) {
   const own = alone && (!mix || mix.fits);
   const concurrency =
     mix?.busyStreams != null ? Math.max(1, mix.busyStreams) : Number(v.concurrency ?? 1);
-  const single = capacityOf({ ...base, contextTokens, concurrency });
+  const sized = { ...base, contextTokens, concurrency };
+  const loaded = capacityOf(sized);
+  const single = mix ? loaded : withStartSpeed(loaded, sized);
   const r = mix
     ? {
         ...single,
         ...mix,
         aggregateTps: mix.aggregateTps ?? (own ? single.aggregateTps : null),
-        memory: { ...single.memory, ...mix.memory },
+        // A mix that could not be placed has no memory figure: never the single model's.
+        memory: mix.memory
+          ? { ...single.memory, ...mix.memory }
+          : { capacityGb: single.memory?.capacityGb ?? null, usedGb: null },
         maxConcurrency: own ? single.maxConcurrency : null,
         usableConcurrency: own ? single.usableConcurrency : null,
         usdPerMillionTokens: null,
       }
     : single;
-  const verdict = (q) => (q.fits ? true : NO_FIT.has(q.reasonCode) ? false : null);
+  const verdict = (q) => (q.fits ? true : cannotRun(q) ? false : null);
   const other = (tokens) => {
     if (mix && !alone) return null;
     const fits = verdict(capacityOf({ ...base, contextTokens: tokens, concurrency }));
@@ -639,6 +737,21 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
     fits: r.fits,
     // Unit economics of this build at your use (offers.js economicsFor via providers.js).
     economics: given?.economics ?? c.routeTops?.own_device?.economics ?? null,
+    // What economicsFor reads from the build (providers.js localCandidate): the sessions-together
+    // speed and the power draw, so a reference swapped in later is costed on the same inputs.
+    throughput:
+      given?.throughput ??
+      (r.aggregateTps != null
+        ? {
+            tokensPerSecond: r.aggregateTps,
+            streams: m.concurrency,
+            status: 'estimated',
+            note: `${m.concurrency} at once, all sessions together (estimate)`,
+          }
+        : null),
+    powerKw:
+      given?.powerKw ??
+      (r.powerW != null ? { value: r.powerW / 1000, unit: 'kW', status: 'estimated' } : null),
   };
 }
 
@@ -676,7 +789,7 @@ function status(m) {
   if (r.fits) return '<span class="cmp-status" data-tone="ok">✓&nbsp;runs&nbsp;(est.)</span>';
   if (r.reasonCode === 'ram_unknown')
     return '<span class="cmp-status" data-tone="unknown">?&nbsp;system RAM not chosen yet</span>';
-  return NO_FIT.has(r.reasonCode)
+  return cannotRun(r)
     ? `<span class="cmp-status" data-tone="bad">✕&nbsp;doesn't run: ${esc(r.reason ?? '')}</span>`
     : `<span class="cmp-status" data-tone="unknown">?&nbsp;${r.reason ? `unknown: ${esc(r.reason)}` : 'not worked out yet'}</span>`;
 }
@@ -903,7 +1016,7 @@ export function createCompare(
       return cols
         .map(({ m, index }) => {
           const html = row.cell(m, y, scale, price);
-          const missing = NO_FIT.has(m.r.reasonCode) ? "doesn't run" : 'unknown';
+          const missing = cannotRun(m.r) ? "doesn't run" : 'unknown';
           return `<td class="${index < 0 ? 'cmp-you' : ''}">${html ?? unknown(missing)}${index < 0 ? '' : base}</td>`;
         })
         .join('');
@@ -971,13 +1084,13 @@ export function createCompare(
     );
   }
 
-  function renderAdd(you, shownHw) {
-    const free = HARDWARE.filter((h) => !shownHw.has(h.id));
+  function renderAdd(you, shownHw, server = false) {
+    const free = addableHardware(HARDWARE, shownHw, server);
     const ways = waysHtml(you, new Set(), { local: false });
     addBox.innerHTML =
       `<span class="cmp-plus" aria-hidden="true">+</span>` +
       `<h3 id="cmp-add-${uid}">Add a machine</h3>` +
-      `<p class="cmp-spec">Your model, context and sessions on other hardware.</p>` +
+      `<p class="cmp-spec">Your model, context and sessions on ${server ? 'other servers' : 'other hardware'}.</p>` +
       (free.length
         ? `<ul class="cmp-add-list">${free
             .map(
@@ -985,7 +1098,7 @@ export function createCompare(
                 `<li><button type="button" data-add="set:hw:${esc(h.id)}">${esc(h.label)}<small>${esc(h.sub ?? '')}</small></button></li>`,
             )
             .join('')}</ul>`
-        : '<p class="cmp-spec">Every machine in the catalog is in the comparison.</p>') +
+        : `<p class="cmp-spec">Every ${server ? 'server' : 'machine'} in the catalog is in the comparison.</p>`) +
       (ways
         ? `<h3 class="cmp-add-h">Or not on your own machine</h3>` +
           `<p class="cmp-spec">Other ways to get an AI at your use. Each runs its own model, named under it${you.model?.name ? `, not ${esc(you.model.name)}` : ''}.</p>` +
@@ -1186,36 +1299,8 @@ export function createCompare(
   // ----- unit economics (wow4/5): cost per million output tokens, break-even against the cheapest
   // API at your use, and cash over 1, 3 and 5 years (offers.js economicsFor, via providers.js).
   // Unknowns stay named; nothing unknown is drawn or summed as $0.
-  const reqText = (n) =>
-    n >= 1e6
-      ? `${Math.round(n / 1e5) / 10}M`
-      : n >= 1e4
-        ? `${Math.round(n / 1e3)}K`
-        : n >= 1e3
-          ? `${Math.round(n / 100) / 10}K`
-          : `${Math.round(n)}`;
   const usd = (x) => money(x, 'USD');
-  /** Who the fixed line is: owning (your machine, servers) or renting. */
-  const fixedWord = (cand) => (cand.kind === 'rental' ? 'Renting' : 'Owning');
-  /** The break-even in one sentence (the chart's text alternative and its visible caption). */
-  function breakEvenWords(be, cand, refTitle) {
-    const who = fixedWord(cand);
-    const r = be.requestsPerDay;
-    const cap = be.capacityRequestsPerDay;
-    const parts = [
-      `${who} beats ${refTitle} above about ${reqText(r)} requests a day`,
-      be.within === false
-        ? `but this option serves only about ${reqText(cap)} a day, so the API stays cheaper at every rate it can serve`
-        : cap != null
-          ? `it serves up to about ${reqText(cap)} a day`
-          : null,
-    ].filter(Boolean);
-    let s = `${parts.join('; ')}.`;
-    if (be.stated != null)
-      s += ` At your ${reqText(be.stated)} a day, ${be.statedBeats ? who.toLowerCase() : 'the API'} is cheaper.`;
-    if (be.partial) s += ` Not included: ${be.unknowns.map(unknownWord).join(', ')}.`;
-    return s;
-  }
+
   /**
    * Break-even mini chart: $ a month (y) against requests a day (x), the fixed cost of owning or
    * renting (solid, ending at what the option can serve) against the API (dashed), the crossing
@@ -1294,10 +1379,23 @@ export function createCompare(
       state: v.state ?? 'US',
       tariff: v.tariff ?? (v.org && v.org !== 'me' ? 'commercial' : 'residential'),
     };
-    const econs = cols.map((col) => col.cand.economics ?? economicsFor(col.cand, ctx));
+    // A hosted endpoint that serves the build's own open model is the fairest API to beat; the
+    // cheapest model API is another model (a price floor) and is used only when none serves it.
+    const hosted = you.routeTops?.hosted_weights ?? null;
+    const modelOf = (col) => col.c?.model ?? you.model ?? null;
+    const econs = cols.map((col) => {
+      const e = col.cand.economics ?? economicsFor(col.cand, ctx);
+      return (col.c?.values?.model ?? v.model) === v.model
+        ? withHostedReference(col.cand, e, hosted, ctx)
+        : e;
+    });
     if (!econs.some(Boolean)) return '';
     const notWorked = unknown('not worked out') + small('No cost figures for this option yet');
-    const ref = econs.find((e) => e?.reference?.title)?.reference ?? null;
+    // The model API is a different model than the build's: said wherever it is drawn or worded.
+    const otherOf = (col, e) =>
+      referenceIsOtherModel(e) ? { name: modelOf(col)?.name ?? null } : null;
+    const refTitles = new Set(econs.map((e) => e?.breakEven && e.reference?.title).filter(Boolean));
+    const ref = refTitles.size === 1 ? [...refTitles][0] : null;
     const rows = [
       row(
         'permtok',
@@ -1331,12 +1429,13 @@ export function createCompare(
       row(
         'breakeven',
         'Break-even with an API',
-        ref?.title ? `against ${ref.title}, $ a month` : '$ a month against requests a day',
+        ref ? `against ${ref}, $ a month` : '$ a month against requests a day',
         (col, i) => {
           const e = econs[i];
           if (!e) return notWorked;
           const be = e.breakEven;
-          if (!be) return na('pays per use: nothing fixed to win back');
+          // Worded from the pricing kind: a plan is a flat fee, an API or endpoint is per use.
+          if (!be) return na(noBreakEvenWhy(col.cand.kind));
           const refTitle = e.reference?.title ?? 'the cheapest API';
           if (be.requestsPerDay == null || !be.series?.length)
             return (
@@ -1347,10 +1446,11 @@ export function createCompare(
                 ),
               )
             );
-          const words = breakEvenWords(be, col.cand, refTitle);
+          const other = otherOf(col, e);
+          const words = breakEvenWords(be, col.cand, refTitle, other);
           return (
             `<figure class="cmp-be-fig">${breakEvenSvg(be, words)}` +
-            `<figcaption class="cmp-be-key" aria-hidden="true"><span class="cmp-be-k-own">${esc(fixedWord(col.cand).toLowerCase())}</span><span class="cmp-be-k-api">API</span></figcaption></figure>` +
+            `<figcaption class="cmp-be-key" aria-hidden="true"><span class="cmp-be-k-own">${esc(fixedWord(col.cand).toLowerCase())}</span><span class="cmp-be-k-api">${other ? 'API (other model)' : 'API'}</span></figcaption></figure>` +
             small(esc(words))
           );
         },
@@ -1374,7 +1474,12 @@ export function createCompare(
               `<span class="cmp-tco">` +
               line('Own', t.own) +
               line(e.tco.rental?.title ? `Rent (${e.tco.rental.title})` : 'Rent', t.rent) +
-              line(e.reference?.title ? `API (${e.reference.title})` : 'API', t.api) +
+              line(
+                e.reference?.title
+                  ? `API (${e.reference.title}${otherOf(col, e) ? ', other model' : ''})`
+                  : 'API',
+                t.api,
+              ) +
               `</span>`
             );
           },
@@ -2099,13 +2204,22 @@ export function createCompare(
       ? (focused.closest('[data-card]')?.dataset.card ?? null)
       : null;
     const left = scroller.scrollLeft;
+    // Without your build there is no pinned column to reserve room for (compare.css).
+    host.dataset.noBuild = String(!hasYourColumn(cols));
     if (cand) {
       renderCandidates(you, cols);
       renderAddCandidates(you, cols, y);
     } else {
       $('.cmp-title').textContent = 'Compare builds';
       renderTable(you, y, cols);
-      renderAdd(you, new Set(cols.map((col) => col.c.values.hw)));
+      renderAdd(
+        you,
+        new Set(cols.map((col) => col.c.values.hw)),
+        offersServers(
+          you.route,
+          cols.map((col) => HARDWARE.find((h) => h.id === col.c.values.hw)).filter(Boolean),
+        ),
+      );
     }
     // Electricity matters only beside a machine; the bars' legend only to the builds table.
     const local = cols.some((col) => col.m);
@@ -2140,7 +2254,10 @@ export function createCompare(
     // Builds snap just right of the labels, which are scaled too.
     // Wide screens pin your column beside them too (compare.css), so builds snap right of it: a
     // build snapped under it would show half-clipped (QA 27).
-    const pinned = pinnedYou.matches ? ' + var(--cmp-col) + var(--cmp-gap)' : '';
+    const pinned =
+      pinnedYou.matches && host.dataset.noBuild !== 'true'
+        ? ' + var(--cmp-col) + var(--cmp-gap)'
+        : '';
     scroller.style.scrollPaddingLeft = `calc((var(--cmp-label) + 2 * var(--cmp-gap)${pinned}) * ${z})`;
   }
 

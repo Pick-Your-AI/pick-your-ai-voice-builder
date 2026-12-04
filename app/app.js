@@ -11,6 +11,7 @@ import {
   fmtTokens,
   fmtTps,
   mixGauge,
+  withStartSpeed,
   neededText,
   roomText,
 } from './gauge.js';
@@ -302,6 +303,7 @@ const routeView = (c) =>
         load: c.load ?? null,
         facility: livePrices.facility(c.facility ?? null),
         legs: c.legs ?? [],
+        legsDeviceOnly: Boolean(c.legsDeviceOnly),
         hybridTotal: c.hybridTotal ?? null,
         values: { nodesSpare: c.values?.nodesSpare ?? null },
       }
@@ -345,7 +347,11 @@ function gaugeOf(s) {
         .filter(Boolean)
         .join(`${NB}· `)
     : '';
-  const result = mix ? mix.result : base ? capacityOf({ ...base, ...current }) : null;
+  const result = mix
+    ? mix.result
+    : base
+      ? withStartSpeed(capacityOf({ ...base, ...current }), { ...base, ...current })
+      : null;
   return { c, base, current, mix, result, label: mix ? mix.label : label };
 }
 function renderGauges(s = preview?.state ?? state) {
@@ -394,8 +400,14 @@ function renderGauges(s = preview?.state ?? state) {
 let avoiding = '';
 let overviewOpen = false;
 function syncAvoid(force = false) {
+  // The peak-load card floats over the stage on wide screens; the drawn server stands clear of it.
+  const peak = document.querySelector('.bench-peak');
+  const floating = peak && peak.offsetParent && getComputedStyle(peak).position === 'absolute';
   const panels = [$('capmap'), $('lab')].filter((p) => !p.hidden);
-  const key = panels.map((p) => p.id).join(' ');
+  if (floating) panels.push(peak);
+  const key = panels
+    .map((p) => (p === peak ? `${p.id}:${p.offsetWidth}x${p.offsetHeight}` : p.id))
+    .join(' ');
   if (key === avoiding && !force) return;
   avoiding = key;
   requestAnimationFrame(() => bench.avoid(panels.map((p) => p.getBoundingClientRect())));
@@ -880,6 +892,7 @@ function renderPeak(c) {
   const p = peakView(c);
   peakEl.hidden = !p;
   peakEl.innerHTML = p ? peakHtml(p) : '';
+  syncAvoid();
 }
 // Calm mode hides the typing box and tool buttons; remembered across reloads.
 function setCalm(on, moveFocus) {
@@ -1550,7 +1563,10 @@ $('coverage').textContent = phrases.say('ui.coverage', coverage());
 const shared = openShared();
 render();
 pushFrame('', shared ? 'Opened a shared build.' : '');
-if (shared) orb.setReply('Opened a shared build. Every number is an estimate; change anything.');
+if (shared)
+  orb.setReply(
+    'Opened a shared build. Estimates are marked est.; prices are sourced. Change anything.',
+  );
 // Guided tour (tour.js, "Take the tour" or ?tour=1): its steps click the real controls, or commit
 // the same click action where a step has no control on screen.
 createTour({

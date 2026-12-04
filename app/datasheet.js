@@ -8,9 +8,9 @@
 //   exportDatasheet(context, { format })     → 'svg' downloads it, 'print' opens the print window
 //   exportBuild(values, options)             → the same from decided values (rail tiles)
 //   exportEvidence({ candidate, evidence, routes }) → the printable decision and evidence request
-import { capacityOf } from './capacity.js';
+import { measure } from './compare.js';
 import { makeContext, phrases } from './domain.js';
-import { CATALOG, gpuChoiceOf } from './providers.js';
+import { CATALOG, cannotRun } from './providers.js';
 import { staticSvg, HEIGHT as BENCH_H, WIDTH as BENCH_W } from './bench/build.js';
 import { measuredText } from './gauge.js';
 import {
@@ -124,22 +124,13 @@ export function sheetData(c) {
   const count = Number(v.count ?? 1);
   const concurrency = Number(v.concurrency ?? 1);
   const contextTokens = c.opts.contextTokens;
-  const cap =
-    model && hw
-      ? capacityOf({
-          modelId: model.id,
-          recipe: v.recipe,
-          hwId: hw.id,
-          ram: hw.ramGb ?? undefined,
-          count,
-          engineId: engine?.id,
-          contextTokens,
-          concurrency,
-          reserve: Boolean(v.reserve),
-          kvCache: v.kv ?? null,
-          ...gpuChoiceOf(v),
-        })
-      : null;
+  // The figures the dial and the comparison show for this build (compare.js measure): the start
+  // speed (gauge.js withStartSpeed), a workload's memory, a failed verdict's reason.
+  const cap = model && hw ? (measure(c)?.r ?? null) : null;
+  // A workload that cannot be estimated (a context too short for its usage profile, …): its
+  // memory and speed are unknown, never the single model's figures.
+  const invalid = c.mixFit === 'invalid';
+  const unknownWorkload = invalid ? phrases.say('members.fit.invalid', c) : null;
   const memWord = hw?.memory === 'unified' ? say('unified') : say('vram');
   // Per-unit facts come from the catalog row; the derived hw is already scaled by the count.
   const base = hw ? CATALOG.hardware.find((h) => h.id === hw.id) : null;
@@ -180,8 +171,11 @@ export function sheetData(c) {
   row(
     'ram',
     'memory_use',
-    m?.usedGb != null &&
-      `${m.lowerBound ? `${say('at_least')} ` : ''}${num(m.usedGb)} of ${num(m.capacityGb)} GB${perMachine}`,
+    invalid
+      ? unknownWorkload
+      : m?.usedGb != null &&
+          `${m.lowerBound ? `${say('at_least')} ` : ''}${num(m.usedGb)} of ${num(m.capacityGb)} GB${perMachine}`,
+    invalid ? '' : 'est',
   );
   row(
     'bandwidth',
@@ -241,9 +235,23 @@ export function sheetData(c) {
   row(
     'chat',
     'concurrency',
-    `${concurrency.toLocaleString('en')} ${say('requested')}${cap?.maxConcurrency != null ? ` · ${say('fit_up_to')} ${cap.maxConcurrency.toLocaleString('en')}` : ''}`,
+    `${concurrency.toLocaleString('en')} ${c.sizedFor ? say('requested_share', { share: c.sizedFor.share, total: c.sizedFor.total.toLocaleString('en') }) : say('requested')}${cap?.maxConcurrency != null ? ` · ${say('fit_up_to')} ${cap.maxConcurrency.toLocaleString('en')}` : ''}`,
     cap?.maxConcurrency != null ? 'est' : '',
   );
+  // The capacity verdict for the sessions asked: a miss says so, with its reason.
+  if (cap && ch)
+    row(
+      'gauge',
+      'fit',
+      invalid
+        ? unknownWorkload
+        : cap.fits
+          ? say('fits')
+          : cannotRun(cap)
+            ? say('no_fit', { reason: cap.reason })
+            : say('fit_unknown', { reason: cap.reason ?? '' }),
+      invalid ? '' : 'est',
+    );
   const full = cap?.speed?.full;
   // A public measurement of the same build (measured.js) follows the estimate, with its source.
   const measured = cap?.measured ? ` · ${measuredText(cap.measured)}` : '';
@@ -251,18 +259,33 @@ export function sheetData(c) {
   row(
     'gauge',
     'per_stream',
-    cap?.perStreamTps != null &&
-      `${
-        full != null && full < cap.perStreamTps * 0.99
-          ? say('per_stream_value', {
-              start: num(cap.perStreamTps),
-              full: num(full),
-              ctx: `${num(contextTokens / 1024)}K`,
-            })
-          : `~${num(cap.perStreamTps)} tok/s`
-      }${low}${measured}`,
+    invalid
+      ? unknownWorkload
+      : cap?.perStreamTps != null
+        ? `${
+            full != null && full < cap.perStreamTps * 0.99
+              ? say('per_stream_value', {
+                  start: num(cap.perStreamTps),
+                  full: num(full),
+                  ctx: `${num(contextTokens / 1024)}K`,
+                })
+              : `~${num(cap.perStreamTps)} tok/s`
+          }${low}${measured}`
+        : cap?.aloneTps != null
+          ? say('alone', { tps: num(cap.aloneTps) })
+          : cannotRun(cap) && say('not_running'),
+    invalid ? '' : 'est',
   );
-  row('gauge', 'aggregate', cap?.aggregateTps != null && `~${num(cap.aggregateTps)} tok/s`);
+  row(
+    'gauge',
+    'aggregate',
+    invalid
+      ? unknownWorkload
+      : cap?.aggregateTps != null
+        ? `~${num(cap.aggregateTps)} tok/s`
+        : cannotRun(cap) && say('not_running'),
+    invalid ? '' : 'est',
+  );
   if (engine) row('engine', 'kv_cache', cap?.kvSetting ?? say('kv_default'), 'src');
   const kvTip = cap?.kvSuggestion;
   if (kvTip)
@@ -400,6 +423,7 @@ export function sheetData(c) {
     engine,
     count,
     concurrency,
+    sizedFor: c.sizedFor ?? null,
     contextTokens,
     version,
     memWord,
@@ -628,10 +652,35 @@ function fitValue(v, width, max, min, lines) {
 // A value cut to fit is printed whole at the top of the notes ("Speculative decoding: …").
 const noteCut = (d, r) => d.assumptions?.unshift(`${r.label}: ${r.value}`);
 
+// What a table with too few places drops first, least telling first: never the tail, which holds
+// the power and the price. Rows not listed are kept.
+const DROP_FIRST = [
+  'ttft',
+  'speculative',
+  'kv_cache',
+  'kv_suggest',
+  'compute',
+  'context',
+  'bandwidth',
+  'electricity',
+  'version',
+  'model',
+];
+
+/** The rows that fit `limit` places: the least telling dropped first, the rest in their order. */
+export function rowsFitting(rows, limit) {
+  const drop = new Set();
+  for (const key of DROP_FIRST) {
+    if (rows.length - drop.size <= limit) break;
+    if (rows.some((r) => r.key === key)) drop.add(key);
+  }
+  return rows.filter((r) => !drop.has(r.key)).slice(0, limit);
+}
+
 function specTable(d, x, y, w, rowsPerCol, cols, rowH = 34, compact = false) {
   let s = '';
   const colW = (w - 20 * (cols - 1)) / cols;
-  d.rows.slice(0, rowsPerCol * cols).forEach((r, i) => {
+  rowsFitting(d.rows, rowsPerCol * cols).forEach((r, i) => {
     const cx = x + Math.floor(i / rowsPerCol) * (colW + 20);
     const cy = y + (i % rowsPerCol) * rowH;
     s += `<line x1="${cx}" x2="${cx + colW}" y1="${cy + rowH - 2}" y2="${cy + rowH - 2}" stroke="${FAINT}" stroke-width="0.8"/>`;
@@ -787,10 +836,17 @@ function blockDiagram(d, x, y, w, h) {
     {
       title: say('block.clients'),
       lines: [
-        say('block.sessions', {
-          n: d.concurrency.toLocaleString('en'),
-          s: d.concurrency === 1 ? '' : 's',
-        }),
+        d.sizedFor
+          ? say('block.sessions_share', {
+              n: d.concurrency.toLocaleString('en'),
+              s: d.concurrency === 1 ? '' : 's',
+              share: d.sizedFor.share,
+              total: d.sizedFor.total.toLocaleString('en'),
+            })
+          : say('block.sessions', {
+              n: d.concurrency.toLocaleString('en'),
+              s: d.concurrency === 1 ? '' : 's',
+            }),
         `${num(d.contextTokens / 1024)}K ${say('block.each')}`,
       ],
     },
@@ -1066,6 +1122,7 @@ export function datasheetSvg(
       'bandwidth',
       'engine',
       'concurrency',
+      'fit',
       'per_stream',
       'aggregate',
       'power',

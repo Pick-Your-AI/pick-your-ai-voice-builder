@@ -5,6 +5,7 @@
 // removed ones leave fast.
 
 import { ICONS, iconSvg } from './icons.js';
+import { gbOf, legCostWords, legsBlockedOnDevice } from './rail-words.js';
 import {
   KIND_WORD,
   ROUTE_WORD,
@@ -59,10 +60,6 @@ const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 const NUM = /(\d[\d,]*(?:\.\d+)?)/;
 const num = (s) => {
   const m = NUM.exec(s ?? '');
-  return m ? Number(m[1].replace(/,/g, '')) : null;
-};
-const gbOf = (s) => {
-  const m = /(\d[\d,]*(?:\.\d+)?)\s*GB/i.exec(s ?? '');
   return m ? Number(m[1].replace(/,/g, '')) : null;
 };
 // "32.0 of 32.0 GB", "19.7 of 32 GB": a used/capacity pair, drawn as a gauge.
@@ -206,6 +203,10 @@ function badgeHtml(b) {
     const w = (b.beside && BESIDE_BADGE[b.fit]) || fit[2];
     parts.push(`<span class="rt-bf t-${fit[0]}">${fit[1]} ${esc(w)}</span>`);
     words.push(w);
+  }
+  if (b.blocked) {
+    parts.push(`<span class="rt-bf t-bad">✗ blocked</span>`);
+    words.push('blocked: your words must stay on this device');
   }
   if (b.fastest) {
     parts.push(`<span class="rt-bx">fastest</span>`);
@@ -652,6 +653,12 @@ export function createRail(
     }
     // Several GPUs: this build's speed with each split or link (est.), the fastest marked.
     // One that cannot run the build is marked: too big where memory says so, else unknown.
+    // A split or an add/remove edit under "device only": any leg off this device is blocked.
+    if (slot === 'legs') {
+      return legsBlockedOnDevice(lastVm?.routes?.legsDeviceOnly, raw.legs)
+        ? { blocked: true }
+        : null;
+    }
     if (slot === 'split' || slot === 'link') {
       if (raw.tps != null) return { tps: raw.tps, fastest: raw.fastest };
       if (raw.fits === false)
@@ -1588,7 +1595,7 @@ export function createRail(
     const sheetKey = `${k}-sheet`;
     sheets.set(sheetKey, { candidate: cand, routes: r, format: 'print' });
     const name = `<span class="rail-sr"> ${esc(cand.title)}</span>`;
-    const choose = `<button type="button" class="ra is-solid" data-action="${esc(cand.action)}"${chosen ? ' aria-current="true"' : ''}>${iconSvg('pick', 16)}<span>${chosen ? 'Chosen' : 'Choose'}</span>${name}</button>`;
+    const choose = `<button type="button" class="ra is-solid" data-action="${esc(cand.action)}"${chosen ? ' aria-current="true"' : ''}>${chosen ? iconSvg('pick', 16) : ''}<span>${chosen ? 'Chosen' : 'Choose'}</span>${name}</button>`;
     const site = cand.start?.url
       ? `<a class="ra sl-link" href="${esc(cand.start.url)}" target="_blank" rel="noopener noreferrer"><span>Official site</span>${name}<span class="rail-sr"> (opens in a new tab)</span><span class="sl-ext" aria-hidden="true">↗</span></a>`
       : '';
@@ -1782,13 +1789,15 @@ export function createRail(
             (leg.blocked
               ? `<p class="lg-s lg-blocked" data-key="lg-${i}-blocked">cannot go to ${esc(lcYour(ROUTE_WORD[leg.route] ?? 'an option'))}: ${esc(leg.blocked)}</p>`
               : `<p class="lg-s">to ${esc(leg.candidate ? lcYour(leg.candidate.title) : `${lcYour(ROUTE_WORD[leg.route] ?? 'an option')}, not chosen yet`)}${leg.candidate && leg.example ? ' <span class="lg-auto">(an example: the first on that shortlist, not your choice yet)</span>' : ''}${leg.unconfirmed ? ' <span class="lg-auto">(no option confirmed to meet your requirements)</span>' : ''}</p>`) +
-            `<p class="lg-c${c.unknown ? ' is-unknown' : ''}"><span>${c.unknown ? `Cost ${esc(c.sub.replace(/^./, (ch) => ch.toLowerCase()))}` : `${esc(c.main)}${esc(c.period ?? '')}${c.partial ? ` · ${esc(c.sub)}` : ''}`}</span>` +
-            srcBtn(
-              `lg-${i}-cost`,
-              `${leg.candidate?.title ?? 'Leg'}: cost`,
-              [`${c.main}${c.period ?? ''}`, c.basis, c.sub].filter(Boolean).join(' · '),
-              costSources(mc),
-            ) +
+            `<p class="lg-c${c.unknown ? ' is-unknown' : ''}"><span>${esc(legCostWords(leg, c))}</span>` +
+            (leg.blocked
+              ? ''
+              : srcBtn(
+                  `lg-${i}-cost`,
+                  `${leg.candidate?.title ?? 'Leg'}: cost`,
+                  [`${c.main}${c.period ?? ''}`, c.basis, c.sub].filter(Boolean).join(' · '),
+                  costSources(mc),
+                )) +
             `</p></li>`
           );
         })
@@ -1796,9 +1805,11 @@ export function createRail(
       `</ul>` +
       `<p class="lg-sum" data-key="lg-sum" data-tone="${ok ? 'ok' : stated || blocked.length ? 'bad' : 'unknown'}"><span aria-hidden="true">${ok ? '✓' : stated || blocked.length ? '✗' : '?'} </span>${ok ? 'Shares add up to 100%' : blocked.length ? 'Blocked: your words must stay on this device, so this split cannot be used as set' : unconfirmed.length ? 'Not ready: a leg has no option confirmed to meet your requirements' : stated ? `Shares add up to ${Math.round(pct)}%; they must add up to 100%` : 'Shares not set yet: choose how the work divides below (they add up to 100%).'}</p>` +
       `<p class="rg-note" data-key="lg-fb">No fallback between the legs: if one is down, its work waits. Nothing moves to the other leg.</p>` +
-      (t
-        ? `<p class="lg-total" data-key="lg-total"><span class="sl-k">Total</span> <b>${esc(t.main)}</b>${esc(t.period ?? '')}${t.unknown || t.partial ? `<span class="sl-sub is-warn">${esc(t.sub)}</span>` : ''}</p>`
-        : '') +
+      (total?.blocked
+        ? `<p class="lg-total" data-key="lg-total"><span class="sl-k">Total</span> <b>blocked</b><span class="sl-sub is-warn">this split cannot be used, so nothing is billed</span></p>`
+        : t
+          ? `<p class="lg-total" data-key="lg-total"><span class="sl-k">Total</span> <b>${esc(t.main)}</b>${esc(t.period ?? '')}${t.unknown || t.partial ? `<span class="sl-sub is-warn">${esc(t.sub)}</span>` : ''}</p>`
+          : '') +
       `</section>`
     );
   }

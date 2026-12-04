@@ -886,6 +886,103 @@ check(
   },
 );
 
+const { phrases } = await import('./domain.js');
+const SERVER = { model: 'q122', hw: 'rtxproserver', ctx: 32768, count: 8 };
+
+check('a busy-time per-user speed never exceeds the one-conversation headline', () => {
+  for (const users of [2, 50, 64]) {
+    const c = deriveContext({
+      ...SERVER,
+      recipe: 'FP8',
+      engine: 'vllm',
+      users,
+      concurrency: users,
+    });
+    assert.ok(c.mixActive);
+    const single = deriveContext({ ...SERVER, recipe: 'FP8', engine: 'vllm' });
+    assert.ok(
+      close(c.headline.tps, single.chosen.tps),
+      `${users} users: headline is one conversation`,
+    );
+    assert.ok(c.headline.busyTps <= c.headline.tps, `${users} users: busy ≤ headline`);
+    assert.ok(c.headline.fullTps <= c.headline.tps);
+    // The dial and the side panel quote the one memory figure.
+    assert.equal(c.memoryUse.usedGb, c.mixMemory.usedGb);
+    assert.equal(c.memoryUse.usedGb, mixGauge(c).result.memory.usedGb);
+  }
+});
+
+check('memory is labelled as the GPU share of the whole when they differ', () => {
+  const mac = deriveContext({ model: 'q122', hw: 'm5max', ram: 128, ctx: 32768, recipe: 'Q4_K_M' });
+  assert.equal(mac.memoryUse.share, 'total');
+  assert.ok(mac.memoryUse.poolGb < mac.memoryUse.capacityGb);
+  assert.equal(mac.memoryUse.usedGb, mac.chosen.gpuGb);
+  const server = deriveContext({ ...SERVER, recipe: 'FP8', engine: 'vllm' });
+  assert.equal(server.memoryUse.share, null);
+});
+
+check('recommendation reasons claim only what the tiles show', () => {
+  const tiles = (v) => COLLECTIONS.placements(deriveContext(v));
+  // A faster claim carries the real ratio; a version that is not 10 % faster is not called faster.
+  const fast = tiles(SERVER);
+  const pick = fast.find((p) => p.bestWhy && p.bestWhy !== 'top');
+  const top = fast.find((p) => p.tag === 'best');
+  assert.equal(pick.bestWhy, 'full_faster');
+  assert.ok(close(pick.bestSpeedup, pick.tps / top.tps));
+  assert.ok(close(pick.bestFromTps, top.tps));
+  assert.match(
+    phrases.say(`why.recipe_best.${pick.bestWhy}`, { item: pick }),
+    /about 1\.2 times as fast/,
+  );
+  const flat = tiles({ ...SERVER, model: 'q35b' }).find((p) => p.bestWhy === 'full_smaller');
+  const flatTop = tiles({ ...SERVER, model: 'q35b' }).find((p) => p.tag === 'best');
+  assert.ok(flat.tps / flatTop.tps < 1.1);
+  assert.ok(!/fast/.test(phrases.say('why.recipe_best.full_smaller', { item: flat })));
+  // "Stays in fast memory" only for a pick with nothing in system RAM.
+  const own = (model) => tiles({ model, hw: 'desktop5090', ctx: 32768, ram: 64 });
+  for (const model of ['q35b', 'qcoder']) {
+    const p = own(model).find((x) => x.bestWhy?.startsWith('offload'));
+    assert.equal(p.bestWhy, p.fit === 'offload' ? 'offload_least' : 'offload_fast', model);
+  }
+  assert.ok(own('qcoder').some((x) => x.bestWhy === 'offload_least'));
+});
+
+check('a speed that rounds the same at the start and full is not said to drop', () => {
+  const item = { tps: 10.4, tpsFull: 10.2, ctxK: 32, dropKey: 'holds' };
+  assert.ok(!/dropping/.test(phrases.say('fact.tps_spoken', { item })));
+  assert.ok(
+    /about 10 tokens per second at the start of a conversation, and staying about the same/.test(
+      phrases.say('fact.tps_spoken', { item }),
+    ),
+  );
+  const real = deriveContext({ ...SERVER, recipe: 'FP8', engine: 'vllm' }).chosen;
+  assert.equal(real.dropKey, Math.round(real.tpsFull) < Math.round(real.tps) ? 'drops' : 'holds');
+  const tight = COLLECTIONS.placements(
+    deriveContext({ model: 'q35b', hw: 'desktop5070ti', ctx: 32768, ram: 64 }),
+  );
+  for (const p of tight)
+    if (p.tps != null && p.tpsFull != null)
+      assert.equal(p.dropKey, Math.round(p.tpsFull) < Math.round(p.tps) ? 'drops' : 'holds');
+});
+
+check(
+  'engines far slower than another are not suggested; unfittable splits are not offered',
+  () => {
+    const c = deriveContext({ ...SERVER, recipe: 'FP8', users: 64, concurrency: 64 });
+    const engines = COLLECTIONS.engines(c);
+    const tps = (id) => engines.find((e) => e.id === id).engineTps;
+    assert.ok(tps('ollama') < tps('vllm') * 0.8);
+    assert.deepEqual(engines.find((e) => e.id === 'ollama').bestFor, []);
+    assert.ok(engines.find((e) => e.id === 'vllm').bestFor.length > 0);
+    // A whole 130 GB copy cannot sit on one 96 GB GPU (llama.cpp); vLLM spreads the experts.
+    const splits = (engine, recipe) =>
+      COLLECTIONS.gpuSplits(deriveContext({ ...SERVER, recipe, engine })).map((s) => s.id);
+    assert.ok(!splits('llamacpp', 'Q8_0').includes('data'));
+    assert.ok(splits('llamacpp', 'Q8_0').includes('layer'));
+    assert.ok(splits('vllm', 'FP8').includes('data'));
+  },
+);
+
 let failed = 0;
 for (const [name, fn] of checks) {
   try {
