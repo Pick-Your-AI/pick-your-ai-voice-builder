@@ -6,9 +6,56 @@ A local, voice-driven AI build picker. Say what you need and it compares the way
 
 ## Status
 
-The prototype currently lives in [pick-your-ai-website#365](https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365) (`demo/voice-builder`) and will move here.
+Prototype, local only (not deployed). It was developed in [pick-your-ai-website#365](https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365) under `demo/voice-builder/` and `docs/design/voice-builder/`, and now lives here with its full commit history: `demo/voice-builder/` became `app/` and `docs/design/voice-builder/` became `docs/`. Older commit messages still mention the website paths.
+
+**Open draft [#2](https://github.com/Pick-Your-AI/pick-your-ai-voice-builder/pull/2) (catalog import):** `catalog_import/source.json` points at `demo/voice-builder/catalog.json` and `demo/voice-builder/electricity.json` in the website. After this import those files are `app/catalog.json` and `app/electricity.json` in this repository; its source paths (and pinned commit and hashes) need updating.
+
+## Run it
+
+Needs Node 22 or later and, for speech and interpretation, ElevenLabs and TypeSafe (Jev) keys.
+
+```sh
+npm ci
+cp .env.example .env   # then fill in ELEVENLABS_API_KEY and TYPESAFE_API_KEY; .env is gitignored
+npm start              # http://127.0.0.1:5180 (VOICE_DEMO_PORT to change)
+```
+
+Open the page in Chrome or Edge and allow the microphone, or click and type. **Take the tour** (or `?tour=1`) runs the scripted demo; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/CONCEPT.md §13](docs/CONCEPT.md#13-local-live-demo).
+
+| Script                     | What it does                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `npm start`                | Local server on 127.0.0.1 (`npm run voice` is the same). Keys stay server-side.                          |
+| `npm run eval`             | Replays recorded turns through the hearing layer, engine and Jev (**paid**; see Evals below).            |
+| `npm run prices`           | Refreshes the keyless live price snapshots in `app/offers/` (`-- --dry-run` writes nothing).             |
+| `npm run timings`          | p50/p90/max per stage of spoken turns from local recordings.                                             |
+| `npm run check`            | Runs every offline check script (`app/*.check.mjs`); fails if any fails. No keys, no network.            |
+| `npm run lint`             | ESLint, zero warnings.                                                                                   |
+| `npm run format:check`     | Prettier.                                                                                                |
+| `npm run contracts:verify` | Checks `contracts/v1` against `contracts/PROVENANCE.json` (`-- --upstream` also compares with upstream). |
+
+## Layout
+
+| Path                | Contents                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`              | The prototype: static front end (`index.html`, `app.js`, engine, views, CSS), domain data (`catalog.json`, `schema.json`, `phrasebook.json`, `knowledge.json`, `offers/*.json`, …), the local server `server.mjs`, `eval.mjs`, `timings.mjs` and the `*.check.mjs` scripts.                                                                                                                                                            |
+| `docs/`             | Design documents: [CONCEPT](docs/CONCEPT.md), [INTERACTION_MODEL](docs/INTERACTION_MODEL.md), [SYSTEM_ARCHITECTURE](docs/SYSTEM_ARCHITECTURE.md), [PICKER_ARCHITECTURE](docs/PICKER_ARCHITECTURE.md), [DATA_SOURCES](docs/DATA_SOURCES.md), [LOAD_MODEL](docs/LOAD_MODEL.md), [AUDIENCES](docs/AUDIENCES.md), [DEMO_SCRIPT](docs/DEMO_SCRIPT.md), [CONTRACT_PROPOSAL_DRAFT](docs/CONTRACT_PROPOSAL_DRAFT.md), storyboard and diagrams. |
+| `docs/calibration/` | Estimator calibration scripts (`calib.mjs`, `fit.mjs`); they read a research benchmark store from `BENCHMARKS_DIR`. See [docs/calibration/README.md](docs/calibration/README.md).                                                                                                                                                                                                                                                      |
+| `contracts/v1/`     | The research data contract, vendored byte-identical from [pick-your-ai-research](https://github.com/Pick-Your-AI/pick-your-ai-research) at the SHA in `contracts/PROVENANCE.json`. The engine rules come from `contracts/v1/baseline/core-ruleset.json`. Never edit it; re-vendor with `npm run contracts:update -- --ref <sha>`.                                                                                                      |
+| `scripts/`          | `check.mjs` (runs the checks) and `contracts.mjs` (vendor and verify the contract).                                                                                                                                                                                                                                                                                                                                                    |
+
+## Checks
+
+CI (`.github/workflows/ci.yml`) runs `npm ci`, `lint`, `format:check`, `contracts:verify -- --upstream` and `check` on every pull request and on pushes to `main`. It uses no secrets and calls no paid API. Run the same before opening a PR; see [AGENTS.md](AGENTS.md) for the rules (no fabricated facts, unknown is not pass, WCAG 2.2 AA, no secrets, recordings stay private).
+
+## Evals and recordings
+
+Every turn, clicked or spoken, is recorded as text to `app/sessions/<id>.jsonl`; learned dictionary corrections go to `app/dictionary.local.json`. Both are gitignored and never served: they hold real people's speech. `npm run eval` writes its report next to the recordings, in `app/sessions/`.
+
+`npm run eval` calls the paid Jev API for every turn it replays. Keep labelled recordings in a **private** evals directory outside this public repository and point the eval at it with `npm run eval -- --evals <dir>` or `VOICE_EVALS_DIR` (it reads `<dir>/sessions/*.jsonl`).
 
 ## Related
 
-- Catalog data from this prototype is being brought into the shared contract in [internal-discussion#44](https://github.com/Pick-Your-AI/internal-discussion/issues/44).
+- History: [pick-your-ai-website#365](https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365), where the prototype was developed.
+- Catalog data from this prototype is being brought into the shared contract in [internal-discussion#44](https://github.com/Pick-Your-AI/internal-discussion/issues/44) and draft [#2](https://github.com/Pick-Your-AI/pick-your-ai-voice-builder/pull/2) here.
 - Shared data contracts: [pick-your-ai-research](https://github.com/Pick-Your-AI/pick-your-ai-research) (`contracts/v1`).
+- The website: [pick-your-ai-website](https://github.com/Pick-Your-AI/pick-your-ai-website).
