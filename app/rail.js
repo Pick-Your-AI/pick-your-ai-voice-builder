@@ -90,6 +90,27 @@ const STAR =
   '<svg class="mk-ic" viewBox="0 0 12 12"><path d="M6 1l1.5 3.2 3.5.4-2.6 2.4.7 3.5L6 8.8 2.9 10.5l.7-3.5L1 4.6l3.5-.4z"/></svg>';
 const DOT = '<svg class="mk-ic" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4"/></svg>';
 
+// The steps the model chart (pareto.js) can stand in for, and the Chart / List switch under the
+// first of their questions on screen (`group.picker`: the view in use). The switch's actions
+// ("pareto:chart", "pareto:list") change only the view, never the build (app.js).
+const PICKER_SLOTS = new Set(['family', 'model']);
+function pickerSwitch(group) {
+  const mode = group.picker;
+  if (!mode) return '';
+  const k = esc(group.key);
+  const btn = (m, icon, word) =>
+    `<button type="button" class="ra rg-vb" data-key="pv-${k}-${m}" data-action="pareto:${m}" aria-pressed="${m === mode}">${iconSvg(icon, 16)}<span>${word}</span></button>`;
+  return (
+    `<div class="rg-view" role="group" aria-label="Show the models as" data-key="pv-${k}">` +
+    btn('chart', 'chart', 'Chart') +
+    btn('list', 'simpler', 'List') +
+    `</div>` +
+    (mode === 'chart'
+      ? `<p class="rg-note" data-key="pv-${k}-n">Each point on the chart is a model: pick one there, or switch to the list.</p>`
+      : '')
+  );
+}
+
 // ---------- glyphs: the picture carries the number, the words wait in the details ----------
 
 /** Capacity ring: log-scaled against the largest option shown, number in the middle. */
@@ -1272,16 +1293,24 @@ export function createRail(
         s += html;
       }
     };
+    // The model question drawn as a chart (pareto.js, beside the rail): its tiles stay off the
+    // rail while the chart is the view; the List switch brings them back.
+    const charted = vm.picker === 'chart' && PICKER_SLOTS.has(slot);
     sections.forEach((sec, i) => {
       const k = sec.key ?? `${key}-${i}`;
       if (sec.type === 'heading') {
         close();
         pinKey = k;
         // On a revisited step the worded controls sit right under the question.
-        pin = headHtml(k, sec.text, tools) + (focused ? bar : '');
+        pin = headHtml(k, sec.text, tools) + (focused ? bar : '') + pickerSwitch(group);
       } else if (sec.type === 'text') {
         // "1 more: …" stands in for options the "+N" tile unfolds; with the tile it goes.
-        if (!sections.some((o) => o.more?.length && sec.key === `${o.key}-more`))
+        // In the chart view the model tiles stay off the rail, and so does their "N more" line.
+        const moreLine = sections.some(
+          (o) =>
+            (o.more?.length || (charted && o.type === 'models')) && sec.key === `${o.key}-more`,
+        );
+        if (!moreLine)
           add(
             `<p class="rg-note${sec.cls === 'warn' ? ' is-warn' : ''}" data-key="n-${esc(k)}">${esc(sec.text)}</p>`,
           );
@@ -1292,8 +1321,9 @@ export function createRail(
       else if (sec.type === 'membersFit') add(mixFitHtml({ ...sec, key: k }), false);
       else if (sec.type === 'chips') {
         const own = ownOf(sec);
-        if (own.length) add(tiles({ ...sec, key: k, items: own }, group));
-      } else if (sec.items) add(tiles({ ...sec, key: k }, group));
+        if (own.length && !charted) add(tiles({ ...sec, key: k, items: own }, group));
+      } else if (sec.items && !(charted && sec.type === 'models'))
+        add(tiles({ ...sec, key: k }, group));
     });
     // The step that chooses among the shortlist: its cards under its question.
     const cards = hasCards(vm.routes) && slot === shortlistSlot(vm.routes);
@@ -1346,6 +1376,9 @@ export function createRail(
         : '';
     // The split, capacity and evidence panels follow the shortlist (or open the rail without one).
     const panels = panelsHtml(r);
+    // The Chart / List switch goes under the first model question on screen.
+    const picker = vm.picker ? groups.find((g) => PICKER_SLOTS.has(g.slot)) : null;
+    if (picker) picker.picker = vm.picker;
     const html = groups.map((g, i) => groupHtml(g, vm, i === first ? [open] : []));
     const at = own ? -1 : groups.findIndex((g) => hasCards(r) && g.slot === shortlistSlot(r));
     if (at >= 0) html.splice(at + 1, 0, panels);

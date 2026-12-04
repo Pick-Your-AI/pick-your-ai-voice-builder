@@ -40,6 +40,8 @@ export const ICONS = {
   back: '<path d="M10 6l-6 6 6 6M4 12h16"/>',
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/>',
   map: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  // the model chart (pareto.js): axes and a stepped frontier
+  chart: '<path d="M3.5 3.5v17h17"/><path d="M6.5 17.5h4v-5h4v-4h5"/>',
   undo: '<path d="M9 13.5L4.5 9 9 4.5"/><path d="M4.5 9H15a5 5 0 0 1 0 10h-3.5"/>',
   redo: '<path d="M15 13.5L19.5 9 15 4.5"/><path d="M19.5 9H9a5 5 0 0 0 0 10h3.5"/>',
   simpler: '<path d="M4 6h16M4 11h11M4 16h7M15 18.5h6"/>',

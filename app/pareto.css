@@ -1,0 +1,525 @@
+/* The model chart (pareto.js): quality against price, memory or speed, with the stepped Pareto
+   frontier. Wide screens: a panel over the figure, left of the rail (the figure, gauges and notes
+   step out of sight under it); tablets and phones: under the question, in place of the figure.
+   Colours from the page palette (index.html :root, dark or light); every state also has a shape,
+   a line style or words: frontier points are larger and named, the chosen model is ringed and
+   named, models that don't fit your machine are dashed, other families are fainter. */
+#pareto[hidden] {
+  display: none;
+}
+.pp {
+  --pp-line: rgb(var(--ink-rgb) / 0.16);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 24px 60px -24px var(--shadow);
+  color: var(--text);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+.pp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- heading and controls ---------- */
+.pp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 18px;
+}
+.pp-h {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+}
+.pp-sub {
+  order: 3;
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.pp-ctl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.pp-f {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pp-f[hidden] {
+  display: none;
+}
+.pp-f select,
+.pp-f input {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.pp-f input {
+  width: 168px;
+}
+.pp-f select:focus-visible,
+.pp-f input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- family chips (filters; the chosen family is marked) ---------- */
+.pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pp .pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pp .pp-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.pp-chip.is-chosen {
+  box-shadow: inset 0 0 0 1px var(--lit);
+}
+.pp-mine {
+  color: var(--lit);
+  font-weight: 700;
+}
+.pp-chip[aria-pressed='true'] .pp-mine {
+  color: inherit;
+}
+.pp-cg {
+  flex: none;
+  overflow: visible;
+}
+.pp-cg .pp-mk {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.pp-cg .pp-mk.is-hollow {
+  fill: none;
+}
+.pp-cg .pp-hole {
+  fill: var(--surface);
+}
+.pp-chip[aria-pressed='true'] .pp-cg .pp-hole {
+  fill: var(--accent);
+}
+
+/* ---------- the plot ---------- */
+.pp-plot {
+  position: relative;
+  min-height: 260px;
+}
+.pp-svg {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  font-family: system-ui, sans-serif;
+}
+.pp-grid {
+  stroke: rgb(var(--ink-rgb) / 0.07);
+}
+.pp-grid.is-major {
+  stroke: rgb(var(--ink-rgb) / 0.15);
+}
+.pp-axis {
+  stroke: rgb(var(--ink-rgb) / 0.45);
+}
+.pp-tick {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.pp-al {
+  fill: var(--text);
+  font-size: 12px;
+}
+.pp-empty {
+  fill: var(--muted);
+  font-size: 13px;
+  text-anchor: middle;
+}
+.pp-front {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+.pp-ci {
+  stroke: rgb(var(--ink-rgb) / 0.28);
+  stroke-width: 1;
+}
+.pp-pt {
+  cursor: pointer;
+  outline: none;
+}
+.pp-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+.pp-mk {
+  fill: rgb(var(--ink-rgb) / 0.78);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.pp-mk.is-hollow {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+.pp-hole {
+  fill: var(--surface);
+  pointer-events: none;
+}
+.pp-pt.is-front .pp-mk {
+  fill: var(--accent);
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+.pp-pt.is-front .pp-mk.is-hollow {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+/* Doesn't fit the chosen machine: dashed outline, faint fill (and said in its name). */
+.pp-pt.is-dim .pp-mk {
+  fill-opacity: 0.22;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  stroke-dasharray: 2 1.6;
+}
+.pp-pt.is-other {
+  opacity: 0.55;
+}
+.pp-pt.is-miss {
+  opacity: 0.18;
+}
+.pp-ring {
+  fill: none;
+  stroke: var(--lit);
+  stroke-width: 2.5;
+}
+.pp-pt:focus-visible .pp-hit,
+.pp-pt:hover .pp-hit {
+  fill: rgb(var(--ink-rgb) / 0.1);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.pp-lb {
+  fill: var(--text);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.pp-lb.is-front {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.pp-lb.is-chosen {
+  fill: var(--lit);
+  font-weight: 700;
+}
+
+/* ---------- details card: on hover and keyboard focus, hoverable, Escape closes ---------- */
+.pp-card {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(330px, calc(100% - 8px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 18px 40px -16px var(--shadow);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.pp-card[hidden] {
+  display: none;
+}
+.pp-card p {
+  margin: 0;
+}
+.pp-c-n {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.pp-c-f {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-card dl {
+  margin: 8px 0 10px;
+}
+.pp-card dt {
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.pp-card dd {
+  margin: 0 0 6px;
+}
+.pp-card small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pp-card a,
+.pp-credit a {
+  color: var(--accent);
+}
+.pp .pp-pick {
+  min-height: 36px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp .pp-pick[aria-current='true'] {
+  background: transparent;
+  color: var(--ink);
+}
+
+.pp-status {
+  margin: 0;
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-status:empty {
+  display: none;
+}
+
+/* ---------- models not on the chart ---------- */
+.pp-strip:empty {
+  display: none;
+}
+.pp-sh {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* One scrolling row per reason keeps the chart in view; every model stays a button in it. */
+.pp-sg {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 6px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.pp-sgh {
+  color: var(--muted);
+  flex: none;
+  font-size: 11.5px;
+}
+.pp-sg ul {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pp-sg li {
+  display: inline-flex;
+  flex: none;
+}
+.pp .pp-sb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px 0 7px;
+  border: 1px dashed var(--pp-line);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.pp-sb.is-chosen {
+  border: 2px solid var(--lit);
+}
+.pp-sb.is-chosen::after {
+  content: '· chosen';
+  color: var(--lit);
+  font-weight: 600;
+}
+.pp-sb.is-miss {
+  opacity: 0.35;
+}
+.pp-sb:focus-visible,
+.pp-chip:focus-visible,
+.pp-tb:focus-visible,
+.pp-pick:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ---------- table alternative and credits ---------- */
+.pp-table summary {
+  color: var(--ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.pp-tw {
+  max-height: 320px;
+  margin-top: 6px;
+  overflow: auto;
+}
+.pp-tw table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.pp-tw th,
+.pp-tw td {
+  padding: 4px 8px;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+.pp-tw thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.pp-tw tr[aria-current='true'] th::after {
+  content: ' (chosen)';
+  color: var(--lit);
+}
+.pp .pp-tb {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.pp-credit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* ---------- the switch on the rail ---------- */
+.rg-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.rail .rg-vb {
+  min-height: 34px;
+  padding: 0 14px 0 10px;
+}
+
+/* ---------- placement ---------- */
+@media (min-width: 1200px) and (orientation: landscape) {
+  #pareto {
+    position: absolute;
+    top: 24px;
+    left: 24px;
+    right: calc(min(340px, 26vw) + 64px);
+    bottom: 8px;
+    z-index: 2;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .pp-plot {
+    flex: 1 0 320px;
+  }
+  /* The chart is the stage while it is open: the figure and the gauges step out of sight (and
+     out of the keyboard order) under it. */
+  .stage.has-pareto #bench,
+  .stage.has-pareto .gauges,
+  .stage.has-pareto .notes {
+    visibility: hidden;
+  }
+}
+@media not all and (min-width: 1200px) and (orientation: landscape) {
+  #pareto {
+    margin: 8px 0 0;
+  }
+  .stage.has-pareto #bench {
+    display: none;
+  }
+  .pp {
+    padding: 12px 10px 10px;
+  }
+  .pp-plot {
+    height: 340px;
+  }
+  .pp-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+  .pp-f input {
+    width: 140px;
+  }
+}
+.vb-comparing #pareto,
+.vb-cmp-moving #pareto {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pp-pt .pp-mk {
+    transition: transform 0.15s ease;
+  }
+  .pp-pt:hover .pp-mk,
+  .pp-pt:focus-visible .pp-mk {
+    transform: scale(1.25);
+  }
+}

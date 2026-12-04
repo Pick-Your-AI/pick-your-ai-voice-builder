@@ -35,6 +35,7 @@ import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
 import { createBench, partDescriptions } from './bench.js';
 import { createRail } from './rail.js';
+import { createPareto } from './pareto.js';
 import { createOrb } from './orb.js';
 import { installTips, paintIcons, setIcon } from './icons.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
@@ -252,6 +253,30 @@ const compare = createCompare($('compare'), {
   figure: $('bench'),
   aside: [$('rail'), document.querySelector('.stage .gauges'), $('notes-box')],
   dock: document.querySelector('.dock'),
+});
+// The model chart (pareto.js): picking a point commits the rail's own click actions in one turn
+// (the family, then the model; or the API route and that API).
+const PICKER_SLOTS = new Set(['family', 'model']);
+const PICKER_VIEW_KEY = 'vb.picker';
+let pickerView = localStorage.getItem(PICKER_VIEW_KEY) === 'list' ? 'list' : 'chart';
+function setPickerView(mode) {
+  pickerView = mode === 'list' ? 'list' : 'chart';
+  localStorage.setItem(PICKER_VIEW_KEY, pickerView);
+  render();
+}
+const pareto = createPareto($('pareto'), {
+  onPick: (actions) => {
+    const hadFocus = $('pareto').contains(document.activeElement);
+    if (actions.length === 1) onClick(actions[0]);
+    else commit({ kind: 'click', action: actions.join(' ') }, clickActions(actions), null);
+    // The chart closes with the pick: keyboard focus goes on to the next question's options.
+    if (hadFocus && $('pareto').hidden)
+      requestAnimationFrame(() => {
+        const live = (sel) =>
+          [...$('rail').querySelectorAll(sel)].find((el) => !el.closest('.leaving'));
+        (live('.rt[tabindex="0"]') ?? live('.rt') ?? live('.rg .ra'))?.focus();
+      });
+  },
 });
 // The view replaces the page: the capacity map and the overview close as it opens. `candidate`:
 // a shortlist option's key ("cmpc:<key>"); otherwise click actions that make a variant build.
@@ -961,7 +986,12 @@ function syncMode() {
 function render() {
   vm = viewModel(state);
   const c = buildContext(state);
-  rail.update({ ...vm, note, routes: routeView(c) });
+  // The model question as a chart in the stage (pareto.js) while it is the question on screen,
+  // unless the list view is chosen; the rail then keeps only the question and the switch.
+  const picker = PICKER_SLOTS.has(vm.displayed[0]) && !state.inspect ? pickerView : null;
+  rail.update({ ...vm, note, routes: routeView(c), picker });
+  pareto.update({ c: context(state), show: picker === 'chart' });
+  document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
   if (overviewOpen) rail.showOverview(partDescriptions(c));
   bench.update(c, arrivals ? { from: arrivals } : undefined);
   arrivals = null;
@@ -1105,6 +1135,8 @@ function onClick(action, fromRect) {
   if (verb === 'compare') return openCompare([`set:${action.slice(verb.length + 1)}`]);
   // "cmpc:<key>": a shortlist option beside your build or your choice; nothing is committed.
   if (verb === 'cmpc') return openCompare([], action.slice(verb.length + 1));
+  // "pareto:chart" / "pareto:list": how the model question is shown; nothing is committed.
+  if (verb === 'pareto') return setPickerView(slot);
   if (verb === 'set' && fromRect) arrivals = { [slot]: fromRect };
   commit({ kind: 'click', action }, parseAction(state, action), null);
 }

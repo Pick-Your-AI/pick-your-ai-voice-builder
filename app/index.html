@@ -539,6 +539,7 @@
     <link rel="stylesheet" href="compare.css" />
     <link rel="stylesheet" href="tour.css" />
     <link rel="stylesheet" href="lab.css" />
+    <link rel="stylesheet" href="pareto.css" />
   </head>
   <body>
     <main class="shell">
@@ -548,6 +549,9 @@
         <section id="compare" hidden></section>
         <figure id="bench" class="bench" aria-label="Your build so far"></figure>
         <section id="rail" aria-label="Options"></section>
+        <!-- The model question as a chart (pareto.js): quality against price, memory or speed.
+             Over the figure on wide screens, under the question on phones. -->
+        <section id="pareto" hidden></section>
         <div class="gauges">
           <div class="gauges-col">
             <p id="whatif-badge" class="whatif-badge" role="status" hidden>
