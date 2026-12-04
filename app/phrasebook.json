@@ -3,6 +3,7 @@
     ["(\\d+(?:\\.\\d+)?)\\s?(GB|TB)/s\\b", "$1 $2 per second"],
     ["(\\d+(?:\\.\\d+)?)\\s?GB\\b", "$1 gigabytes"],
     ["(\\d+(?:\\.\\d+)?)\\s?TB\\b", "$1 terabytes"],
+    ["\\b[vV][lL][lL][mM]\\b", "Vee El El Em"],
     ["·", ","]
   ],
   "ui.pick": "Pick {label}",
