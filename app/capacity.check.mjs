@@ -1,4 +1,4 @@
-// Edge-case checks for capacity.js. Run: node demo/voice-builder/capacity.check.mjs
+// Edge-case checks for capacity.js. Run: node app/capacity.check.mjs
 import assert from 'node:assert/strict';
 import { capacityOf, capacityGrid, rentalRuns, rentalSpeedOf, solve } from './capacity.js';
 import { COLLECTIONS, deriveContext, rentalPlacement } from './providers.js';

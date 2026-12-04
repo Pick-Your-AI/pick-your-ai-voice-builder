@@ -1,5 +1,5 @@
 // Checks knowledge.json and the explanations built from it, offline (no Jev, no network):
-//   node demo/voice-builder/knowledge.check.mjs
+//   node app/knowledge.check.mjs
 // - every entry has a title, aliases, three levels, a known category and dated sources (https, or
 //   a file in this repo); ids and aliases are unique; related ids, steps and options exist;
 // - context kinds and levers name phrases that exist, and the explain.* phrases carry no number
@@ -13,7 +13,7 @@ import phrasebook from './phrasebook.json' with { type: 'json' };
 import { SLOT, explainSay, explainView, makeContext } from './domain.js';
 import { CATEGORIES, ENTRIES, buildFacts, explainCriteria } from './knowledge.js';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const KINDS = new Set([
   'option',
   'step',

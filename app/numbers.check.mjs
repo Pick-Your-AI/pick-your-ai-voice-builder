@@ -1,5 +1,5 @@
 // Checks that one number means one thing across the load model, the capacity gauge, the
-// measured badges and the lab. Run: node demo/voice-builder/numbers.check.mjs
+// measured badges and the lab. Run: node app/numbers.check.mjs
 import assert from 'node:assert/strict';
 import catalog from './catalog.json' with { type: 'json' };
 import { capacityOf } from './capacity.js';

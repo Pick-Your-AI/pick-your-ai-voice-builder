@@ -1,6 +1,6 @@
 // Measured overlay (measured.js, measured.json) and the per-class decode calibration
 // (estimator.js calibrationOf, defaultSlotsOf; catalog engine `calibration.classes`).
-// Run: node demo/voice-builder/measured.check.mjs
+// Run: node app/measured.check.mjs
 import { createPhrasebook } from './template.js';
 import book from './phrasebook.json' with { type: 'json' };
 import assert from 'node:assert/strict';

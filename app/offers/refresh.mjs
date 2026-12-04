@@ -2,8 +2,8 @@
 //   offers/rentals.json  United Compute GPU offers (CC BY 4.0), merged with the hand-checked rows
 //                        United Compute does not cover (see mergeRentals in offers/sources.js)
 //   offers/colo.json     Watt & Rack retail rate cards + Coloprice wholesale index (both CC BY 4.0)
-// Run: npm run demo:voice:prices            (writes the files that changed, prints a diff summary)
-//      npm run demo:voice:prices -- --dry-run  (prints the summary, writes nothing)
+// Run: npm run prices            (writes the files that changed, prints a diff summary)
+//      npm run prices -- --dry-run  (prints the summary, writes nothing)
 // Idempotent: the same source data gives byte-identical files (Prettier-formatted). A failed or
 // stale source leaves its file untouched and the exit code non-zero.
 // EIA electricity prices need a key: set EIA_KEY_ENV (offers/sources.js) once one exists; this

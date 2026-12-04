@@ -1,6 +1,6 @@
 // Builds measured.json: measured decode speeds that may be shown publicly, matched to catalog ids,
 // one best row per combination, each with its source's credit and its own link.
-// Run: node demo/voice-builder/measured-import.mjs --from <benchmark store dir> [--ondevice <dir>]
+// Run: node app/measured-import.mjs --from <benchmark store dir> [--ondevice <dir>]
 // (--ondevice: the research folder holding the phones' measurements.json; see below).
 // The store dir holds data/records.jsonl (normalized records with `public_display`, `licence`,
 // `attribution`, catalog ids and per-field provenance; see DATA_SOURCES.md §5b).
@@ -22,7 +22,7 @@ import { BUCKETS, bucketOf, normQuant, publicRecord } from './measured.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const argFrom = process.argv.indexOf('--from');
 if (argFrom < 0 || !process.argv[argFrom + 1]) {
-  console.error('usage: node demo/voice-builder/measured-import.mjs --from <benchmark store dir>');
+  console.error('usage: node app/measured-import.mjs --from <benchmark store dir>');
   process.exit(2);
 }
 const from = process.argv[argFrom + 1];

@@ -1,7 +1,7 @@
 // Local-only server for the voice builder demo.
 // Serves the page and keeps API keys on this machine: the browser asks this server for a
 // single-use ElevenLabs realtime token and sends Jev questions through /api/decide.
-// Run: npm run demo:voice   (keys in the repository's gitignored .env)
+// Run: npm start   (keys in the repository's gitignored .env)
 import { createServer } from 'node:http';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -13,7 +13,7 @@ import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(here, '../..');
+const repoRoot = resolve(here, '..');
 try {
   process.loadEnvFile(join(repoRoot, '.env'));
 } catch (error) {
@@ -196,7 +196,7 @@ async function saveTrace(req, res) {
 
 async function serveStatic(pathname, res) {
   const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
-  // canonical.js imports ../../contracts/v1/baseline/*.json: served read-only from the repository.
+  // canonical.js imports ../contracts/v1/baseline/*.json: served read-only from the repository.
   const contract = normalize(join(repoRoot, relative));
   const isContract = contract.startsWith(CONTRACT_BASELINE + sep);
   const file = isContract ? contract : normalize(join(here, relative));

@@ -1,6 +1,6 @@
 // Offline checks: the accepted data boundary on every cloud route, context feasibility with and
 // without volume, and price wording ("not published" only for status not_public).
-// Run: node demo/voice-builder/boundary.check.mjs
+// Run: node app/boundary.check.mjs
 import assert from 'node:assert/strict';
 import { applyTurn, initialState } from './engine.js';
 import { COLLECTIONS, deriveContext } from './providers.js';

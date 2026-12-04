@@ -1,5 +1,5 @@
 // Speed by context depth, KV-cache precision and version defaults (estimator.js depthRates,
-// kvCacheGb; capacity.js speed, kvSuggestion). Run: node demo/voice-builder/depth.check.mjs
+// kvCacheGb; capacity.js speed, kvSuggestion). Run: node app/depth.check.mjs
 import assert from 'node:assert/strict';
 import catalog from './catalog.json' with { type: 'json' };
 import { capacityOf } from './capacity.js';

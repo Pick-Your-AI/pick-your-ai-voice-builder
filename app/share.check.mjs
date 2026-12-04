@@ -1,6 +1,6 @@
 // What undo, share and open keep of a build beyond its values: a refused file per model, the
 // assumed marks, saved answers whose step is only relevant because it was answered, and the
-// model numbering. Run: node demo/voice-builder/share.check.mjs
+// model numbering. Run: node app/share.check.mjs
 import assert from 'node:assert/strict';
 import { membersOf } from './group.js';
 import {

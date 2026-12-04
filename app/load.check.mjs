@@ -1,4 +1,4 @@
-// Edge-case checks for load.js. Run: node demo/voice-builder/load.check.mjs
+// Edge-case checks for load.js. Run: node app/load.check.mjs
 import assert from 'node:assert/strict';
 import { capacityOf } from './capacity.js';
 import { binomial, loadOf, quantileOf } from './load.js';

@@ -1,5 +1,5 @@
 {
-  "about": "Demo catalog. Model facts and file sizes from the Hugging Face API (model info with blobs, config.json and model cards), checked 2026-12-02; sizes are total file sizes in GB (10^9 bytes), summing every shard of one quantization (GGUF vision projectors and MTP draft files excluded). Hardware memory and bandwidth from vendor spec pages (NVIDIA, Apple, AMD), checked 2026-12-02; the AMD figure is the vendor-stated 256 GB/s. Engines from each project's documentation. Every model, hardware and engine entry lists its own sources. See docs/design/voice-builder/DATA_SOURCES.md.",
+  "about": "Demo catalog. Model facts and file sizes from the Hugging Face API (model info with blobs, config.json and model cards), checked 2026-12-02; sizes are total file sizes in GB (10^9 bytes), summing every shard of one quantization (GGUF vision projectors and MTP draft files excluded). Hardware memory and bandwidth from vendor spec pages (NVIDIA, Apple, AMD), checked 2026-12-02; the AMD figure is the vendor-stated 256 GB/s. Engines from each project's documentation. Every model, hardware and engine entry lists its own sources. See docs/DATA_SOURCES.md.",
   "families": [
     {
       "id": "qwen",

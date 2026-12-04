@@ -1,7 +1,7 @@
 // Synthetic persona cases for the routes (AUDIENCES.md §1, phase 1 + 2), run through the real
 // engine with simulated Jev answers: deterministic, no network. Each case states what the person
 // says or taps, what the app must do next, a fact it must show and an assumption it must not make.
-// Run: node demo/voice-builder/routes.check.mjs [--replies]
+// Run: node app/routes.check.mjs [--replies]
 import assert from 'node:assert/strict';
 import { capacityOf } from './capacity.js';
 import catalog from './catalog.json' with { type: 'json' };

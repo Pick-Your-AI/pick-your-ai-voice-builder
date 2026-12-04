@@ -5,7 +5,7 @@
 // An engine counts as able to run a file only when every one of these rules passes; unknown is
 // never a pass. The catalog's runtime relation (estimator.js `runs`: MLX only on Metal) can only
 // narrow that further, never admit what the contract rules do not.
-import ruleset from '../../contracts/v1/baseline/core-ruleset.json' with { type: 'json' };
+import ruleset from '../contracts/v1/baseline/core-ruleset.json' with { type: 'json' };
 import { evaluate, UNKNOWN } from './expressions.js';
 
 /** The contract rules about an engine and the file and machine it runs (by id). */

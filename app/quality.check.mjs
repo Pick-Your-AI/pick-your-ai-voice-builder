@@ -1,5 +1,5 @@
 // Checks quality.json and quality.js offline (no network):
-//   node demo/voice-builder/quality.check.mjs
+//   node app/quality.check.mjs
 // - the file is small, covers only catalog and hosted API models, and holds only records cleared
 //   for display: no Artificial Analysis data, no SWE-bench (non-commercial) rows;
 // - every score carries its source, check date and setting; vendor numbers are labelled;
@@ -213,10 +213,7 @@ check('every catalog version has an answer', () => {
     }
 });
 check('credits are in DATA_SOURCES.md', () => {
-  const doc = readFileSync(
-    resolve(here, '../../docs/design/voice-builder/DATA_SOURCES.md'),
-    'utf8',
-  );
+  const doc = readFileSync(resolve(here, '../docs/DATA_SOURCES.md'), 'utf8');
   for (const s of ['Epoch AI', 'LMArena', 'CC-BY-4.0', 'quality.json'])
     assert.ok(doc.includes(s), s);
 });

@@ -572,7 +572,7 @@
           "url": "https://www.nvidia.com/en-us/products/workstations/dgx-spark/",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -621,7 +621,7 @@
           "url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -662,8 +662,8 @@
           "url": "https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" },
-        { "url": "demo/voice-builder/catalog.json", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" },
+        { "url": "app/catalog.json", "checked": "2026-12-03" }
       ]
     },
     {
@@ -826,7 +826,7 @@
           "url": "https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -945,7 +945,7 @@
           "url": "https://help.openai.com/en/articles/4936856-what-are-tokens-and-how-to-count-them",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -969,7 +969,7 @@
           "url": "https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1017,7 +1017,7 @@
           "url": "https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1178,7 +1178,7 @@
           "url": "https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1221,7 +1221,7 @@
           "url": "https://github.com/vllm-project/vllm/blob/main/README.md",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1330,7 +1330,7 @@
           "url": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_03",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1347,7 +1347,7 @@
           "url": "https://datacenter.uptimeinstitute.com/rs/711-RIA-145/images/UptimeInstitute.GlobalDataCenterSurvey.2026.pdf",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1359,7 +1359,7 @@
       "detail": "It is usually priced per kilowatt per month and needs a quote; this demo shows published ranges per US state as a reference, never as your price.",
       "technical": "Retail rate cards (Watt & Rack) and a wholesale benchmark (Coloprice), USD per kW-month per state; the colocation fee itself stays 'quote required'.",
       "related": ["pue", "gpu_power", "gpu_rental"],
-      "sources": [{ "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }]
+      "sources": [{ "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }]
     },
     {
       "id": "model_api",
@@ -1447,7 +1447,7 @@
       "related": ["inference_provider", "model_api", "colocation"],
       "sources": [
         { "url": "https://www.runpod.io/pricing", "checked": "2026-12-03" },
-        { "url": "docs/design/voice-builder/INTERACTION_MODEL.md", "checked": "2026-12-03" }
+        { "url": "docs/INTERACTION_MODEL.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1633,8 +1633,8 @@
       "related": ["measured", "unknown", "speed_limit"],
       "context": ["estimate"],
       "sources": [
-        { "url": "docs/design/voice-builder/LOAD_MODEL.md", "checked": "2026-12-03" },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/LOAD_MODEL.md", "checked": "2026-12-03" },
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1646,7 +1646,7 @@
       "detail": "Where a permitted source measured a model on an engine and machine, that number is used and labelled measured; everywhere else the number is an estimate.",
       "technical": "Measured values carry their source, hardware, date and run details; they are never mixed silently with estimates.",
       "related": ["estimate", "unknown"],
-      "sources": [{ "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }]
+      "sources": [{ "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }]
     },
     {
       "id": "unknown",
@@ -1683,7 +1683,7 @@
           "url": "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset",
           "checked": "2026-12-03"
         },
-        { "url": "docs/design/voice-builder/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
       ]
     },
     {
@@ -1701,9 +1701,7 @@
       "technical": "Each step's recommend rules in schema.json are conditions over catalog facts; the first rule an enabled option satisfies wins, with its spoken reason.",
       "related": ["estimate", "inference_engine"],
       "context": ["step"],
-      "sources": [
-        { "url": "docs/design/voice-builder/INTERACTION_MODEL.md", "checked": "2026-12-03" }
-      ]
+      "sources": [{ "url": "docs/INTERACTION_MODEL.md", "checked": "2026-12-03" }]
     }
   ]
 }

@@ -1,6 +1,6 @@
 // Placement formula checks (estimator.js decodeRate / prefillSeconds), with host facts from the
 // reference builds in catalog.json `hosts` (BUILD_MODEL §8 P0 fixtures). Run:
-// node demo/voice-builder/placement.check.mjs
+// node app/placement.check.mjs
 import assert from 'node:assert/strict';
 import catalog from './catalog.json' with { type: 'json' };
 import { capacityOf } from './capacity.js';

@@ -2,7 +2,7 @@
 // session limits, offload-aware version choice, workloads, routes, hearing, the turn engine and the
 // page lifecycles (microphone, push to talk, checked writes, long replies). No network, microphone
 // or paid service: everything runs on the catalog and synthetic stand-ins.
-//   node demo/voice-builder/review.check.mjs
+//   node app/review.check.mjs
 import assert from 'node:assert/strict';
 import { capacityOf, solve } from './capacity.js';
 import { kvCacheGb } from './estimator.js';

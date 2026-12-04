@@ -1542,8 +1542,7 @@ $('jev-status').textContent = config.jev
   ? `Jev ready (${config.jevModel})`
   : 'Jev disabled: add TYPESAFE_API_KEY to .env and restart (clicks still work)';
 function showSession() {
-  $('session').textContent =
-    `Recording this conversation to demo/voice-builder/sessions/${session}.jsonl`;
+  $('session').textContent = `Recording this conversation to app/sessions/${session}.jsonl`;
 }
 showSession();
 $('coverage').textContent = phrases.say('ui.coverage', coverage());

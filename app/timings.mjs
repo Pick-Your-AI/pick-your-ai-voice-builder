@@ -1,6 +1,6 @@
 // Latency report from the recorded sessions: per stage of a spoken turn (the `timing` lines the
 // page records since timings were added) and Jev's own time at TypeSafe (every recorded turn).
-//   npm run demo:voice:timings [-- --session <id>]
+//   npm run timings [-- --session <id>]
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

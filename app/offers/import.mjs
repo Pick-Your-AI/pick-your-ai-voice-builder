@@ -1,6 +1,6 @@
 // Builds the offer files from the research snapshot: plans, api, endpoints and rentals (phase 2)
 // plus team-admin, compliance, onprem, facility and checklists (phase 3, from <research dir>/phase3).
-// Run: node demo/voice-builder/offers/import.mjs --from <research dir>
+// Run: node app/offers/import.mjs --from <research dir>
 // The research dir holds hosted-plans.json, api-prices.json, open-model-providers.json,
 // gpu-rental.json and hf-router-models.json (a saved GET of https://router.huggingface.co/v1/models).
 // Rights: Vast.ai rows from the research scrape and every OpenRouter-derived value are dropped
@@ -16,7 +16,7 @@ import { GPU_CLASSES, labelVramGb, mergeRentals } from './sources.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const argFrom = process.argv.indexOf('--from');
 if (argFrom < 0 || !process.argv[argFrom + 1]) {
-  console.error('usage: node demo/voice-builder/offers/import.mjs --from <research dir>');
+  console.error('usage: node app/offers/import.mjs --from <research dir>');
   process.exit(2);
 }
 const from = process.argv[argFrom + 1];

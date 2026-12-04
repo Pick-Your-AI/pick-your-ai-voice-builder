@@ -1,6 +1,6 @@
 # Voice builder: interaction model and improvement loop
 
-Status: working model behind `demo/voice-builder` (local demo). Companion to [CONCEPT.md](CONCEPT.md) and [DATA_SOURCES.md](DATA_SOURCES.md).
+Status: working model behind `app/` (local demo). Companion to [CONCEPT.md](CONCEPT.md) and [DATA_SOURCES.md](DATA_SOURCES.md).
 
 The goal is to hard-code nothing about the domain. The demo is split into **data** (what exists, what can be decided, what is said), a **generic engine** (how talk and clicks change decisions and the screen), and a **recording + replay loop** that turns real mistakes into measurable cases.
 
@@ -210,7 +210,7 @@ sequenceDiagram
   participant You
   participant App
   participant Log as sessions/*.jsonl
-  participant Eval as npm run demo:voice:eval
+  participant Eval as npm run eval
   You->>App: speak, type or click
   App->>Log: turn: raw + cleaned text, Jev answers, actions, state before/after, reply
   You->>App: "That's wrong" (button or voice)
@@ -221,9 +221,9 @@ sequenceDiagram
   Eval-->>You: PASS/FAIL per turn, mismatches by field
 ```
 
-- One file per conversation: a new file on page load and after every "start over". Text only (no audio), in `demo/voice-builder/sessions/` (gitignored); ignored utterances (echo, not addressed) are recorded too.
+- One file per conversation: a new file on page load and after every "start over". Text only (no audio), in `app/sessions/` (gitignored); ignored utterances (echo, not addressed) are recorded too.
 - **Expected outcome** = your correction if you flagged it (or a review label), otherwise what the UI did.
-- `npm run demo:voice:eval` replays each turn from its recorded "before" state. Answers to slots that did not exist when an accepted turn was recorded are reported as `new`, not as failures. `--session <id>`, `--corrected-only`, `--replies` (print the new spoken reply), `--evals <dir>` (or `VOICE_EVALS_DIR`): also read `<dir>/sessions`, a private, separately versioned copy of the recordings and review labels (`sessions/review-labels.jsonl`); recordings hold real people's words, so they never go into this public repo.
+- `npm run eval` replays each turn from its recorded "before" state. Answers to slots that did not exist when an accepted turn was recorded are reported as `new`, not as failures. `--session <id>`, `--corrected-only`, `--replies` (print the new spoken reply), `--evals <dir>` (or `VOICE_EVALS_DIR`): also read `<dir>/sessions`, a private, separately versioned copy of the recordings and review labels (`sessions/review-labels.jsonl`); recordings hold real people's words, so they never go into this public repo.
 
 How to use the loop: talk to the demo, press **That's wrong** whenever it misreads you, show the right result, save. Run the evaluator; fix the **data** (descriptions, conditions, phrases, dictionary) or add a **generic rule**, never a phrase; rerun until corrected turns pass without breaking accepted ones.
 

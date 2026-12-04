@@ -1,5 +1,5 @@
 // Deterministic checks for offers.js and the offer snapshot files.
-// Run: node demo/voice-builder/offers.check.mjs
+// Run: node app/offers.check.mjs
 import assert from 'node:assert/strict';
 import {
   ECONOMICS_DEFAULTS,

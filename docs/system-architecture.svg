@@ -139,7 +139,7 @@
   <rect class="zone z-dev" x="490" y="760" width="330" height="80" rx="12"/>
   <text class="ztitle" x="506" y="782">DEV TOOLING</text>
   <rect class="box" x="510" y="792" width="290" height="38" rx="6"/>
-  <text class="hs" x="522" y="809"><tspan class="mono">eval.mjs</tspan> <tspan class="s">npm run demo:voice:eval</tspan></text>
+  <text class="hs" x="522" y="809"><tspan class="mono">eval.mjs</tspan> <tspan class="s">npm run eval</tspan></text>
   <text class="s" x="522" y="823">(8) replays sessions → engine → Jev directly</text>
 
   <!-- ============ EXTERNAL ============ -->

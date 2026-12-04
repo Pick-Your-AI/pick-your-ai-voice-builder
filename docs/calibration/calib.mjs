@@ -1,16 +1,16 @@
 // Estimator vs measured: runs the demo's own estimator (imported read-only from
-// demo/voice-builder) over every store record it can express, and writes
+// app/) over every store record it can express, and writes
 // data/calibration.csv + CALIBRATION.md.
 //
-//   BENCHMARKS_DIR=<research benchmark store> node calib.mjs [--estimator <demo/voice-builder>] [--out CALIBRATION.md]
+//   BENCHMARKS_DIR=<research benchmark store> node calib.mjs [--estimator <app>] [--out CALIBRATION.md]
 //
 // Decode: decodeRate(model, placement, machineOf(hw, {engine, count}), {kvReadGb}) with the KV the
 // measured request actually held: (pre-filled depth + prompt + half the output) tokens per
 // session, in the row's KV type where the estimator offers it (kvOptionOf), else 16-bit.
 // Prefill: prefillSeconds(...) where the catalog states a tensor rate (NVIDIA cards only).
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 if (!process.env.BENCHMARKS_DIR)
@@ -18,10 +18,7 @@ if (!process.env.BENCHMARKS_DIR)
 const HERE = process.env.BENCHMARKS_DIR;
 const argv = process.argv.slice(2);
 const arg = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
-const EST_DIR = arg(
-  '--estimator',
-  fileURLToPath(new URL('../../../../demo/voice-builder/', import.meta.url)),
-);
+const EST_DIR = arg('--estimator', fileURLToPath(new URL('../../app/', import.meta.url)));
 const OUT = arg('--out', join(HERE, 'CALIBRATION.md'));
 const CSV_OUT = arg('--csv', join(HERE, 'data', 'calibration.csv'));
 
@@ -40,7 +37,6 @@ const records = readFileSync(join(HERE, 'data', 'records.jsonl'), 'utf8')
   .split('\n')
   .filter(Boolean)
   .map((l) => JSON.parse(l));
-const counts0 = 0;
 const counts = JSON.parse(readFileSync(join(HERE, 'data', 'counts.json'), 'utf8'));
 
 // ---------- mapping helpers ----------

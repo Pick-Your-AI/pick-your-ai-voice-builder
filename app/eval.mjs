@@ -3,7 +3,7 @@
 // labelled in review), otherwise what the UI did (ignored utterances should change nothing).
 // Run after changing schema.json, phrasebook.json, catalog.json, engine.js, hearing.js or
 // dictionary.json:
-//   npm run demo:voice:eval [-- --session <id>] [--corrected-only] [--replies]
+//   npm run eval [-- --session <id>] [--corrected-only] [--replies]
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ import { clean, mergeDictionaries } from './hearing.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 try {
-  process.loadEnvFile(resolve(here, '../../.env'));
+  process.loadEnvFile(resolve(here, '../.env'));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
@@ -291,7 +291,7 @@ const records = await loadRecords();
 const { cases, flaggedWithoutCorrection } = buildCases(records);
 if (!cases.length) {
   console.log(
-    'No recorded spoken or typed turns yet. Use the demo (npm run demo:voice), then run this again.',
+    'No recorded spoken or typed turns yet. Use the demo (npm start), then run this again.',
   );
   process.exit(0);
 }

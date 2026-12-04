@@ -1,6 +1,6 @@
 // Multi-model load model: several models served at once from one machine (or N identical
 // machines), each with its own users, request sizes and think time. Pure: catalog facts in,
-// estimates out. Formulas, sources and calibration: docs/design/voice-builder/LOAD_MODEL.md.
+// estimates out. Formulas, sources and calibration: docs/LOAD_MODEL.md.
 //
 // Per served model (deployments of the same model, version and engine share one loaded copy):
 // - Users → active streams: a user is busy with probability S ÷ (Z + S) (S service time, Z think

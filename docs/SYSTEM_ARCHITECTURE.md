@@ -1,8 +1,8 @@
 # Voice builder: system architecture
 
-How the local voice demo (`demo/voice-builder/`) is put together: which parts run where, which external services it calls, what data leaves the machine, and where state lives. For the slot engine's internals (schema, conditions, estimator, scaling limits) see [PICKER_ARCHITECTURE.md](PICKER_ARCHITECTURE.md); for conversation behaviour see [INTERACTION_MODEL.md](INTERACTION_MODEL.md); for where catalog facts come from see [DATA_SOURCES.md](DATA_SOURCES.md).
+How the local voice demo (`app/`) is put together: which parts run where, which external services it calls, what data leaves the machine, and where state lives. For the slot engine's internals (schema, conditions, estimator, scaling limits) see [PICKER_ARCHITECTURE.md](PICKER_ARCHITECTURE.md); for conversation behaviour see [INTERACTION_MODEL.md](INTERACTION_MODEL.md); for where catalog facts come from see [DATA_SOURCES.md](DATA_SOURCES.md).
 
-**Scope.** This is a local demo, not part of the production site. Nothing under `demo/` is built into `dist/`, and the static production host is unaffected. The demo needs a small Node server only because the speech and interpretation services require API keys.
+**Scope.** This is a local demo in its own repository, not part of the production website ([pick-your-ai-website](https://github.com/Pick-Your-AI/pick-your-ai-website)): nothing here is built into the site's `dist/`, and the static production host is unaffected. The demo needs a small Node server only because the speech and interpretation services require API keys.
 
 ## 1. Systems at a glance
 
@@ -65,11 +65,11 @@ The engine is generic: changing the domain means editing the JSON files, not the
 
 ## 4. Local server (`server.mjs`)
 
-Listens on `127.0.0.1:5180` only (`npm run demo:voice`). Reads keys from `.env` at start.
+Listens on `127.0.0.1:5180` only (`npm start`). Reads keys from `.env` at start.
 
 | Endpoint               | Purpose                                                          | Upstream                                                     |
 | ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------ |
-| `GET /`                | Static files of `demo/voice-builder/`                            | —                                                            |
+| `GET /`                | Static files of `app/`                                           | —                                                            |
 | `GET /api/config`      | Which services have keys, and the model names                    | —                                                            |
 | `GET /api/dictionary`  | Keyterms and "heard → meant" replacements                        | `dictionary.json`                                            |
 | `POST /api/stt-token`  | Single-use token for the speech-to-text WebSocket                | ElevenLabs `/v1/single-use-token/realtime_scribe`            |
@@ -114,10 +114,10 @@ Tailnet access is optional: `tailscale serve --bg --https=5180 http://127.0.0.1:
 
 ## 8. Development tooling
 
-- `npm run demo:voice` starts the server.
-- `npm run demo:voice:eval` (`eval.mjs`) replays every recorded turn through the current hearing layer, engine and Jev, and scores the result against review labels or what the UI did. It calls Jev directly with the key from `.env`. Run it after changing `schema.json`, `phrasebook.json`, `catalog.json`, `engine.js`, `hearing.js` or `dictionary.json`.
-- The repo's own checks (`format:check`, `lint`, `typecheck`, `test`, `build`, `test:e2e`) cover `demo/` only through formatting and linting; the production build ignores it.
-- `npm run demo:voice:timings` (`timings.mjs`) prints p50/p90/max per stage of a spoken turn from the recordings.
+- `npm start` starts the server.
+- `npm run eval` (`eval.mjs`) replays every recorded turn through the current hearing layer, engine and Jev, and scores the result against review labels or what the UI did. It calls Jev directly with the key from `.env`. Run it after changing `schema.json`, `phrasebook.json`, `catalog.json`, `engine.js`, `hearing.js` or `dictionary.json`.
+- This repository's checks (`lint`, `format:check`, `contracts:verify`, `check`) run in CI on every pull request. They are offline and never call the paid speech or Jev services.
+- `npm run timings` (`timings.mjs`) prints p50/p90/max per stage of a spoken turn from the recordings.
 
 ## 9. Latency
 
