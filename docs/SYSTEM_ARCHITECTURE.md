@@ -116,7 +116,7 @@ Tailnet access is optional: `tailscale serve --bg --https=5180 http://127.0.0.1:
 
 - `npm start` starts the server.
 - `npm run eval` (`eval.mjs`) replays every recorded turn through the current hearing layer, engine and Jev, and scores the result against review labels or what the UI did. It calls Jev directly with the key from `.env`. Run it after changing `schema.json`, `phrasebook.json`, `catalog.json`, `engine.js`, `hearing.js` or `dictionary.json`.
-- This repository's checks (`lint`, `format:check`, `contracts:verify`, `check`) run in CI on every pull request. They are offline and never call the paid speech or Jev services.
+- This repository's checks (`lint`, `format:check`, `contracts:verify`, `check`) run in CI on every pull request and never call the paid speech or Jev services. The app checks and the plain contract verification run offline; CI also installs packages from npm and runs `contracts:verify -- --upstream`, which fetches the research repository to compare.
 - `npm run timings` (`timings.mjs`) prints p50/p90/max per stage of a spoken turn from the recordings.
 
 ## 9. Latency

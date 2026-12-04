@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
@@ -194,6 +194,16 @@ async function saveTrace(req, res) {
   send(res, 200, { ok: true });
 }
 
+const fold = (p) => (sep === '\\' ? resolve(p).toLowerCase() : resolve(p));
+const isInside = (dir, file) => {
+  const rel = relative(fold(dir), fold(file));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+};
+const isPrivate = (file) =>
+  fold(file) === fold(SESSIONS_DIR) ||
+  isInside(SESSIONS_DIR, file) ||
+  fold(file) === fold(LOCAL_DICTIONARY_FILE);
+
 async function serveStatic(pathname, res) {
   const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
   // canonical.js imports ../contracts/v1/baseline/*.json: served read-only from the repository.
@@ -201,13 +211,10 @@ async function serveStatic(pathname, res) {
   const isContract = contract.startsWith(CONTRACT_BASELINE + sep);
   const file = isContract ? contract : normalize(join(here, relative));
   const type = CONTENT_TYPES[extname(file)];
-  // Recordings and learned corrections stay private to the machine: never served.
-  if (
-    !(isContract || file.startsWith(here + sep)) ||
-    file.startsWith(SESSIONS_DIR) ||
-    file === LOCAL_DICTIONARY_FILE ||
-    !type
-  )
+  // Recordings, eval reports and learned corrections stay private to the machine: never served.
+  // Windows paths are case-insensitive, so compare folded paths; a file outside the app folder (or
+  // the contract baseline) is never served either.
+  if (!type || !(isContract || isInside(here, file)) || isPrivate(file))
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   try {
     send(res, 200, await readFile(file), type);

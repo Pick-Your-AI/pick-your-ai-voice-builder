@@ -4,7 +4,7 @@
 // Run after changing schema.json, phrasebook.json, catalog.json, engine.js, hearing.js or
 // dictionary.json:
 //   npm run eval [-- --session <id>] [--corrected-only] [--replies]
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -370,6 +370,7 @@ if (flaggedWithoutCorrection)
     `  ${flaggedWithoutCorrection} flagged turn(s) have no saved correction and were skipped.`,
   );
 
+await mkdir(SESSIONS, { recursive: true });
 const report = join(SESSIONS, `eval-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
 await writeFile(
   report,
