@@ -684,6 +684,10 @@ check(
     assert.ok(!c.requirementChips.some((x) => x.key === 'none'), 'no "nothing special" beside it');
     assert.ok(!c.niceChips.some((x) => x.key === 'baa'), 'not offered as nice to have');
     assert.ok(c.hardRequirements.includes('baa'));
+    const q = SLOT('requirements').question(c);
+    assert.match(q, /already required/, 'the reply says the BAA is already required');
+    assert.doesNotMatch(q, /Which of these must it have/, 'and does not offer it as a choice');
+    assert.doesNotMatch(q, /nothing special/i);
   },
 );
 

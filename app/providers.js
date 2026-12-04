@@ -3167,6 +3167,7 @@ function routesOf(values, own, ownFor, talk = {}) {
     facility: focus?.facility ?? null,
     evidence: focus ? focus.evidence : evidenceOf(null, values),
     ...hybrid,
+    baaRequired: OFFERS.impliedRequirements(dataClassOf(values) ?? 'none').includes('baa'),
     // A requirement the data class implies (health: BAA) is locked in as a must-have: pressed and
     // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it.
     requirementChips: toggles(

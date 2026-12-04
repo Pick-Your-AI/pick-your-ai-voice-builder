@@ -406,26 +406,43 @@ function syncAvoid(force = false) {
   const panels = [$('capmap'), $('lab')].filter((p) => !p.hidden);
   if (floating) panels.push(peak);
   const key = panels
-    .map((p) => (p === peak ? `${p.id}:${p.offsetWidth}x${p.offsetHeight}` : p.id))
+    .map((p) => (p === peak ? `${p.id}:${p.offsetWidth}x${p.offsetHeight}@${p.offsetTop}` : p.id))
     .join(' ');
   if (key === avoiding && !force) return;
   avoiding = key;
   requestAnimationFrame(() => bench.avoid(panels.map((p) => p.getBoundingClientRect())));
 }
 addEventListener('resize', () => avoiding && syncAvoid(true), { passive: true });
+// The tour bar moves the peak-load card down (tour.css): the figure steps clear of it again.
+new MutationObserver(() => syncAvoid()).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ['style', 'class'],
+});
 // Phones and tablets: the option rail keeps to the room between what stands above it and the
 // reply band pinned to the bottom, so its options scroll inside it (under their question, which
 // stays put) instead of passing under the band (QA 44). Wide screens size it in CSS.
 const band = document.querySelector('.bottom');
 function fitRail() {
-  const top = $('rail').getBoundingClientRect().top + scrollY;
+  const rail = $('rail');
+  const top = rail.getBoundingClientRect().top + scrollY;
   const room = Math.round(innerHeight - band.offsetHeight - top - 8);
-  $('rail').style.setProperty('--rail-room', `${Math.max(180, room)}px`);
+  rail.style.setProperty('--rail-room', `${Math.max(180, room)}px`);
+  // On a short phone the rail keeps its minimum height and runs under the band: lift the
+  // pinned More button (and the fade) to the band's top edge so it never covers the band's buttons.
+  const narrow = matchMedia('not all and (min-width: 1200px) and (orientation: landscape)').matches;
+  const under = narrow
+    ? Math.max(
+        0,
+        Math.round(rail.getBoundingClientRect().bottom - band.getBoundingClientRect().top),
+      )
+    : 0;
+  rail.style.setProperty('--rail-under', `${under}px`);
 }
 const railRoom = new ResizeObserver(fitRail);
 railRoom.observe(band);
 railRoom.observe($('bench'));
 addEventListener('resize', fitRail, { passive: true });
+addEventListener('scroll', fitRail, { passive: true });
 function syncMapToggle() {
   const open = !$('capmap').hidden;
   const label = open ? 'Hide capacity map' : 'What can it handle?';

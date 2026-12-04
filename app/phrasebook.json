@@ -410,6 +410,7 @@
   "dataclass.describe.student": "Student records, grades or children's data",
   "dataclass.describe.none": "Nothing sensitive: public or everyday text",
   "ask.requirements": "Which of these must it have: single sign-on, audit logs, retention controls, a signed health-data agreement, data kept in the US, FedRAMP? Tap each one, or \"nothing special\". A must leaves out plans that don't offer it.",
+  "ask.requirements.baa": "A signed health-data agreement (BAA) is already required for health data, so it's locked on. Which others must it have: single sign-on, audit logs, retention controls, data kept in the US, FedRAMP? Tap each one. A must leaves out plans that don't offer it.",
   "heading.requirements": "It must have",
   "heading.niceToHave": "Nice to have (never leaves a plan out):",
   "chip.nice_sr": "(nice to have)",

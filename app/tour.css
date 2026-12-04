@@ -50,6 +50,11 @@
   bottom: calc(var(--tour-dock, 0px) + 12px);
   max-height: 40vh;
 }
+/* The peak-load card floats over the figure's top left: while the bar is up it starts below it,
+   and the figure steps clear of the card (app.js syncAvoid). */
+html.touring .bench-peak {
+  top: calc(var(--tour-h, 0px) + 24px);
+}
 .tour:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

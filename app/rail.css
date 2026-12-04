@@ -87,7 +87,7 @@
 /* More options below the rail's foot: a pinned button that scrolls on (rail.js). */
 .rail-more {
   position: sticky;
-  bottom: 10px;
+  bottom: calc(10px + var(--rail-under, 0px));
   z-index: 3;
   align-self: center;
   flex: none;
@@ -117,7 +117,7 @@
 .rail::after {
   content: '';
   position: sticky;
-  bottom: 0;
+  bottom: var(--rail-under, 0px);
   z-index: 2;
   flex: none;
   height: 64px;

@@ -1259,7 +1259,17 @@
         ]
       },
       "required": "@evidenceAsks",
-      "question": "{@ask.requirements}",
+      "question": [
+        {
+          "when": {
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/baaRequired" } },
+            "right": { "literal": true }
+          },
+          "text": "{@ask.requirements.baa}"
+        },
+        { "text": "{@ask.requirements}" }
+      ],
       "jev": "Which of these does the speaker say the AI service must have or support: single sign-on (SSO), automatic user provisioning (SCIM), audit logs, retention or deletion controls, data kept in the US, data kept in the EU, a signed BAA (business associate agreement for health data), no training on their data, a data processing agreement (DPA), FedRAMP Moderate? \"Nothing special\" or \"none of those\" counts as none needed.",
       "strength": {
         "instructions": "If the speaker names features or agreements the AI service should have, are they a must or nice to have?",
