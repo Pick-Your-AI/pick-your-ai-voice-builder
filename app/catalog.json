@@ -5127,8 +5127,8 @@
       "cons": ["needs data-centre power and cooling", "no public list price"],
       "sources": ["https://www.nvidia.com/en-us/data-center/h200/"],
       "tflopsFp16": 989.5,
-      "tflopsFp16Note": "[derived] NVIDIA lists FP16 Tensor 1,979 TFLOPS with sparsity for H200 SXM; dense is half",
-      "tflopsFp16Source": "https://www.nvidia.com/en-us/data-center/h200/",
+      "tflopsFp16Note": "Epoch AI (CC BY): NVIDIA H200 SXM, 989.5 TFLOPS dense FP16/BF16 tensor; replaces the value derived here (NVIDIA lists FP16 Tensor 1,979 TFLOPS with sparsity for H200 SXM; dense is half)",
+      "tflopsFp16Source": "https://epoch.ai/data/machine-learning-hardware",
       "power": {
         "watts": 700,
         "scope": "gpu",
@@ -5159,7 +5159,22 @@
         "note": "spec table 'PCIe Gen5: 128GB/s' (x16 both directions)",
         "checked": "2026-12-03"
       },
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "epoch": {
+        "rows": ["NVIDIA H200 SXM"],
+        "fields": ["tflopsFp16"],
+        "replaced": {
+          "tflopsFp16": {
+            "value": 989.5,
+            "note": "[derived] NVIDIA lists FP16 Tensor 1,979 TFLOPS with sparsity for H200 SXM; dense is half",
+            "source": "https://www.nvidia.com/en-us/data-center/h200/"
+          }
+        },
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "id": "dgxb200",
@@ -5193,8 +5208,8 @@
         "https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/"
       ],
       "tflopsFp16": 2250,
-      "tflopsFp16Note": "[derived] HGX B200: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU",
-      "tflopsFp16Source": "https://www.nvidia.com/en-us/data-center/hgx/",
+      "tflopsFp16Note": "Epoch AI (CC BY): NVIDIA B200, 2,250 TFLOPS dense FP16/BF16 tensor; replaces the value derived here (HGX B200: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU)",
+      "tflopsFp16Source": "https://epoch.ai/data/machine-learning-hardware",
       "power": {
         "watts": 14300,
         "scope": "system",
@@ -5217,7 +5232,22 @@
         "note": "NVIDIA HGX table: NVLink 5 GPU-to-GPU bandwidth 1.8 TB/s, bi-directional (footnote 3); NVLink Switch connects all 8 GPUs",
         "checked": "2026-12-03"
       },
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "epoch": {
+        "rows": ["NVIDIA B200"],
+        "fields": ["tflopsFp16"],
+        "replaced": {
+          "tflopsFp16": {
+            "value": 2250,
+            "note": "[derived] HGX B200: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU",
+            "source": "https://www.nvidia.com/en-us/data-center/hgx/"
+          }
+        },
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "id": "dgxb300",
@@ -5254,8 +5284,8 @@
         "https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/"
       ],
       "tflopsFp16": 2250,
-      "tflopsFp16Note": "[derived] HGX B300: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU",
-      "tflopsFp16Source": "https://www.nvidia.com/en-us/data-center/hgx/",
+      "tflopsFp16Note": "Epoch AI (CC BY): NVIDIA B300 (Blackwell Ultra), 2,250 TFLOPS dense FP16/BF16 tensor; replaces the value derived here (HGX B300: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU)",
+      "tflopsFp16Source": "https://epoch.ai/data/machine-learning-hardware",
       "power": {
         "watts": 14500,
         "scope": "system",
@@ -5278,7 +5308,22 @@
         "note": "NVIDIA HGX table: NVLink 5 GPU-to-GPU bandwidth 1.8 TB/s, bi-directional (footnote 3); NVLink Switch connects all 8 GPUs",
         "checked": "2026-12-03"
       },
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "epoch": {
+        "rows": ["NVIDIA B300 (Blackwell Ultra)"],
+        "fields": ["tflopsFp16"],
+        "replaced": {
+          "tflopsFp16": {
+            "value": 2250,
+            "note": "[derived] HGX B300: FP16/BF16 Tensor 36 PFLOPS for 8 GPUs, stated in sparse; dense is half, 2,250 per GPU",
+            "source": "https://www.nvidia.com/en-us/data-center/hgx/"
+          }
+        },
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "id": "mi355x8",
@@ -7283,7 +7328,16 @@
       "confidence": "medium",
       "source": "https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a100/pdf/nvidia-a100-datasheet-us-nvidia-1758950-r4-web.pdf",
       "note": "datasheet: 1,555 GB/s for both the 40GB PCIe and SXM cards",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 312,
+      "epoch": {
+        "rows": ["NVIDIA A100 SXM4 40 GB", "NVIDIA A100 PCIe"],
+        "fields": ["tflopsFp16"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "a100-80gb",
@@ -7310,7 +7364,16 @@
       "confidence": "medium",
       "source": "https://www.nvidia.com/en-us/data-center/h100/",
       "note": "H100 NVL: 3.9 TB/s",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tdpW": 400,
+      "epoch": {
+        "rows": ["NVIDIA H100 NVL"],
+        "fields": ["tdpW"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "h200-141gb",
@@ -7319,7 +7382,18 @@
       "confidence": "medium",
       "source": "https://www.nvidia.com/en-us/data-center/h200/",
       "note": "H200 SXM and H200 NVL: 4.8 TB/s",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 989.5,
+      "tdpW": 700,
+      "releaseUsd": 30000,
+      "epoch": {
+        "rows": ["NVIDIA H200 SXM"],
+        "fields": ["tflopsFp16", "tdpW", "releaseUsd"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "h200-nvl-143gb",
@@ -7337,7 +7411,17 @@
       "confidence": "medium",
       "source": "https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/",
       "note": "NVIDIA: 8 TB/s HBM3e per Blackwell GPU (stated); DGX B200: 1,440 GB for 8 GPUs, 180 GB each",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 2250,
+      "tdpW": 1000,
+      "epoch": {
+        "rows": ["NVIDIA B200"],
+        "fields": ["tflopsFp16", "tdpW"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "l40s-48gb",
@@ -7353,7 +7437,17 @@
       "backend": "CUDA",
       "confidence": "medium",
       "source": "https://www.nvidia.com/en-us/data-center/l40/",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 181,
+      "tdpW": 300,
+      "epoch": {
+        "rows": ["NVIDIA L40"],
+        "fields": ["tflopsFp16", "tdpW"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "l4-24gb",
@@ -7361,7 +7455,17 @@
       "backend": "CUDA",
       "confidence": "medium",
       "source": "https://www.nvidia.com/en-us/data-center/l4/",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 121,
+      "tdpW": 72,
+      "epoch": {
+        "rows": ["NVIDIA L4"],
+        "fields": ["tflopsFp16", "tdpW"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "a10-24gb",
@@ -7369,7 +7473,20 @@
       "backend": "CUDA",
       "confidence": "medium",
       "source": "https://www.nvidia.com/en-us/data-center/products/a10-gpu/",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tdpW": 150,
+      "releaseUsd": 2800,
+      "epoch": {
+        "rows": ["NVIDIA A10 PCIe"],
+        "fields": ["tdpW", "releaseUsd"],
+        "priceSources": [
+          "https://www.nextplatform.com/2021/04/15/nvidia-rounds-out-ampere-lineup-with-two-new-accelerators/"
+        ],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "mi300x-192gb",
@@ -7378,7 +7495,21 @@
       "confidence": "low",
       "source": "https://www.amd.com/en/products/accelerators/instinct/mi300/mi300x.html",
       "note": "AMD: 5.3 TB/s peak; no engine calibration on AMD GPUs in the catalog",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 1307.4,
+      "tdpW": 750,
+      "releaseUsd": 15000,
+      "epoch": {
+        "rows": ["AMD Instinct MI300X"],
+        "fields": ["tflopsFp16", "tdpW", "releaseUsd"],
+        "priceSources": [
+          "https://www.tomshardware.com/tech-industry/artificial-intelligence/nvidias-h100-ai-gpus-cost-up-to-four-times-more-than-amds-competing-mi300x-amds-chips-cost-dollar10-to-dollar15k-apiece-nvidias-h100-has-peaked-beyond-dollar40000"
+        ],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "mi350x-288gb",
@@ -7387,7 +7518,21 @@
       "confidence": "low",
       "source": "https://www.amd.com/en/products/accelerators/instinct/mi350/mi350x.html",
       "note": "AMD: 8 TB/s; no engine calibration on AMD GPUs in the catalog",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 2309.6,
+      "tdpW": 1000,
+      "releaseUsd": 25000,
+      "epoch": {
+        "rows": ["AMD Instinct MI350X"],
+        "fields": ["tflopsFp16", "tdpW", "releaseUsd"],
+        "priceSources": [
+          "https://seekingalpha.com/news/4472735-amd-jumps-after-report-of-plans-to-raise-price-of-instinct-mi350-ai-chips"
+        ],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "b300",
@@ -7396,7 +7541,17 @@
       "confidence": "medium",
       "source": "https://developer.nvidia.com/blog/inside-nvidia-blackwell-ultra-the-chip-powering-the-ai-factory-era/",
       "note": "NVIDIA: Blackwell Ultra 288 GB HBM3e, 8 TB/s per GPU",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 2250,
+      "tdpW": 1100,
+      "epoch": {
+        "rows": ["NVIDIA B300 (Blackwell Ultra)"],
+        "fields": ["tflopsFp16", "tdpW"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "mi355x-288gb",
@@ -7405,7 +7560,21 @@
       "confidence": "low",
       "source": "https://www.amd.com/en/products/accelerators/instinct/mi350/mi355x.html",
       "note": "AMD: 8 TB/s; no engine calibration on AMD GPUs in the catalog",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 2516.6,
+      "tdpW": 1400,
+      "releaseUsd": 30000,
+      "epoch": {
+        "rows": ["AMD Instinct MI355X"],
+        "fields": ["tflopsFp16", "tdpW", "releaseUsd"],
+        "priceSources": [
+          "https://seekingalpha.com/news/4472735-amd-jumps-after-report-of-plans-to-raise-price-of-instinct-mi350-ai-chips"
+        ],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "rubin-288gb",
@@ -7414,7 +7583,16 @@
       "confidence": "low",
       "source": "https://www.nvidia.com/en-us/data-center/hgx/",
       "note": "NVIDIA HGX page: Rubin 288 GB HBM4, 22 TB/s; ramping into production, few rentals listed",
-      "checked": "2026-12-03"
+      "checked": "2026-12-03",
+      "tflopsFp16": 4000,
+      "epoch": {
+        "rows": ["NVIDIA VR200 (Vera Rubin)"],
+        "fields": ["tflopsFp16"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     },
     {
       "gpu": "rtx-pro-6000-96gb",
@@ -7424,6 +7602,85 @@
       "source": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
       "note": "Server Edition figure, as the catalog's rtxproserver; Workstation Edition is 1,792 GB/s",
       "checked": "2026-12-03"
+    },
+    {
+      "gpu": "gb200",
+      "bandwidthGBs": 8000,
+      "backend": "CUDA",
+      "confidence": "medium",
+      "source": "https://epoch.ai/data/machine-learning-hardware",
+      "note": "Epoch AI (CC BY): NVIDIA GB200, 8,000 GB/s",
+      "checked": "2026-12-04",
+      "tflopsFp16": 2500,
+      "tdpW": 1200,
+      "releaseUsd": 37000,
+      "epoch": {
+        "rows": ["NVIDIA GB200"],
+        "fields": ["bandwidthGBs", "tflopsFp16", "tdpW", "releaseUsd"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
+    },
+    {
+      "gpu": "rtx-a6000-48gb",
+      "bandwidthGBs": 768,
+      "backend": "CUDA",
+      "confidence": "medium",
+      "source": "https://epoch.ai/data/machine-learning-hardware",
+      "note": "Epoch AI (CC BY): NVIDIA RTX A6000, 768 GB/s",
+      "checked": "2026-12-04",
+      "tdpW": 300,
+      "releaseUsd": 4649,
+      "epoch": {
+        "rows": ["NVIDIA RTX A6000"],
+        "fields": ["bandwidthGBs", "tdpW", "releaseUsd"],
+        "priceSources": [
+          "https://wccftech.com/nvidia-rtx-a6000-48-gb-workstation-graphics-card-full-ga102-gpu-4650-us/"
+        ],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
+    },
+    {
+      "gpu": "rtx-3090-24gb",
+      "bandwidthGBs": 936,
+      "backend": "CUDA",
+      "confidence": "medium",
+      "source": "https://epoch.ai/data/machine-learning-hardware",
+      "note": "Epoch AI (CC BY): NVIDIA GeForce RTX 3090, 936 GB/s",
+      "checked": "2026-12-04",
+      "tdpW": 350,
+      "releaseUsd": 1499,
+      "epoch": {
+        "rows": ["NVIDIA GeForce RTX 3090"],
+        "fields": ["bandwidthGBs", "tdpW", "releaseUsd"],
+        "priceSources": ["https://www.tomsguide.com/news/nvidia-geforce-rtx-3090"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
+    },
+    {
+      "gpu": "v100-16gb",
+      "bandwidthGBs": 897,
+      "backend": "CUDA",
+      "confidence": "medium",
+      "source": "https://epoch.ai/data/machine-learning-hardware",
+      "note": "Epoch AI (CC BY): NVIDIA Tesla V100 SXM2 16 GB / NVIDIA Tesla V100 PCIe 16 GB, 897 GB/s",
+      "checked": "2026-12-04",
+      "epoch": {
+        "rows": ["NVIDIA Tesla V100 SXM2 16 GB", "NVIDIA Tesla V100 PCIe 16 GB"],
+        "fields": ["bandwidthGBs"],
+        "source": "https://epoch.ai/data/machine-learning-hardware",
+        "licence": "CC BY 4.0",
+        "credit": "Epoch AI (CC BY)",
+        "checked": "2026-12-04"
+      }
     }
   ]
 }

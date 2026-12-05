@@ -226,11 +226,18 @@ export function sheetData(c) {
       'src',
     );
   const tflops = base?.tflopsFp16 ?? null;
+  // A value filled from Epoch AI's hardware data (CC BY) says so beside the figure.
+  const tflopsEpoch = base?.epoch?.fields?.includes('tflopsFp16') ? base.epoch : null;
   row(
     'cpu',
     'compute',
     tflops != null &&
-      `${num(tflops)} TFLOPS FP16 ${base.memory === 'unified' ? (count > 1 ? say('per_machine') : '') : say('per_gpu')}`.trim(),
+      [
+        `${num(tflops)} TFLOPS FP16 ${base.memory === 'unified' ? (count > 1 ? say('per_machine') : '') : say('per_gpu')}`.trim(),
+        tflopsEpoch?.credit,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     /^\[assumption\]/.test(base?.tflopsFp16Note ?? '') ? 'est' : 'src',
   );
   row(
@@ -393,7 +400,7 @@ export function sheetData(c) {
 
   const sources = [
     ...(hw?.sources ?? []),
-    base?.tflopsFp16Source,
+    tflopsEpoch ? `${base.tflopsFp16Source} (${tflopsEpoch.credit})` : base?.tflopsFp16Source,
     base?.power?.source,
     cap?.hardwareUsdSource,
     ...(model?.sources ?? []).slice(0, 2),

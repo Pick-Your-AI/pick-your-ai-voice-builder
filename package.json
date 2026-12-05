@@ -16,6 +16,8 @@
     "prices:models-dev": "node app/offers/models-dev.mjs",
     "prices:diff": "node app/offers/models-dev.mjs --diff",
     "prices:history": "node app/offers/price-history.mjs",
+    "catalog:refresh": "node app/catalog-refresh.mjs",
+    "hardware:epoch": "node app/epoch-import.mjs",
     "timings": "node app/timings.mjs",
     "check": "node scripts/check.mjs",
     "lint": "eslint . --max-warnings=0",

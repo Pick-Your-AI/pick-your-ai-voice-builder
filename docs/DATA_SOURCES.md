@@ -322,6 +322,65 @@ Model facts used: the KV-cache shape (`kv`, §5), the model shape (`shape`, abov
 
 `solve({ modelId: 'qflash', concurrency: 512, contextTokens: 262144 })` — Qwen3.8 Flash-Next, 512 sessions of 256K at ≥ 10 tokens/s each. One session's cache at 256K is 6.4 GB (12 full-attention layers × 2 KV heads × 256 × 2 bytes × 2), so 512 sessions need about 3.3 TB of cache on top of the weights. No desktop, workstation or Mac reaches it within 8 machines (a Mac Studio M5 Ultra holds 42–47 such sessions, but with all of them running each gets about 4 tokens/s; it keeps 14–18 at ≥ 10 tokens/s). The catalog's answer is 5–6 RTX PRO Servers (40–48 GPUs) with vLLM, tensor parallel over each server's 8 GPUs: 5 servers with UD-Q2_K_XL (about 22 tokens/s each, 11,500 total, 31.5 kW, about $5.70/hour) or 6 with UD-Q4_K_XL, FP8 or Q8_0 (21–24 tokens/s each, 37.8 kW, about $6.80/hour); price not public.
 
+### 8b. Hardware specs (Epoch AI) and model metadata (hub-stats), checked 2026-12-04
+
+Two bulk sources fill gaps and check the catalog. Our vendor-sourced values stay primary: neither import overwrites one, and each disagreement goes to a report for review.
+
+**Epoch AI hardware** (`npm run hardware:epoch`, `app/epoch-import.mjs`; mapping and rules in `app/epoch.js`). Source: Epoch AI's [Data on machine learning hardware](https://epoch.ai/data/machine-learning-hardware), CC BY 4.0, downloaded from Epoch's own `ml_hardware.csv` (not the Kaggle mirror). The raw CSV is kept outside git (`--save <dir>`). The import writes `app/epoch-hardware.json` with the 22 of 183 Epoch rows the catalog maps to, in catalog units, and `app/epoch-report.md`.
+
+- **What it fills:** memory bandwidth, dense FP16/BF16 tensor TFLOPS, TDP and release price, in catalog `hardware` and `rentalGpus`. A value is filled only where ours is missing or marked `[derived]`.
+- **Matching:**
+  - Each catalog id maps to the Epoch rows of every form factor it stands for. A field is filled only when all of them agree: a rented "H100 80GB" may be SXM or PCIe, so Epoch's FP16 and TDP for it are not used.
+  - Scope must match. Epoch's TDP and price are per chip, so a system-scope power or price never takes them.
+  - Ids with no Epoch row for the same product are listed in the report with the reason (DGX Station, RTX PRO Server, A100 80GB, H200 NVL, L40S).
+- **Labels:** each filled entry carries an `epoch` object: Epoch's row names, the fields filled, any value it replaced, source, licence, credit `Epoch AI (CC BY)` and the check date. A filled hardware FP16 figure has `tflopsFp16Source` set to Epoch's page and a note that starts with the credit.
+- **On screen:**
+  - The data sheet's compute row reads, for example, "990 TFLOPS FP16 per GPU · Epoch AI (CC BY)", and the sources list names the credit.
+  - A rental's speed note names Epoch for the bandwidth and the tensor rate it gave.
+  - A rented card with no catalog machine now takes its tensor rate from `rentalGpus` (`capacity.js` `rentalMachineOf`).
+- **First run:** 39 values filled.
+  - 3 hardware FP16 figures (H200, B200, B300), each replacing our own derived "sparse ÷ 2" value with the same number.
+  - 36 values in `rentalGpus`, including 4 new rows for rented kinds that had offers but no bandwidth, so no speed estimate: GB200, RTX A6000, RTX 3090 and V100 16GB.
+  - Epoch's release prices are its own figures, often from press or analyst reports (`epoch.priceSources`). They sit only in `rentalGpus.releaseUsd`, which no estimate reads.
+- **Disagreements (9, ours kept):**
+  - B200 and B300 bandwidth: 8,000 GB/s (NVIDIA) vs Epoch's 7,700 and 7,750.
+  - Rubin: 22,000 vs 19,200.
+  - H100 NVL: 3,900 vs 3,938.
+  - RTX 4090 FP16: our 165.2 is NVIDIA's FP32-accumulate figure; Epoch's 330 is the FP16-accumulate one.
+  - MI355X FP16: 2,500 vs 2,516.6.
+- **Not filled (10):**
+  - RTX PRO 6000 price: Epoch cites a press report of a raised price, and catalog machine prices are vendor list prices only.
+  - Per-chip prices against system-scope prices.
+  - Rubin TDP: Epoch's VR200 is the NVL72 part, not HGX.
+  - Values where form factors differ.
+- **Other accelerators:** the report also lists 21 other Epoch data-centre accelerators (MI325X, Gaudi 3, H20, A40, A10G…). None was added, because no rental offer maps to them.
+
+**Hub metadata from hub-stats** (`npm run catalog:refresh`, `app/catalog-refresh.mjs`; pure code in `app/hub-stats.js`). Source: [cfahlgren1/hub-stats](https://huggingface.co/datasets/cfahlgren1/hub-stats), Apache-2.0, a daily copy of the Hugging Face Hub API.
+
+- **The query:** `scripts/hub-stats.py` queries its 1.8 GB `models.parquet` remotely with DuckDB, run through `uv run --with duckdb`, so there is nothing to install.
+  - It is pinned to the dataset revision of the day and reads only the needed columns of the matching row groups, never the whole file.
+  - It reads parameter counts (`safetensors.total`), GGUF header fields (total, architecture, context length), `baseModels` links, licence tags and downloads for all 170 model and artifact repos in the catalog.
+  - It also lists each model's 5 most downloaded quantized builds that the catalog does not list.
+- **Fallback:** repos the snapshot lacks come from the Hub API. If the query cannot run (no `uv`, no network, or `--api`), the Hub API answers everything, with the same field names.
+- **Output:** `app/hub-stats.json` (one compact record per repo, with `via: hub-stats | api`) and `app/hub-stats-diff.md`. The script never writes `catalog.json`.
+- **First run, 53 mismatches with our pinned values:**
+  - 33 artifact repos whose `baseModels` does not name the model repo. 21 name none. 12 name another repo: Google's QAT `-unquantized` checkpoints, Ergo's `-bf16`, Llama 4 Scout's base model, and, worth a look, `Qwen/Qwen3.5-9B-Base` for both Qwen3.5-9B MLX builds.
+  - 14 GGUF parameter counts more than 2% from our total, for example Qwen3.5-9B at 8.95 vs 9.7 and Gemma 4 E2B at 4.65 vs 5.1. A GGUF header counts only the tensors in that file.
+  - 4 parameter counts:
+    - MiniMax-M3.1-Flash: 428 B on its card vs 220.5 B on the Hub, which counts packed 4-bit tensors as bytes (already in the model's notes).
+    - Mistral Large 4: no safetensors count.
+    - Qwen3-4B: 4.0 vs 4.02.
+    - Nemotron Bolt: 74 vs 74.89.
+  - 2 GGUF context lengths of 1M against our 262,144.
+- **Speed:** the hub-stats run takes about 45 s on this connection.
+  - About 36 s goes to reading roughly 340 MB of columns: ids, GGUF headers and tags. The derivative scan takes about 6 s.
+  - The script queries the CDN URL the Hub redirects to, which saves a redirect on every range request. Without it, the run took 3–4 minutes.
+  - The Hub API answers the same 170 repos and 37 derivative listings in about 15 s, so for today's catalog hub-stats is not faster.
+  - What it adds: one pinned, citable daily snapshot, no per-repo API calls, and a query cost that stays flat as the repo list grows.
+- **Check:** `app/metadata.check.mjs`.
+  - Epoch fills, scope and form-factor rules, labels, kept disagreements, and the on-screen credit on the data sheet and rental speed.
+  - Hub records read the same from either source; mismatches are reported; every catalog repo has a sourced record.
+
 ## 9. Offers for the non-local routes
 
 The `assistant_app`, `model_api`, `hosted_weights` and `rented_gpu` routes ([AUDIENCES.md §2](AUDIENCES.md#2-routes-are-answers-not-experience-levels)) read four snapshot files in `app/offers/` through the pure functions in `offers.js`. These are demo-only shopping records, not contract types; nothing in `contracts/v1` changes. Market: US, USD, list prices before tax. Every number or policy row carries its source URL, the date it was checked and a status: `sourced`, `inferred` (derived or interpreted, and shown as such) or `unknown` (`null`, never 0 or "free"). A fifth status, `community`, marks models.dev data added under the vendor files ("Community data: models.dev" below). A monthly cost with unknown parts is a known subtotal plus the named unknowns.

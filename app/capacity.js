@@ -724,8 +724,8 @@ const RENTAL_GPUS = new Map((catalog.rentalGpus ?? []).map((g) => [g.gpu, g]));
  * The machine one rented instance of `count` GPUs of one kind is (QA wow10): the GPU's published
  * memory bandwidth (catalog `rentalGpus`; else the catalog machine with that card) added over the
  * GPUs, no link cost. A rented card the catalog has as a machine (`hwId`) lends its speed class
- * and tensor rate; bandwidth and memory stay the rented card's. null when the bandwidth or
- * backend is not known.
+ * and tensor rate; else the card's own tensor rate (catalog `rentalGpus`, from Epoch AI) is used.
+ * Bandwidth and memory stay the rented card's. null when the bandwidth or backend is not known.
  */
 export function rentalMachineOf({ gpu, hwId = null, vramGb, count = 1 }) {
   const base = hwId ? HARDWARE.get(hwId) : null;
@@ -743,7 +743,7 @@ export function rentalMachineOf({ gpu, hwId = null, vramGb, count = 1 }) {
     backends: backend,
     vramGb: vramGb * n,
     gpuBandwidthGBs: perGpuGBs * n,
-    tflopsFp16: base?.tflopsFp16 ? base.tflopsFp16 * n : null,
+    tflopsFp16: (base?.tflopsFp16 ?? card?.tflopsFp16 ?? 0) * n || null,
     speedClass: base?.speedClass ?? null,
     gpus: 1,
     machines: 1,
@@ -807,7 +807,16 @@ export function rentalSpeedOf({
     gpus: n,
     bandwidthGBs: perGpuGBs,
     confidence,
-    note: card?.note ?? null,
+    // The card's own tensor rate, where used, names its source (Epoch AI) on screen.
+    note:
+      [
+        card?.note,
+        !base?.tflopsFp16 && card?.tflopsFp16 && card.epoch?.fields?.includes('tflopsFp16')
+          ? `${card.tflopsFp16.toLocaleString('en-US')} TFLOPS FP16 per GPU: ${card.epoch.credit}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('; ') || null,
     source: card?.source ?? null,
     checked: card?.checked ?? null,
     fromHardware: base?.id ?? null,
