@@ -102,11 +102,11 @@ function pickerSwitch(group) {
     `<button type="button" class="ra rg-vb" data-key="pv-${k}-${m}" data-action="pareto:${m}" aria-pressed="${m === mode}">${iconSvg(icon, 16)}<span>${word}</span></button>`;
   return (
     `<div class="rg-view" role="group" aria-label="Show the models as" data-key="pv-${k}">` +
-    btn('chart', 'chart', 'Chart') +
     btn('list', 'simpler', 'List') +
+    btn('chart', 'chart', 'Compare on a chart') +
     `</div>` +
     (mode === 'chart'
-      ? `<p class="rg-note" data-key="pv-${k}-n">Each point on the chart is a model: pick one there, or switch to the list.</p>`
+      ? `<p class="rg-note" data-key="pv-${k}-n">Each point on the chart is a model: quality against price or memory. Pick one there, or go back to the list.</p>`
       : '')
   );
 }

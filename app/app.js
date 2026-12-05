@@ -257,11 +257,11 @@ const compare = createCompare($('compare'), {
 // The model chart (pareto.js): picking a point commits the rail's own click actions in one turn
 // (the family, then the model; or the API route and that API).
 const PICKER_SLOTS = new Set(['family', 'model']);
-const PICKER_VIEW_KEY = 'vb.picker';
-let pickerView = localStorage.getItem(PICKER_VIEW_KEY) === 'list' ? 'list' : 'chart';
+// The tiles come first; the chart is opt-in ("Compare on a chart") and lasts for this page only,
+// so every visit starts with the simple picker.
+let pickerView = 'list';
 function setPickerView(mode) {
-  pickerView = mode === 'list' ? 'list' : 'chart';
-  localStorage.setItem(PICKER_VIEW_KEY, pickerView);
+  pickerView = mode === 'chart' ? 'chart' : 'list';
   render();
 }
 const pareto = createPareto($('pareto'), {
