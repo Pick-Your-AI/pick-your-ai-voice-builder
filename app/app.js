@@ -1669,7 +1669,7 @@ render();
 pushFrame('', shared ? 'Opened a shared build.' : '');
 if (shared)
   orb.setReply(
-    'Opened a shared build. Estimates are marked est.; prices are sourced. Change anything.',
+    'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.',
   );
 // Guided tour (tour.js, "Take the tour" or ?tour=1): its steps click the real controls, or commit
 // the same click action where a step has no control on screen.
