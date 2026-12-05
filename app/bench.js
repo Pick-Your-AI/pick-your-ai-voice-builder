@@ -580,6 +580,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
   let azimuth = AZIMUTH;
   let avoidRects = [];
   let focusSlot = null;
+  let bare = true;
 
   // ---------- fills: tween rect geometry so memory fills and drains ----------
   let tweens = [];
@@ -1051,6 +1052,8 @@ export function createBench(root, { onAction = () => {} } = {}) {
       bays,
       extra: grown,
     } = buildBench(c, { purposeLabel: purposeLabel(c), region, azimuth });
+    // Nothing stands on the bench yet: only the plate and the blank purpose plate (the opening).
+    bare = parts.every((p) => p.key === 'bench' || p.key === 'purpose:-');
     // The bench grew or shrank (cards or machines added or taken away): glide to the new fit,
     // once the parts that left have lifted out.
     const refit = grown !== extra && !instant;
@@ -1451,7 +1454,44 @@ export function createBench(root, { onAction = () => {} } = {}) {
     }
   }
 
+  /**
+   * The drawn outline: every path of the parts on the bench (not their soft halos, not parts that
+   * are leaving), grouped by the screen CTM that maps them to the viewport (a part's planes carry
+   * their own transform). Parts still dropping or flying in are taken where they will stand.
+   */
+  function outline() {
+    const base = layer.getScreenCTM();
+    if (!base) return [];
+    const groups = new Map();
+    for (const path of layer.querySelectorAll(':scope > .bench-part path:not(.iso-halo)')) {
+      const d = path.getAttribute('d');
+      if (!d) continue;
+      const holder = path.parentElement.closest('.bench-part, [transform]');
+      const plane = holder && !holder.classList.contains('bench-part') ? holder : null;
+      let group = groups.get(plane);
+      if (!group) {
+        const own = plane?.transform.baseVal.consolidate()?.matrix;
+        const m = own ? base.multiply(own) : base;
+        group = { paths: [], matrix: [m.a, m.b, m.c, m.d, m.e, m.f] };
+        groups.set(plane, group);
+      }
+      group.paths.push(d);
+    }
+    return [...groups.values()];
+  }
+
   return {
+    /** True while nothing but the empty plate is drawn: the opening. */
+    bare: () => bare,
+    outline,
+    /** Where the bench stands: its fit region as a viewport rect (null before layout). */
+    area() {
+      const m = svg.getScreenCTM();
+      if (!m) return null;
+      const a = new DOMPoint(region.x, region.y).matrixTransform(m);
+      const b = new DOMPoint(region.x + region.w, region.y + region.h).matrixTransform(m);
+      return new DOMRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    },
     update(c, opts = {}) {
       update(c, { from: opts.from ?? null });
       schedule();

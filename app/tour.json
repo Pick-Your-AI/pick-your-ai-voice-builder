@@ -6,7 +6,7 @@
       "title": "A tour without a microphone",
       "caption": "The voice builder turns talk or taps into a build. This tour taps: every step clicks the same controls a visitor would, so each reply below is the assistant's real templated answer. No speech, no paid services.",
       "notice": [
-        "The first question, which model, opens as a chart in the middle: quality against price, with the models nothing cheaper beats joined by a line. Once a model is chosen the figure there is the build; the options float on the right (below on a phone).",
+        "The first question, which model, floats over a mint cloud of points; the first answer that puts a part on the bench condenses the cloud into the build figure, and starting over brings it back. The options float on the right (below on a phone); 'Compare on a chart' shows the models as quality against price.",
         "Space pauses, → skips ahead, ← goes back, Esc ends the tour."
       ],
       "do": [{ "click": "#reset" }],

@@ -37,6 +37,7 @@ import { createBench, partDescriptions } from './bench.js';
 import { createRail } from './rail.js';
 import { createPareto } from './pareto.js';
 import { createOrb } from './orb.js';
+import { createCloud } from './cloud.js';
 import { installTips, paintIcons, setIcon } from './icons.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { createLivePrices } from './live-prices.js';
@@ -936,13 +937,14 @@ function renderPeak(c) {
   peakEl.innerHTML = p ? peakHtml(p) : '';
   syncAvoid();
 }
-// Calm mode hides the typing box and tool buttons; remembered across reloads.
+// Calm mode hides the typing box and tool buttons; remembered across reloads. It also stills the
+// opening cloud, since the Pause motion button is among the tools it hides.
 function setCalm(on, moveFocus) {
   document.querySelector('.shell').classList.toggle('calm', on);
   localStorage.setItem('vb.calm', on ? '1' : '');
+  syncMotion();
   if (moveFocus) $(on ? 'calm-exit' : 'calm').focus();
 }
-setCalm(localStorage.getItem('vb.calm') === '1', false);
 $('calm').addEventListener('click', () => setCalm(true, true));
 $('calm-exit').addEventListener('click', () => setCalm(false, true));
 // Theme: dark or light paper. The <head> script applied it before first paint (the stored choice,
@@ -969,18 +971,62 @@ const orb = createOrb($('orb'), {
   voiceLevel: () => voice.level(),
 });
 
+// The opening cloud (cloud.js): behind the first question, in the band's mode. The first answer
+// that puts a part on the bench condenses it into the figure; starting over brings it back.
+const cloud = createCloud($('cloud'), {
+  micLevel: () => levelOf(micRaw),
+  voiceLevel: () => voice.level(),
+  anchor: () => bench.area(),
+  // The cloud thins out behind text: the question and options, the chart, the voice band.
+  keepOut: () =>
+    [$('rail'), $('pareto'), document.querySelector('.bottom')]
+      .filter((el) => !el.hidden)
+      .map((el) => el.getBoundingClientRect()),
+  // Nothing could draw it after all: the empty bench is the opening, as before.
+  onFail: () => document.querySelector('.stage').classList.remove('cloud-open'),
+});
+function syncCloud() {
+  const stage = document.querySelector('.stage');
+  if (bench.bare()) stage.classList.toggle('cloud-open', cloud.open());
+  else if (stage.classList.contains('cloud-open'))
+    cloud.condense(
+      () => bench.outline(),
+      () => stage.classList.remove('cloud-open'),
+    );
+  cloud.relayout();
+}
+
+// Pause motion: the cloud and the voice band's swells hold still (WCAG 2.2.2); remembered.
+const motionButton = $('motion');
+function syncMotion() {
+  const paused = localStorage.getItem('vb.paused') === '1';
+  motionButton.setAttribute('aria-pressed', String(paused));
+  motionButton.dataset.tip = paused ? 'Motion paused' : 'Pause motion';
+  setIcon(motionButton, paused ? 'play' : 'pause');
+  orb.setPaused(paused);
+  cloud.setPaused(paused || document.querySelector('.shell').classList.contains('calm'));
+}
+motionButton.addEventListener('click', () => {
+  const paused = motionButton.getAttribute('aria-pressed') === 'true';
+  localStorage.setItem('vb.paused', paused ? '' : '1');
+  syncMotion();
+});
+setCalm(localStorage.getItem('vb.calm') === '1', false);
+
 // The band's mode: the voice speaking or preparing, Jev thinking, the mic listening, else idle.
+// The cloud follows it too.
 const mode = { voice: 'idle', jev: false, mic: false };
 function syncMode() {
-  orb.setMode(
+  const now =
     mode.voice === 'speaking'
       ? 'speaking'
       : mode.jev || mode.voice === 'thinking'
         ? 'thinking'
         : mode.mic
           ? 'listening'
-          : 'idle',
-  );
+          : 'idle';
+  orb.setMode(now);
+  cloud.setMode(now);
 }
 
 function render() {
@@ -994,6 +1040,7 @@ function render() {
   document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
   if (overviewOpen) rail.showOverview(partDescriptions(c));
   bench.update(c, arrivals ? { from: arrivals } : undefined);
+  syncCloud();
   arrivals = null;
   renderGauges();
   compare.update();

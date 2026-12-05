@@ -540,11 +540,15 @@
     <link rel="stylesheet" href="tour.css" />
     <link rel="stylesheet" href="lab.css" />
     <link rel="stylesheet" href="pareto.css" />
+    <link rel="stylesheet" href="cloud.css" />
   </head>
   <body>
     <main class="shell">
+      <!-- The opening cloud (cloud.js): behind the first question until the first answer puts a
+           part on the bench, then it condenses into the figure. -->
+      <canvas id="cloud" class="cloud" aria-hidden="true" hidden></canvas>
       <h1 class="sr-only">Pick Your AI voice builder (local demo)</h1>
-      <div class="stage">
+      <div class="stage cloud-open">
         <!-- Comparison view (compare.js): full screen above the dock, opened from "Compare with …". -->
         <section id="compare" hidden></section>
         <figure id="bench" class="bench" aria-label="Your build so far"></figure>
@@ -749,6 +753,15 @@
               data-icon="reset"
             ></button>
             <span class="view">
+              <button
+                id="motion"
+                class="ib"
+                type="button"
+                aria-pressed="false"
+                aria-label="Pause motion"
+                data-tip="Pause motion"
+                data-icon="pause"
+              ></button>
               <button
                 id="calm"
                 class="ib"

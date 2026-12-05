@@ -8,9 +8,11 @@
 //   speaking   faint rings ripple outward from behind the text with the voice's loudness
 // Levels come from `micLevel()` / `voiceLevel()` (0..1) and are smoothed with attack/decay envelopes.
 // Drawn only while on screen and the tab is visible. With reduced motion: one still frame per mode
-// and a stepped, non-animated level meter; the mode is always written out as text.
+// and a stepped, non-animated level meter; the mode is always written out as text. Paused (the
+// page's Pause motion control): the swells hold where they are and the stepped meter shows.
 //
-// createOrb(root, { micLevel, voiceLevel }) → { setMode, setReply, setTranscript, destroy }
+// createOrb(root, { micLevel, voiceLevel }) →
+//   { setMode, setReply, setTranscript, setPaused, destroy }
 
 const MODES = ['idle', 'listening', 'thinking', 'speaking'];
 const LABELS = { idle: '', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' };
@@ -130,6 +132,7 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
 
   const reducedQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let reduced = Boolean(reducedQuery?.matches);
+  let paused = false;
   let onScreen = true;
   let meterTimer = 0;
   let theme = themeOf();
@@ -273,7 +276,7 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   }
 
   function running() {
-    return onScreen && !document.hidden && !reduced;
+    return onScreen && !document.hidden && !reduced && !paused;
   }
 
   function sync() {
@@ -303,7 +306,10 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   // A stepped level meter for reduced motion, beside the mode label; updated a few times a second.
   function syncMeter() {
     const show =
-      reduced && onScreen && !document.hidden && (mode === 'listening' || mode === 'speaking');
+      (reduced || paused) &&
+      onScreen &&
+      !document.hidden &&
+      (mode === 'listening' || mode === 'speaking');
     meterEl.hidden = !show;
     if (show && !meterTimer) {
       meterTimer = setInterval(() => {
@@ -399,5 +405,10 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     root.replaceChildren();
   }
 
-  return { setMode, setReply, setTranscript, destroy };
+  function setPaused(on) {
+    paused = Boolean(on);
+    sync();
+  }
+
+  return { setMode, setReply, setTranscript, setPaused, destroy };
 }
