@@ -998,6 +998,8 @@
   "sheet.row.ttft": "Time to first token",
   "sheet.row.host_ram": "System RAM bandwidth",
   "sheet.row.links": "GPU links",
+  "sheet.row.cards": "Typical cards",
+  "sheet.non_commercial": "non-commercial data",
   "sheet.host_assumed": "assumed: host board and memory not in catalog",
   "sheet.host_channels": "{channels} of {wired} channels × {mts} MT/s",
   "sheet.host_dpc": "{dpc} DIMMs per channel",

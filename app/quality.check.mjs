@@ -1,7 +1,8 @@
 // Checks quality.json and quality.js offline (no network):
 //   node app/quality.check.mjs
 // - the file is small, covers only catalog and hosted API models, and holds only records cleared
-//   for display: no Artificial Analysis data, no SWE-bench (non-commercial) rows;
+//   for display: no Artificial Analysis data; non-commercial (SWE-bench leaderboard) records only
+//   with the rights flag and their licence, labelled, and gone when the switch is off;
 // - every score carries its source, check date and setting; vendor numbers are labelled;
 // - each model gets 3–5 tasks, independent first and the vendor's beside it; unknown is never 0;
 // - the Epoch Capabilities Index is the only single number, always with its interval;
@@ -24,6 +25,7 @@ import {
   quantQualityFor,
   quantWords,
 } from './quality.js';
+import { allowed } from './rights.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const failures = [];
@@ -49,13 +51,28 @@ check('records name only catalog and hosted API models', () => {
   for (const r of Q.records) assert.ok(IDS.has(r.model), r.model);
 });
 check('records come only from sources cleared for display', () => {
-  const cleared = new Set(['epoch', 'eci', 'lmarena', 'aider', 'vendor']);
+  const cleared = new Set(['epoch', 'eci', 'lmarena', 'aider', 'swebench', 'vendor']);
   for (const r of Q.records) assert.ok(cleared.has(r.by), `${r.model} ${r.bench}: ${r.by}`);
   const text = JSON.stringify(Q.records) + JSON.stringify(Q.cards) + JSON.stringify(Q.quant);
   assert.ok(!/artificialanalysis/i.test(text), 'no Artificial Analysis data');
-  assert.ok(!/swebench\.com|swe-bench\.github\.io/i.test(text), 'no SWE-bench leaderboard rows');
-  assert.ok(!/CC-BY-NC/i.test(text), 'no non-commercial licence among the records');
   for (const r of Q.quant.measured) assert.ok(!/^AA-/.test(r.bench), r.bench);
+});
+check('non-commercial records carry the rights flag and their licence', () => {
+  const nc = Q.records.filter((r) => r.rights === 'nc');
+  assert.ok(nc.length, 'the SWE-bench leaderboard rows are in');
+  for (const r of Q.records) {
+    const fromNc = Q.sources[r.via ?? r.by]?.rights === 'nc';
+    const where = `${r.model} ${r.bench}`;
+    assert.equal(r.rights === 'nc', fromNc, `${where}: rights flag`);
+    if (fromNc) assert.equal(r.licence, Q.sources[r.via ?? r.by].licence, `${where}: licence`);
+    else assert.doesNotMatch(r.licence ?? '', /NC/, `${where}: licence`);
+  }
+  for (const [id, s] of Object.entries(Q.sources))
+    assert.equal(s.rights === 'nc', /\bNC\b/.test(s.licence), `${id}: rights flag`);
+  // The one switch (rights.js): off, nothing non-commercial is left.
+  const off = Q.records.filter((r) => allowed(r, false));
+  assert.equal(off.length, Q.records.length - nc.length);
+  assert.ok(!/CC-BY-NC|swebench\.com/i.test(JSON.stringify(off)), 'switched off');
 });
 check('every source is https with a licence', () => {
   for (const [id, s] of Object.entries(Q.sources)) {
@@ -82,7 +99,7 @@ for (const id of IDS) {
     const q = qualityFor(id);
     assert.ok(q.tasks.length >= 3 && q.tasks.length <= 5, `${q.tasks.length} tasks`);
     for (const t of q.tasks) {
-      for (const s of [t.independent, ...t.also, t.vendor].filter(Boolean)) {
+      for (const s of [t.independent, t.sameTest, ...t.also, t.vendor].filter(Boolean)) {
         assert.match(s.url, /^https:\/\//, `${t.id}: url`);
         assert.match(s.checked, DATE, `${t.id}: date`);
         assert.ok(s.setting, `${t.id}: setting`);
@@ -112,6 +129,34 @@ check('vendor and independent side by side when both exist', () => {
   assert.ok(q.all.reasoning.independent && q.all.reasoning.vendor);
   assert.equal(q.all.reasoning.independent.text, '47.4%');
   assert.equal(q.all.reasoning.vendor.text, '50.5%');
+});
+check('SWE-bench on its own harness beside the vendor claim, labelled non-commercial', () => {
+  const t = qualityFor('gptoss120').all.coding;
+  assert.equal(t.independent.by, 'lmarena', 'precedence unchanged');
+  assert.equal(t.vendor.text, '62.4%');
+  assert.equal(t.sameTest?.by, 'swebench');
+  assert.equal(t.sameTest.text, '26%');
+  assert.equal(t.sameTest.rights, 'nc');
+  assert.equal(t.sameTest.licence, 'CC-BY-NC-4.0');
+  assert.ok(!t.also.includes(t.sameTest), 'shown once');
+  const lines = qualityLines('gptoss120');
+  const same = lines.findIndex((l) => l.startsWith('Coding, same test: 26%, SWE-bench Verified'));
+  assert.ok(same >= 0 && lines[same + 1].startsWith('Coding, vendor: 62.4%'), lines.join('\n'));
+  assert.ok(lines.includes(Q.ncCredit.replace(/\.$/, '')), 'non-commercial credit');
+  assert.match(qualityHtml('gptoss120'), /26%.*non-commercial data.*62\.4%/s);
+  // Without non-commercial data shown, no non-commercial credit.
+  assert.equal(qualityFor('q27').nc, false);
+  assert.ok(!qualityLines('q27').some((l) => /non-commercial/i.test(l)));
+});
+check('a vendor run listed on SWE-bench stays vendor-reported, credited to SWE-bench', () => {
+  const q = qualityFor('amazon-nova:amazon.nova-premier');
+  const v = q.all.coding.vendor;
+  assert.equal(q.all.coding.independent, null);
+  assert.equal(v.text, '42.4%');
+  assert.match(v.label, /vendor-reported/i);
+  assert.equal(v.sourceName, Q.sources.swebench.name);
+  assert.equal(v.licence, 'CC-BY-NC-4.0');
+  assert.match(v.caveat, /not checked by SWE-bench/);
 });
 check('reasoning setting: the stated one when run, else the best with its setting', () => {
   const low = qualityFor('gptoss20', { reasoning: 'low' }).all.reasoning.independent;

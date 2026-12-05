@@ -1673,8 +1673,8 @@
         "capabilities index"
       ],
       "short": "Quality is shown task by task, from independent tests first and the maker's own numbers beside them, never as one score of ours.",
-      "detail": "For conversation, following instructions, reasoning, coding and using tools, the comparison shows an independent result where one exists, and the vendor's own number next to it, marked vendor-reported, because the two often differ. Each score names its test, its source, the date it was checked and the reasoning setting, since the same model scores very differently with more or less thinking. The only single number is Epoch AI's Capabilities Index, shown with its range. A smaller version of a model, such as 4-bit, is described by a general study of other models, labelled as such.",
-      "technical": "Independent first: Epoch AI's own runs with public logs, then LMArena human-preference ratings (relative, with a 95% interval and vote count), then an independent leaderboard; vendor model-card numbers are kept with their caveats. Artificial Analysis data is not used (its terms bar this use), nor the non-commercial SWE-bench leaderboard. Quantization: llama.cpp KL divergence per GGUF type, mlx-lm MMLU-Pro per bit width, and Kurtic et al. 2024 for FP8, INT8 and INT4; quant publishers' own measurements are labelled publisher-measured.",
+      "detail": "For conversation, following instructions, reasoning, coding and using tools, the comparison shows an independent result where one exists, and the vendor's own number next to it, marked vendor-reported, because the two often differ. Where an independent group ran the vendor's own test, that result stands right beside the claim: on SWE-bench Verified, gpt-oss-120b scores 26.0% on SWE-bench's own harness against 62.4% in OpenAI's report. Each score names its test, its source, the date it was checked and the reasoning setting, since the same model scores very differently with more or less thinking. The only single number is Epoch AI's Capabilities Index, shown with its range. A smaller version of a model, such as 4-bit, is described by a general study of other models, labelled as such.",
+      "technical": "Independent first: Epoch AI's own runs with public logs, then LMArena human-preference ratings (relative, with a 95% interval and vote count), then an independent leaderboard (Aider, and the SWE-bench leaderboard on its own harness); vendor model-card numbers are kept with their caveats, and an independent run of the vendor's own test is shown beside the claim. SWE-bench's leaderboard is licensed for non-commercial use only, so its scores are labelled non-commercial data and drop out with one switch if Pick Your AI goes commercial. Artificial Analysis data is not used (its terms bar this use). Quantization: llama.cpp KL divergence per GGUF type, mlx-lm MMLU-Pro per bit width, and Kurtic et al. 2024 for FP8, INT8 and INT4; quant publishers' own measurements are labelled publisher-measured.",
       "related": ["measured", "estimate", "unknown", "quantization", "q4_vs_q8"],
       "sources": [
         { "url": "https://epoch.ai/benchmarks", "checked": "2026-12-03" },
@@ -1683,7 +1683,8 @@
           "url": "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset",
           "checked": "2026-12-03"
         },
-        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-03" }
+        { "url": "https://www.swebench.com/", "checked": "2026-12-03" },
+        { "url": "docs/DATA_SOURCES.md", "checked": "2026-12-05" }
       ]
     },
     {

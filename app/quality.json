@@ -1,7 +1,8 @@
 {
-  "about": "Quality evidence for the catalog's models and the hosted API models (offers/api.json), for quality.js. Only records cleared for public display: Epoch AI's own benchmark runs and its Capabilities Index (CC-BY-4.0), LMArena's leaderboard dataset (CC-BY-4.0), the Aider leaderboard (Apache-2.0), and vendor-reported numbers from model cards, always labelled as such. Scores are kept as published (Epoch: fraction 0–1; vendor: percent; Arena and ECI: relative points); nothing here is averaged or blended. Compiled from the quality research checked on 2026-12-03.",
+  "about": "Quality evidence for the catalog's models and the hosted API models (offers/api.json), for quality.js. Only records cleared for public display: Epoch AI's own benchmark runs and its Capabilities Index (CC-BY-4.0), LMArena's leaderboard dataset (CC-BY-4.0), the Aider leaderboard (Apache-2.0), the official SWE-bench leaderboard (CC-BY-NC-4.0: non-commercial data, every record flagged rights 'nc' with its licence; NC_ALLOWED in rights.js switches them off), and vendor-reported numbers from model cards, always labelled as such. Scores are kept as published (Epoch: fraction 0–1; vendor and SWE-bench: percent; Arena and ECI: relative points); nothing here is averaged or blended. Compiled from the quality research checked on 2026-12-03.",
   "checked": "2026-12-03",
   "credit": "Benchmark data: Epoch AI (CC-BY-4.0), LMArena (CC-BY-4.0), Aider (Apache-2.0); vendor-reported numbers from each model card. Quantization studies: llama.cpp (MIT), mlx-lm (MIT), Kurtic et al. 2024 (CC-BY-4.0), quant publishers' model cards.",
+  "ncCredit": "Non-commercial data: the SWE-bench leaderboard (swebench.com, CC-BY-NC-4.0).",
   "sources": {
     "epoch": {
       "name": "Epoch AI Benchmarking Hub",
@@ -37,6 +38,16 @@
       "credit": "Aider",
       "kind": "independent",
       "label": "Independent leaderboard (Aider)"
+    },
+    "swebench": {
+      "name": "SWE-bench leaderboard (official)",
+      "url": "https://www.swebench.com/",
+      "data": "https://github.com/SWE-bench/swe-bench.github.io/blob/main/data/leaderboards.json",
+      "licence": "CC-BY-NC-4.0",
+      "rights": "nc",
+      "credit": "SWE-bench (swebench.com)",
+      "kind": "independent",
+      "label": "Independent leaderboard (SWE-bench's own harness; non-commercial data)"
     },
     "vendor": {
       "name": "Model card or vendor paper",
@@ -90,11 +101,6 @@
       "name": "Artificial Analysis",
       "why": "Its data terms (v1.1, 2026-08-19) bar tabular reuse and model-selection products without written consent; nothing collected.",
       "url": "https://artificialanalysis.ai/docs/legal/Terms-of-Use.pdf"
-    },
-    {
-      "name": "SWE-bench official leaderboard",
-      "why": "CC-BY-NC-4.0, non-commercial only; left out (Epoch's own runs are used where they exist).",
-      "url": "https://www.swebench.com/"
     },
     {
       "name": "Other leaderboards compiled by Epoch AI",
@@ -156,7 +162,12 @@
       "label": "Coding",
       "short": "Coding",
       "ask": "writing and fixing code",
-      "independent": ["LMArena text – coding", "Aider polyglot"],
+      "independent": [
+        "LMArena text – coding",
+        "Aider polyglot",
+        "SWE-bench Verified",
+        "SWE-bench Multilingual"
+      ],
       "vendor": [
         "SWE-bench Verified",
         "SWE-Bench Verified",
@@ -204,7 +215,7 @@
     "mistral:mistral-small-4-0": "Only third-party leaderboard rows exist, and their licences are not cleared for display.",
     "cohere:command-a-plus": "Only third-party leaderboard rows exist, and their licences are not cleared for display.",
     "amazon-nova:amazon.nova-2-pro": "Only third-party leaderboard rows exist, and their licences are not cleared for display.",
-    "amazon-nova:amazon.nova-premier": "Its only result is a vendor submission to the SWE-bench leaderboard, licensed for non-commercial use only, so it is left out.",
+    "amazon-nova:amazon.nova-premier": "Vendor claim only: Amazon's own submission to the SWE-bench leaderboard, not checked by SWE-bench (non-commercial data). No independent benchmark found.",
     "xai:grok-4.20-0309-non-reasoning": "Only the reasoning variant is benchmarked; its scores are not this model's.",
     "google:gemini-2.5-flash-lite": "Epoch and LMArena list only preview builds, which are not this model."
   },
@@ -3295,6 +3306,71 @@
       "votes": 26362,
       "published": "2026-11-22",
       "entry": "Grok 4.7 (xHigh)"
+    },
+    {
+      "model": "gptoss120",
+      "bench": "SWE-bench Verified",
+      "score": 26,
+      "unit": "percent",
+      "by": "swebench",
+      "setting": "mini-SWE-agent (bash only), SWE-bench's own harness; reasoning effort not stated; submitted 2025-08-07; checked by SWE-bench",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
+    },
+    {
+      "model": "scout",
+      "bench": "SWE-bench Verified",
+      "score": 9.06,
+      "unit": "percent",
+      "by": "swebench",
+      "setting": "mini-SWE-agent (bash only), SWE-bench's own harness; reasoning effort not stated; submitted 2025-07-20; checked by SWE-bench",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
+    },
+    {
+      "model": "openai:gpt-5-nano",
+      "bench": "SWE-bench Verified",
+      "score": 34.8,
+      "unit": "percent",
+      "by": "swebench",
+      "effort": "medium",
+      "setting": "mini-SWE-agent (bash only), SWE-bench's own harness; reasoning effort medium; submitted 2025-08-07; checked by SWE-bench",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
+    },
+    {
+      "model": "anthropic:claude-haiku-4-5",
+      "bench": "SWE-bench Verified",
+      "score": 66.6,
+      "unit": "percent",
+      "by": "swebench",
+      "effort": "high",
+      "setting": "mini-SWE-agent (bash only), SWE-bench's own harness; reasoning effort high; submitted 2026-02-17; checking by SWE-bench not stated",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
+    },
+    {
+      "model": "anthropic:claude-haiku-4-5",
+      "bench": "SWE-bench Multilingual",
+      "score": 64.7,
+      "unit": "percent",
+      "by": "swebench",
+      "setting": "mini-SWE-agent (bash only), SWE-bench's own harness; reasoning effort not stated; submitted 2026-02-13; checked by SWE-bench",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
+    },
+    {
+      "model": "amazon-nova:amazon.nova-premier",
+      "bench": "SWE-bench Verified",
+      "score": 42.4,
+      "unit": "percent",
+      "by": "vendor",
+      "via": "swebench",
+      "url": "https://www.swebench.com/",
+      "setting": "Amazon's own agent (Amazon Nova Premier 1.0); reasoning effort not stated; submitted 2025-05-27",
+      "caveat": "Submitted by Amazon to the SWE-bench leaderboard and not checked by SWE-bench: a vendor run listed there, not an independent one.",
+      "rights": "nc",
+      "licence": "CC-BY-NC-4.0"
     }
   ],
   "quant": {

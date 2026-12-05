@@ -1,12 +1,16 @@
 // How good is the model: per-task benchmark scores (quality.json), never one blended number of
 // our own. Each task shows the independent score first (an Epoch AI run with public logs, then
 // LMArena human preference, then an independent leaderboard), and the vendor's own number beside
-// it, labelled vendor-reported. The Epoch Capabilities Index is the only single number, always
-// with its credible interval and credit. Records about a related model (relatedOnly in the
-// research) are never attributed to the catalog model. Pure: no DOM, no network.
+// it, labelled vendor-reported. Where an independent source ran the vendor's own test (SWE-bench
+// Verified on SWE-bench's own harness), that score stands next to the vendor's claim. The Epoch
+// Capabilities Index is the only single number, always with its credible interval and credit.
+// Records about a related model (relatedOnly in the research) are never attributed to the catalog
+// model. Records flagged rights 'nc' (non-commercial data) are labelled so and drop out when
+// NC_ALLOWED in rights.js is false. Pure: no DOM, no network.
 // quantQualityFor gives the general quantization ladder for a build's version: a study of other
 // models, labelled as such, plus what a quant publisher measured for this model where it did.
 import Q from './quality.json' with { type: 'json' };
+import { allowed } from './rights.js';
 
 export const QUALITY_CREDIT = Q.credit;
 export const QUALITY_CHECKED = Q.checked;
@@ -16,12 +20,15 @@ export const EXCLUDED_SOURCES = Q.excluded;
 
 const BY_MODEL = new Map();
 for (const r of Q.records) {
+  if (!allowed(r)) continue;
   if (!BY_MODEL.has(r.model)) BY_MODEL.set(r.model, []);
   BY_MODEL.get(r.model).push(r);
 }
-/** Order of precedence among independent sources: own runs with logs, human preference, leaderboard. */
-const RANK = { epoch: 0, lmarena: 1, aider: 2 };
+/** Order of precedence among independent sources: own runs with logs, human preference, leaderboards. */
+const RANK = { epoch: 0, lmarena: 1, aider: 2, swebench: 2 };
 const MAX_TASKS = 5;
+/** One benchmark under its spellings ("SWE-Bench Verified" on a card, "SWE-bench Verified"). */
+const sameBench = (a, b) => a.toLowerCase().trim() === b.toLowerCase().trim();
 
 const esc = (s) =>
   String(s).replace(
@@ -63,7 +70,10 @@ function effortWords(effort) {
 /** One record as a score: value, setting, labels and its source, ready for a cell or a popover. */
 function scoreOf(r, { matched = null, others = [] } = {}) {
   const src = Q.sources[r.by];
-  const card = r.by === 'vendor' ? (Q.cards[r.model] ?? {}) : {};
+  // A vendor number listed by another source (Amazon's own SWE-bench submission): still the
+  // vendor's, but credited to and licensed by the source that lists it.
+  const via = r.via ? Q.sources[r.via] : null;
+  const card = r.by === 'vendor' && !via ? (Q.cards[r.model] ?? {}) : {};
   const setting =
     r.by === 'lmarena'
       ? `arena entry '${r.entry}', text arena, style control on`
@@ -97,11 +107,12 @@ function scoreOf(r, { matched = null, others = [] } = {}) {
     published: r.published ?? null,
     caveat: r.caveat ?? card.caveat ?? null,
     url: r.url ?? card.url ?? src.url,
-    data: src.data ?? null,
+    data: via?.data ?? src.data ?? null,
     log: r.log ?? null,
-    sourceName: src.name,
-    licence: src.licence,
-    credit: src.credit,
+    sourceName: via?.name ?? src.name,
+    licence: r.licence ?? via?.licence ?? src.licence,
+    rights: r.rights ?? null,
+    credit: via?.credit ?? src.credit,
     checked: Q.checked,
     others,
   };
@@ -146,6 +157,8 @@ function taskOf(task, rows, reasoning) {
         reasoning,
       )
     : null;
+  // The independent score on the vendor's own test, when it is not already the one shown first.
+  const same = vendor ? (independent.find((s) => sameBench(s.bench, vendor.bench)) ?? null) : null;
   return {
     id: task.id,
     label: task.label,
@@ -153,7 +166,8 @@ function taskOf(task, rows, reasoning) {
     ask: task.ask,
     extra: Boolean(task.extra),
     independent: independent[0] ?? null,
-    also: independent.slice(1),
+    also: independent.slice(1).filter((s) => s !== same),
+    sameTest: same && same !== independent[0] ? same : null,
     vendor,
     known: Boolean(independent.length || vendor),
   };
@@ -179,6 +193,10 @@ export function qualityFor(modelId, { reasoning = null } = {}) {
   for (const t of core) if (shown.size < Math.min(MAX_TASKS, core.length) && !t.known) shown.add(t);
   const tasks = Q.tasks.map((t) => all[t.id]).filter((t) => shown.has(t));
   const known = Boolean(eciRow) || tasks.some((t) => t.known);
+  // Non-commercial data among the scores every view shows: its credit line goes with them.
+  const nc = tasks.some((t) =>
+    [t.independent, t.sameTest, t.vendor].some((s) => s?.rights === 'nc'),
+  );
   return {
     modelId,
     checked: Q.checked,
@@ -194,7 +212,8 @@ export function qualityFor(modelId, { reasoning = null } = {}) {
         sourceName: Q.sources[r.by].name,
         url: Q.sources[r.by].url,
       })),
-    credit: Q.credit,
+    nc,
+    credit: nc ? `${Q.credit} ${Q.ncCredit}` : Q.credit,
   };
 }
 
@@ -377,7 +396,9 @@ const credited = (s) =>
       ? 'LMArena'
       : s.by === 'aider'
         ? 'Aider'
-        : 'Epoch AI';
+        : s.by === 'swebench'
+          ? 'SWE-bench'
+          : 'Epoch AI';
 /** A score in one line: "89.2% GPQA Diamond, Epoch AI, reasoning effort xhigh". */
 export function scoreLine(s) {
   const unit = s.unitWord ? ` ${s.unitWord}` : '';
@@ -388,7 +409,9 @@ export function scoreLine(s) {
 
 /**
  * The model's quality as "Label: value" lines for a details popover (rail.js): the index, then
- * each task's independent score and the vendor's beside it, the gap, and the credit.
+ * each task's independent score, the independent score on the vendor's own test where there is
+ * one, and the vendor's beside it, the gap, and the credit (the non-commercial credit when such
+ * data is shown).
  */
 export function qualityLines(modelId, opts) {
   const x = qualityFor(modelId, opts);
@@ -399,11 +422,13 @@ export function qualityLines(modelId, opts) {
     );
   for (const t of x.tasks) {
     if (t.independent) lines.push(`${t.short}: ${scoreLine(t.independent)}`);
+    if (t.sameTest) lines.push(`${t.short}, same test: ${scoreLine(t.sameTest)}`);
     if (t.vendor) lines.push(`${t.short}, vendor: ${scoreLine(t.vendor)}`);
     if (!t.known) lines.push(`${t.short}: no benchmark found`);
   }
   if (x.gap) lines.push(x.gap);
   lines.push(x.credit.split('. ')[0].replace(/\.$/, ''));
+  if (x.nc) lines.push(Q.ncCredit.replace(/\.$/, ''));
   return lines;
 }
 
@@ -415,13 +440,14 @@ export function qualityHtml(modelId, opts) {
   const score = (s) =>
     `<span class="q-s${s.vendor ? ' q-vendor' : ''}"><b>${esc(s.text)}</b>${s.unitWord ? ` ${esc(s.unitWord)}` : ''} ` +
     `${esc(s.name)} <span class="q-tag">${esc(s.vendor ? 'vendor-reported' : credited(s))}</span>` +
+    `${s.rights === 'nc' ? ` <span class="q-tag">non-commercial data</span>` : ''}` +
     `${s.effortWords ? ` <span class="q-set">${esc(s.effortWords)}</span>` : ''} ${a(s, 'source')}</span>`;
   const rows = x.tasks
     .map(
       (t) =>
         `<dt>${esc(t.label)}</dt><dd>` +
         (t.known
-          ? [t.independent, t.vendor].filter(Boolean).map(score).join('')
+          ? [t.independent, t.sameTest, t.vendor].filter(Boolean).map(score).join('')
           : `<span class="q-u">no benchmark found</span>`) +
         `</dd>`,
     )

@@ -40,6 +40,7 @@ import {
   scoreLine,
   stepText,
 } from './quality.js';
+import { NC_ALLOWED } from './rights.js';
 import {
   KIND_WORD,
   comparablePrice,
@@ -1795,9 +1796,11 @@ export function createCompare(
     ].filter(Boolean);
   const KIND_TAG = { preference: 'human preference', composite: 'index' };
   function qScore(s, key, title) {
-    const tag = s.vendor
-      ? '<span class="q-tag q-tag-v">vendor-reported</span>'
-      : `<span class="q-tag">${esc(KIND_TAG[s.kind] ?? 'independent')}</span>`;
+    const tag =
+      (s.vendor
+        ? '<span class="q-tag q-tag-v">vendor-reported</span>'
+        : `<span class="q-tag">${esc(KIND_TAG[s.kind] ?? 'independent')}</span>`) +
+      (s.rights === 'nc' ? ' <span class="q-tag">non-commercial data</span>' : '');
     const how = s.by === 'lmarena' ? s.ciText : (s.effortWords ?? (s.vendor ? s.setting : null));
     const value = [
       scoreLine(s),
@@ -1901,7 +1904,7 @@ export function createCompare(
       (first ? '<span class="cmp-sec-name">Quality</span>' : '') +
       `<span class="cmp-label">${esc(label)}</span>${unit ? `<small>${esc(unit)}</small>` : ''}` +
       (first
-        ? '<small class="q-credit">Data: Epoch AI, LMArena (CC-BY-4.0); vendors’ own cards</small>'
+        ? `<small class="q-credit">Data: Epoch AI, LMArena (CC-BY-4.0)${NC_ALLOWED ? '; SWE-bench (CC-BY-NC-4.0, non-commercial data)' : ''}; vendors’ own cards</small>`
         : '') +
       `</th>` +
       cols
@@ -1961,17 +1964,21 @@ export function createCompare(
         const ind = t.independent
           ? qScore(t.independent, `${keyOf(col)}-${id}-i`, head)
           : `<div class="q-s">${unknown(def.independent.length ? 'no independent benchmark' : 'vendor figures only')}</div>`;
+        // The independent score on the vendor's own test (SWE-bench Verified) sits beside the claim.
+        const same = t.sameTest
+          ? qScore(t.sameTest, `${keyOf(col)}-${id}-s`, `${head} (same test as the vendor's)`)
+          : '';
         const ven = t.vendor
           ? qScore(t.vendor, `${keyOf(col)}-${id}-v`, `${head} (vendor-reported)`)
           : '';
         const also = t.also.length
           ? small(
               esc(
-                `Also: ${t.also.map((s) => `${s.text}${s.unitWord ? ` ${s.unitWord}` : ''} ${s.name}`).join(', ')}`,
+                `Also: ${t.also.map((s) => `${s.text}${s.unitWord ? ` ${s.unitWord}` : ''} ${s.name}${s.rights === 'nc' ? ' (non-commercial data)' : ''}`).join(', ')}`,
               ),
             )
           : '';
-        return `<div class="q-pair">${ind}${ven}</div>${also}`;
+        return `<div class="q-pair">${ind}${same}${ven}</div>${also}`;
       });
     });
     const quantRow = tr(

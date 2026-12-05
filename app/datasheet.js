@@ -13,6 +13,7 @@ import { makeContext, phrases } from './domain.js';
 import { CATALOG, cannotRun } from './providers.js';
 import { staticSvg, HEIGHT as BENCH_H, WIDTH as BENCH_W } from './bench/build.js';
 import { measuredText, usableGb } from './gauge.js';
+import { cardsBasis, cardsFor, cardsText } from './parts.js';
 import {
   KIND_WORD,
   ROUTE_WORD,
@@ -214,6 +215,16 @@ export function sheetData(c) {
         .join(' · '),
       hw?.linksAssumed ? 'est' : 'src',
     );
+  // The GPU's board-partner cards (parts.js, BuildCores OpenDB): non-commercial data, so labelled;
+  // no row when the data is off or the machine has no add-in card.
+  const cards = base ? cardsFor(base.id) : null;
+  if (cards)
+    row(
+      'gpu',
+      'cards',
+      `${cardsText(cards)} · ${cards.name}, ${cards.licence}, ${say('non_commercial')}`,
+      'src',
+    );
   const tflops = base?.tflopsFp16 ?? null;
   row(
     'cpu',
@@ -395,6 +406,9 @@ export function sheetData(c) {
     cap?.speculative?.measured ? 'https://llm-speed.com/data' : null,
     cap?.measured?.url,
     engine?.calibration?.source,
+    cards
+      ? `${cards.url} (${cards.licence}, ${say('non_commercial')}, commit ${cards.commit.slice(0, 7)})`
+      : null,
   ].filter((s, i, all) => s && all.indexOf(s) === i);
   const A = CATALOG.assumptions;
   const assumptions = [
@@ -417,6 +431,7 @@ export function sheetData(c) {
   // Host population notes behind a RAM-offload speed (which DIMMs, channels and MT/s are assumed).
   for (const note of cap?.hostNotes ?? [])
     assumptions.push(`${say('row.host_ram')}: ${clean(note)}`);
+  if (cards) assumptions.push(`${say('row.cards')}: ${cardsBasis(cards)}`);
   const checked = /checked (\d{4}-\d{2}-\d{2})/.exec(CATALOG.about ?? '')?.[1] ?? null;
   return {
     name: model
@@ -663,6 +678,7 @@ const DROP_FIRST = [
   'speculative',
   'kv_cache',
   'kv_suggest',
+  'cards',
   'compute',
   'context',
   'bandwidth',

@@ -45,6 +45,7 @@ import { createTour } from './tour.js';
 import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
 import { gpuChoiceOf } from './providers.js';
+import { partsLines } from './parts.js';
 import { qualityLines } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
@@ -203,8 +204,10 @@ const rail = createRail($('rail'), {
     const lines = slot
       .facts(context(state), value)
       .map(([k, v], i) => (i === 0 ? v : `${k}: ${v}`));
-    // A model's measured quality (quality.js: benchmark scores with their sources, or none found).
-    return slotId === 'model' ? [...lines, ...qualityLines(value)] : lines;
+    // A model's measured quality (quality.js: benchmark scores with their sources, or none found);
+    // a GPU's typical board-partner cards and host parts (parts.js: non-commercial data, optional).
+    if (slotId === 'model') return [...lines, ...qualityLines(value)];
+    return slotId === 'hw' ? [...lines, ...partsLines(value)] : lines;
   },
   // An option's own fields (speed, fit, measured run) for the rail's per-row badges: each step's
   // options listed once per state, as the rail asks for every row.
