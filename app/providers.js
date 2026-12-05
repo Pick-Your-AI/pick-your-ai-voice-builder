@@ -1494,6 +1494,7 @@ function apiCandidates(values, market) {
           name: m.name ?? null,
           vendor: m.vendor ?? q.vendor,
           tier: m.tier ?? null,
+          origin: m.origin ?? 'vendor',
           facts: [
             ...lines.map((l, i) =>
               fact(`line_${i}`, l.label, l.amount, {
@@ -1525,6 +1526,7 @@ function apiCandidates(values, market) {
                 url: l.source,
                 checked: l.checked,
                 status: l.status ?? 'sourced',
+                ...(l.status === 'community' ? { note: l.note } : {}),
               })),
             },
             market,
@@ -1546,10 +1548,17 @@ function apiCandidates(values, market) {
   );
 }
 
-/** One model per vendor (its cheapest at this use), cheapest first. */
+/**
+ * One model per vendor, cheapest first: the vendor's cheapest at this use from its own price sheet,
+ * and a community-priced one (models.dev) only for a vendor whose sheet gives none here.
+ */
 function onePerVendor(list) {
-  const seen = new Set();
-  return list.filter((x) => !seen.has(x.vendor) && seen.add(x.vendor));
+  const pick = new Map();
+  for (const x of list) {
+    const cur = pick.get(x.vendor);
+    if (!cur || (cur.origin === 'models.dev' && x.origin !== 'models.dev')) pick.set(x.vendor, x);
+  }
+  return list.filter((x) => pick.get(x.vendor) === x);
 }
 
 /**
@@ -1618,6 +1627,7 @@ function endpointCandidates(values, market) {
           name: e.name ?? null,
           // The serving provider's id: its own terms and evidence (complianceFor), not the publisher's.
           providerId: e.provider,
+          origin: e.via.includes('models.dev') ? 'models.dev' : 'vendor',
           vendor: e.providerName ?? e.provider,
           facts: [
             fact('inputRate', 'input', e.priceFacts?.in ?? inRate, {
@@ -1657,7 +1667,17 @@ function endpointCandidates(values, market) {
               basis: null,
               partial: amount != null && cacheUnknowns.length > 0,
               unknowns: amount == null ? unknowns : cacheUnknowns,
-              sources: src ? [{ label: 'rates', url: src, checked, status: 'sourced' }] : [],
+              sources: src
+                ? [
+                    {
+                      label: 'rates',
+                      url: src,
+                      checked,
+                      status: e.price?.status ?? 'sourced',
+                      ...(e.price?.status === 'community' ? { note: e.price.note } : {}),
+                    },
+                  ]
+                : [],
             },
             market,
             'usage',

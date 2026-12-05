@@ -22,16 +22,18 @@ npm start              # http://127.0.0.1:5180 (VOICE_DEMO_PORT to change)
 
 Open the page in Chrome or Edge and allow the microphone, or click and type. **Take the tour** (or `?tour=1`) runs the scripted demo; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/CONCEPT.md §13](docs/CONCEPT.md#13-local-live-demo).
 
-| Script                     | What it does                                                                                             |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `npm start`                | Local server on 127.0.0.1 (`npm run voice` is the same). Keys stay server-side.                          |
-| `npm run eval`             | Replays recorded turns through the hearing layer, engine and Jev (**paid**; see Evals below).            |
-| `npm run prices`           | Refreshes the keyless live price snapshots in `app/offers/` (`-- --dry-run` writes nothing).             |
-| `npm run timings`          | p50/p90/max per stage of spoken turns from local recordings.                                             |
-| `npm run check`            | Runs every offline check script (`app/*.check.mjs`); fails if any fails. No keys, no network.            |
-| `npm run lint`             | ESLint, zero warnings.                                                                                   |
-| `npm run format:check`     | Prettier.                                                                                                |
-| `npm run contracts:verify` | Checks `contracts/v1` against `contracts/PROVENANCE.json` (`-- --upstream` also compares with upstream). |
+| Script                      | What it does                                                                                               |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `npm start`                 | Local server on 127.0.0.1 (`npm run voice` is the same). Keys stay server-side.                            |
+| `npm run eval`              | Replays recorded turns through the hearing layer, engine and Jev (**paid**; see Evals below).              |
+| `npm run prices`            | Refreshes the keyless live price snapshots in `app/offers/` (`-- --dry-run` writes nothing).               |
+| `npm run prices:models-dev` | Rebuilds `app/offers/models-dev.json`, the labelled models.dev community data (MIT) the vendor files lack. |
+| `npm run prices:diff`       | Writes `app/offers/models-dev-diff.md`: models.dev vs our vendor prices; changes no vendor value.          |
+| `npm run timings`           | p50/p90/max per stage of spoken turns from local recordings.                                               |
+| `npm run check`             | Runs every offline check script (`app/*.check.mjs`); fails if any fails. No keys, no network.              |
+| `npm run lint`              | ESLint, zero warnings.                                                                                     |
+| `npm run format:check`      | Prettier.                                                                                                  |
+| `npm run contracts:verify`  | Checks `contracts/v1` against `contracts/PROVENANCE.json` (`-- --upstream` also compares with upstream).   |
 
 ## Layout
 

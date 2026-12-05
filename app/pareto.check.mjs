@@ -16,6 +16,7 @@ import { applyTurn, context, initialState, parseAction } from './engine.js';
 import { apiModels, endpointsFor, openModels } from './offers.js';
 import {
   MIXES,
+  PRICED,
   blendPrice,
   buildPareto,
   defaultAxis,
@@ -118,7 +119,7 @@ check('API points blend their own list rates', () => {
     const data = buildPareto({ mix: id, axis: 'price' });
     for (const a of apiModels()) {
       const p = data.points.find((x) => x.id === a.id);
-      if (a.input.status !== 'sourced' || a.output.status !== 'sourced') {
+      if (!PRICED.has(a.input.status) || !PRICED.has(a.output.status)) {
         assert.equal(p.x, null, `${a.id}: an unknown rate is no price`);
         continue;
       }
@@ -138,9 +139,7 @@ check('open points take the cheapest sourced serverless offer at the mix', () =>
       const om = byCatalog.get(model.id);
       const offers = om
         ? endpointsFor({ openModelId: om })
-            .filter(
-              (e) => e.price.status === 'sourced' && e.price.in != null && e.price.out != null,
-            )
+            .filter((e) => PRICED.has(e.price.status) && e.price.in != null && e.price.out != null)
             .map((e) => (m.in * e.price.in + m.out * e.price.out) / (m.in + m.out))
         : [];
       if (!offers.length) assert.equal(p.x, null, `${model.id} has no sourced offer`);
@@ -247,9 +246,11 @@ check('models without a score or a price stay off the chart, with the reason', (
   // A world model with no general benchmark: never plotted, its gap said.
   assert.ok(data.strip.includes(at('q35b')));
   assert.ok(at('q35b').missing.some((m) => m.what === 'score' && m.gap));
-  // Scored, but no serverless offer serves it.
-  assert.ok(at('q122').y && !at('q122').x && data.strip.includes(at('q122')));
-  assert.equal(at('q122').missing[0].key, 'nooffer');
+  // Scored, and no vendor-sourced offer serves it: priced only through models.dev community
+  // data, and the point says so.
+  assert.ok(at('q122').y && at('q122').x);
+  assert.match(at('q122').x.community, /^source: models\.dev \(community, MIT\), last_updated /);
+  assert.ok(at('q35b').missing.some((m) => m.key === 'nooffer'));
   // Closed models have no size: on the memory axis they are listed, not drawn.
   const mem = buildPareto({ axis: 'memory' });
   for (const p of mem.points.filter((x) => x.kind === 'api'))

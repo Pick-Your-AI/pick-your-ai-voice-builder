@@ -313,7 +313,7 @@ Model facts used: the KV-cache shape (`kv`, §5), the model shape (`shape`, abov
 
 ## 9. Offers for the non-local routes
 
-The `assistant_app`, `model_api`, `hosted_weights` and `rented_gpu` routes ([AUDIENCES.md §2](AUDIENCES.md#2-routes-are-answers-not-experience-levels)) read four snapshot files in `app/offers/` through the pure functions in `offers.js`. These are demo-only shopping records, not contract types; nothing in `contracts/v1` changes. Market: US, USD, list prices before tax. Every number or policy row carries its source URL, the date it was checked and a status: `sourced`, `inferred` (derived or interpreted, and shown as such) or `unknown` (`null`, never 0 or "free"). A monthly cost with unknown parts is a known subtotal plus the named unknowns.
+The `assistant_app`, `model_api`, `hosted_weights` and `rented_gpu` routes ([AUDIENCES.md §2](AUDIENCES.md#2-routes-are-answers-not-experience-levels)) read four snapshot files in `app/offers/` through the pure functions in `offers.js`. These are demo-only shopping records, not contract types; nothing in `contracts/v1` changes. Market: US, USD, list prices before tax. Every number or policy row carries its source URL, the date it was checked and a status: `sourced`, `inferred` (derived or interpreted, and shown as such) or `unknown` (`null`, never 0 or "free"). A fifth status, `community`, marks models.dev data added under the vendor files ("Community data: models.dev" below). A monthly cost with unknown parts is a known subtotal plus the named unknowns.
 
 | File             | Contents (snapshot 2026-12-02)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Sources                                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -352,10 +352,11 @@ The `assistant_app`, `model_api`, `hosted_weights` and `rented_gpu` routes ([AUD
 | Assistant plans and privacy pages                                                                                              | weekly                     | manual review; several pricing pages render prices client-side                                                                                                              |
 | Provider and GPU-cloud pricing pages (Together, Fireworks, Groq, Cerebras, DeepInfra, Baseten, Lambda, CoreWeave, Nebius, GCP) | weekly                     | HTML parsing; check row counts, layouts change                                                                                                                              |
 | Spheron (marketplace)                                                                                                          | manual only                | no automated polling without permission (research note); shown as "from $X, as of date"                                                                                     |
+| models.dev community data                                                                                                      | daily                      | `npm run prices:diff` (report only); `npm run prices:models-dev` refreshes `models-dev.json`                                                                                |
 | United Compute GPU offers, Watt & Rack, Coloprice                                                                              | daily, automatic           | `npm run prices`; the browser also reads United Compute and the colocation files live (below)                                                                               |
 | Expiring prices                                                                                                                | on the date                | Gemini 3.8 / 3.6 Flash double on 2027-01-01; OpenAI Ultrafast on 2027-03-01; Microsoft and Workspace promotions                                                             |
 
-Known gaps: Nebius Token Factory's price page needs a login, so Nebius endpoints come only through the HF router. Retention terms for Together, Baseten and Cerebras are not on their own pages. Context limits are missing for several Gemini and Nova models. Pricing pages that render prices in the browser left Perplexity Pro's monthly price, Workspace monthly prices and the xAI Teams price uncaptured.
+Known gaps: Nebius Token Factory's price page needs a login, so Nebius endpoints come only through the HF router. Retention terms for Together, Baseten and Cerebras are not on their own pages. Context limits are missing for several Gemini and Nova models; models.dev community data fills 25 of them, labelled. Pricing pages that render prices in the browser left Perplexity Pro's monthly price, Workspace monthly prices and the xAI Teams price uncaptured.
 
 ### Live and keyless prices
 
@@ -376,6 +377,50 @@ Three sources need no account or key and send CORS headers, so `npm run prices` 
 **Electricity (EIA) hook.** The EIA API v2 needs a key, which must not ship in the page, so it is not fetched yet. A future refresh reads it at build time from the environment variable `EIA_API_KEY` (`EIA_KEY_ENV` in `offers/sources.js`, with the retail-sales endpoint `EIA_RETAIL_SALES`) and writes only the prices to `facility.json`, never the key. Until then EIA Table 5.6.A stays hand-imported.
 
 **Refresh script.** `npm run prices` rebuilds `rentals.json` and `colo.json` and writes them Prettier-formatted. The same source data gives byte-identical files. It prints a diff summary: rows added and removed, price changes (the largest first), re-checked rows and the offers dropped by reason. `-- --dry-run` writes nothing. A failed or stale source leaves its file untouched and exits non-zero.
+
+### Community data: models.dev (`models-dev.json`)
+
+[models.dev](https://github.com/anomalyco/models.dev) is a community-maintained catalogue of models and API prices under the MIT licence (© 2025 models.dev). `npm run prices:models-dev` (`offers/models-dev.mjs`) reads its API, `https://models.dev/api.json`: the v1 shape, generated from the v2 files described in `packages/core/src/schema-v2.ts`. It also reads `models.json`, the lab models with their Hugging Face weights. The mapping is pure, in `offers/models-dev.js`, and is shared with `offers.js` and `modelsdev.check.mjs`. Snapshot 2026-12-04:
+
+- **Model APIs:** 103 chat models from 21 providers. Vendors we price (OpenAI, Anthropic, Google, xAI, Mistral, Cohere) gain the models their sheets don't list. Labs we don't price appear as their own vendors: Alibaba, Moonshot AI, MiniMax, Meta, Xiaomi, Sakana AI and others.
+  - Fields: input, cache read, cache write and output per 1M tokens, long-context tiers, context and output limits, modalities, open weights, release date and knowledge cutoff.
+  - A model counts when its provider is the lab that made it: the provider id is a lab in `models.json`, and the model's `canonical_model_id` names that lab. A model without one counts only if the provider relays no other lab's closed API. Amazon Nova comes from Bedrock's own `amazon.nova-*` entries.
+- **Endpoint lists:** 383 serverless endpoints from 116 providers for 31 catalog models. They are joined on the Hugging Face repo that `models.json` names for the model. Seven catalog models had no endpoint before: Gemma 4 12B, E2B and E4B, Mistral Small 4 119B, Ornith 1.5 35B, Qwen3.5 122B and Qwen4 35B. Only catalog models get community endpoints: those are the ones the endpoint lists and the chart show.
+- **Limit fills:** 25 API models and 3 endpoints whose vendor record has no context or output limit.
+
+**Vendor values come first.** A model or endpoint in `api.json` or `endpoints.json` never becomes a community record, and no vendor value is replaced: models.dev fills only a `null`. A match is the same provider plus the same id (ignoring a date, `-latest` or a version suffix) or the same display name. A served entry wins over a deprecated one. Within one vendor, the shortlist shows the vendor's own priced models before community ones.
+
+**Labels.** Every community value has:
+
+- status `community` and `licence: "MIT"`;
+- source `https://models.dev/api.json`, and the fetch date as `checked`;
+- the note `source: models.dev (community, MIT), last_updated <date>`, with the entry's own `last_updated`.
+
+The source popover shows "Community data (models.dev, MIT), not checked against the vendor" with that note. The model chart's hover card repeats the label under the price, and says how many of an open model's offers are community data.
+
+**Unknown is never 0.** models.dev writes 0 for a free tier, for a subscription plan and for an unfilled field alike (Bedrock's `cache_write: 0` on Nova). So every 0 price or limit is read as unknown (`null`). A model with no input or output price is left out.
+
+**Long context.** Context tiers (`cost.tiers`) become long-context bands, lowest threshold first. A prompt pays the highest band it passes, for the whole request (`longContextBand` in `offers.js`). The v1 API gives only each tier's size, not whether the source file wrote `gt` or `gte`, so a prompt of exactly that size is read as standard.
+
+**Left out:**
+
+- OpenRouter (its terms §12, §1b), and every provider whose data names OpenRouter. On 2026-12-04 that is Kilo Gateway (it lists `openrouter/…` models) and Standard Compute (it serves through `@openrouter/ai-sdk-provider`).
+- China-region providers (a `-cn` id, "(China)" in the name or a `.cn` API host) and coding- or token-plan providers: their prices are not US pay-per-token prices.
+- For endpoints only, providers we don't already list that:
+  - relay other labs' closed APIs (they list a closed OpenAI, Anthropic or Google model);
+  - call themselves a router, relay, gateway or proxy;
+  - serve altered weights (abliterated, uncensored).
+- models.dev's copy of the Hugging Face router, which `endpoints.json` reads at the source.
+- Deprecated models, and models that are not chat (image, embedding, speech).
+- The file's `excluded` header lists every provider left out, by reason.
+
+**Daily diff.** `npm run prices:diff` compares models.dev with `api.json` and `endpoints.json` and writes `app/offers/models-dev-diff.md`. It reads the vendor files and never writes them: a difference is a reason to re-check the vendor's own page, not a correction. The report has three lists:
+
+- **Prices that differ:** ours, models.dev's, the models.dev entry and its `last_updated`. A price only models.dev has is listed; a price only we have is not.
+- **New upstream:** models in scope that are neither a vendor record nor in `models-dev.json`. `npm run prices:models-dev` adds them as community records.
+- **Removed upstream:** entries gone or deprecated since the snapshot, for a community record or behind a vendor record.
+
+The first run (2026-12-04) matched 42 of 46 API models and 277 of 472 endpoints. It found 178 differing prices, for example DeepSeek's sheet at twice models.dev's rates and Bedrock Nova 2 Lite 10% above. 25 vendor records sit on entries models.dev marks deprecated. `--from <dir>` reads a saved `api.json` and `models.json` instead of fetching; `--dry-run` writes nothing.
 
 ### Teams, regulated data, on-prem and facilities (phase 3)
 

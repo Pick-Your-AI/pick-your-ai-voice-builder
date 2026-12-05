@@ -13,6 +13,8 @@
     "voice": "node app/server.mjs",
     "eval": "node app/eval.mjs",
     "prices": "node app/offers/refresh.mjs",
+    "prices:models-dev": "node app/offers/models-dev.mjs",
+    "prices:diff": "node app/offers/models-dev.mjs --diff",
     "timings": "node app/timings.mjs",
     "check": "node scripts/check.mjs",
     "lint": "eslint . --max-warnings=0",

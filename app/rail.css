@@ -1908,6 +1908,7 @@
   outline-offset: 2px;
 }
 .src-dl dd[data-status='vendor_states']::before,
+.src-dl dd[data-status='community']::before,
 .src-dl dd[data-status='reference']::before,
 .src-dl dd[data-status='assumed']::before {
   content: '◐ ';

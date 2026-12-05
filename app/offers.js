@@ -4,13 +4,16 @@
 // electricity and evidence checklists. Pure and synchronous: every function reads the snapshot
 // files in offers/ and returns new plain objects. These are demo-only records, not contract
 // types. Each visible number carries its source URL, checked date and status ('sourced' |
-// 'inferred' | 'unknown' | 'vendor_states'); an unknown is never shown as 0 or free, and a
-// monthly cost with unknown parts is a known subtotal plus named unknowns. Evidence is never a
-// verdict: outcomes are 'yes' (the vendor states it is offered), 'no' or 'not_confirmed'.
+// 'inferred' | 'unknown' | 'vendor_states' | 'community'); an unknown is never shown as 0 or free,
+// and a monthly cost with unknown parts is a known subtotal plus named unknowns. Evidence is never
+// a verdict: outcomes are 'yes' (the vendor states it is offered), 'no' or 'not_confirmed'.
+// Community data (models.dev, offers/models-dev.json) sits under the vendor files: it adds the API
+// models and endpoints they don't price, and limits they leave unknown, never replacing a value.
 import catalogFile from './catalog.json' with { type: 'json' };
 import plansFile from './offers/plans.json' with { type: 'json' };
 import apiFile from './offers/api.json' with { type: 'json' };
 import endpointsFile from './offers/endpoints.json' with { type: 'json' };
+import communityFile from './offers/models-dev.json' with { type: 'json' };
 import rentalsFile from './offers/rentals.json' with { type: 'json' };
 import teamAdminFile from './offers/team-admin.json' with { type: 'json' };
 import complianceFile from './offers/compliance.json' with { type: 'json' };
@@ -19,6 +22,7 @@ import facilityFile from './offers/facility.json' with { type: 'json' };
 import checklistsFile from './offers/checklists.json' with { type: 'json' };
 import coloFile from './offers/colo.json' with { type: 'json' };
 import { UC, coloRange, ucExpand } from './offers/sources.js';
+import { mergeApiModels, mergeEndpoints } from './offers/models-dev.js';
 
 export const SNAPSHOT = Object.freeze({
   plans: plansFile.snapshot,
@@ -31,6 +35,7 @@ export const SNAPSHOT = Object.freeze({
   facility: facilityFile.snapshot,
   colo: coloFile.snapshot,
   checklists: checklistsFile.snapshot,
+  community: communityFile.snapshot,
 });
 
 const PRICED_MARKET = 'US';
@@ -205,6 +210,15 @@ export function isLongContext(lc, inTok) {
 }
 
 /**
+ * The long-context band a prompt of `inTok` tokens pays, or null for the standard rates. A model
+ * with several context tiers (`longContextBands`, lowest first) pays the highest one it passes.
+ */
+export function longContextBand(m, inTok) {
+  const bands = m?.longContextBands ?? (m?.longContext ? [m.longContext] : []);
+  return bands.filter((b) => isLongContext(b, inTok)).at(-1) ?? null;
+}
+
+/**
  * One three-valued assessment of a request against a context limit, shared by API models and
  * hosted endpoints (volume never enters it). `fits`: false when what is already known of the
  * request (input and/or output) exceeds a published limit, true when the whole request is known
@@ -373,19 +387,22 @@ export function plansFor({
 
 // ---------------------------------------------------------------- model APIs
 const CURRENT = new Set(['current', 'preview']);
+const API_MODELS = mergeApiModels(apiFile.models, communityFile);
 
 function findApiModel(modelId) {
   const id = String(modelId ?? '');
-  return (
-    apiFile.models.find((m) => m.id === id) ?? apiFile.models.find((m) => m.modelId === id) ?? null
-  );
+  return API_MODELS.find((m) => m.id === id) ?? API_MODELS.find((m) => m.modelId === id) ?? null;
 }
 
-/** API models for option lists: current and preview models unless `includeOlder`. */
+/**
+ * API models for option lists: current and preview models unless `includeOlder`. `origin` is
+ * 'vendor' (api.json) or 'models.dev' (community data, every rate labelled as such).
+ */
 export function apiModels({ market = PRICED_MARKET, tier, includeOlder = false } = {}) {
   const us = marketId(market) === PRICED_MARKET;
-  return apiFile.models
-    .filter((m) => (includeOlder || CURRENT.has(m.status)) && (!tier || m.tier === tier))
+  return API_MODELS.filter(
+    (m) => (includeOlder || CURRENT.has(m.status)) && (!tier || m.tier === tier),
+  )
     .map((m) => ({
       id: m.id,
       modelId: m.modelId,
@@ -395,6 +412,8 @@ export function apiModels({ market = PRICED_MARKET, tier, includeOlder = false }
       tier: m.tier,
       tierNote: m.tierNote,
       status: m.status,
+      origin: m.origin ?? 'vendor',
+      openWeights: m.openWeights?.value ?? null,
       input: { ...m.rates.input },
       cachedInput: { ...m.rates.cachedInput },
       output: { ...m.rates.output },
@@ -448,8 +467,8 @@ export function apiQuote({
   const share = Math.min(1, Math.max(0, finite(cachedShare) ?? 0));
   const notes = [];
   const unknowns = [];
-  const lc = m.longContext;
-  const long = isLongContext(lc, inTok);
+  const lc = longContextBand(m, inTok);
+  const long = lc != null;
   const rates = long ? lc : m.rates;
   const base = {
     modelId: m.id,
@@ -526,8 +545,9 @@ export function apiQuote({
 }
 
 // ---------------------------------------------------------------- open-model endpoints
-const SRC = endpointsFile.sources;
-const PROVIDERS = new Map(endpointsFile.providers.map((p) => [p.id, p]));
+const ENDPOINTS = mergeEndpoints(endpointsFile, communityFile);
+const SRC = ENDPOINTS.sources;
+const PROVIDERS = new Map(ENDPOINTS.providers.map((p) => [p.id, p]));
 
 function sourced(value, key, extra = {}) {
   const s = SRC[key];
@@ -537,6 +557,7 @@ function sourced(value, key, extra = {}) {
     source: s?.url ?? null,
     checked: s?.checked ?? null,
     status: value == null ? 'unknown' : (extra.status ?? 'sourced'),
+    ...(s?.licence ? { licence: s.licence } : {}),
     ...(extra.note ? { note: extra.note } : {}),
   };
 }
@@ -563,7 +584,9 @@ function retentionOf(e) {
     noTraining: null,
     summary: viaRouter
       ? 'Through the Hugging Face router: HF does not store request or response bodies or train on them; the serving provider’s own policy also applies and was not checked'
-      : 'not published on the provider pages that were fetched',
+      : e.via.includes('models.dev')
+        ? 'not checked: this offer comes from models.dev community price data'
+        : 'not published on the provider pages that were fetched',
     source: viaRouter ? s.url : null,
     checked: viaRouter ? s.checked : null,
     status: 'unknown',
@@ -591,7 +614,7 @@ function matchesModel(e, id) {
 /** Serverless endpoints serving one open model, cheapest output price first. */
 export function endpointsFor({ openModelId, quantization } = {}) {
   const quant = quantization ? String(quantization).toLowerCase() : null;
-  return endpointsFile.endpoints
+  return ENDPOINTS.endpoints
     .filter((e) => matchesModel(e, openModelId))
     .filter((e) => !quant || (e.quantization ?? '').toLowerCase() === quant)
     .map((e) => {
@@ -634,6 +657,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
         }),
         contextLimit: sourced(e.contextLimit, e.src.context, {
           unit: 'tokens',
+          status: e.contextStatus,
           note: e.contextNote,
         }),
         retention: retentionOf(e),
@@ -675,7 +699,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
 
 /** Open models that have at least one endpoint, with their catalog id when the catalog has them. */
 export function openModels() {
-  return endpointsFile.models.map((m) => ({ ...m, catalogId: catalogIdOf(m) }));
+  return ENDPOINTS.models.map((m) => ({ ...m, catalogId: catalogIdOf(m) }));
 }
 
 // ---------------------------------------------------------------- GPU rentals
@@ -1502,10 +1526,9 @@ export function requestCost({
 export function apiRates(modelId, inputTokens = null) {
   const m = findApiModel(modelId);
   if (!m) return null;
-  const lc = m.longContext;
   const inTok = finite(inputTokens);
-  const long = isLongContext(lc, inTok);
-  const rates = long ? lc : m.rates;
+  const lc = longContextBand(m, inTok);
+  const rates = lc ?? m.rates;
   return {
     id: m.id,
     name: m.name,

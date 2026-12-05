@@ -54,6 +54,7 @@ export const KIND_WORD = {
 
 const STATUS_WORD = {
   vendor_states: 'Vendor states (not independently checked)',
+  community: 'Community data (models.dev, MIT), not checked against the vendor',
   reference: 'Market reference, not a price',
   range: 'Published range, not a quote',
   user: 'You set this',

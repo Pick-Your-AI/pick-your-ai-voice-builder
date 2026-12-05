@@ -1,9 +1,10 @@
 // The model picker as a Pareto chart (pareto.css), in the style of the LLM Pareto frontier
 // (paraplouis.github.io/llm-pareto-frontier): every model's quality (the LMArena text arena
 // score, or the Epoch Capabilities Index with its interval) against what it takes to use it:
-// - price per million tokens at a token mix (input:output), the cheapest sourced offer per model
-//   (offers/api.json list prices, offers/endpoints.json serverless endpoints; OpenRouter data is
-//   excluded there on rights grounds);
+// - price per million tokens at a token mix (input:output), the cheapest priced offer per model
+//   (offers/api.json list prices, offers/endpoints.json serverless endpoints, then models.dev
+//   community data for what those don't price, labelled in the card; OpenRouter data is excluded
+//   everywhere on rights grounds);
 // - the memory of its smallest version that keeps 8 or more bits (or 4), file sizes from the
 //   Hugging Face API (catalog.json);
 // - once a machine is chosen, its estimated speed there (estimator.js, labelled est.).
@@ -227,16 +228,21 @@ export function scoreOf(id, quality = 'elo') {
   };
 }
 
+/** Price statuses the chart plots: vendor-sourced, and models.dev community data (labelled). */
+export const PRICED = new Set(['sourced', 'community']);
+
 /**
  * The model's price per million tokens at the mix: an API model's list price, or the cheapest of
- * the sourced serverless offers for an open model. `key` names why it is missing.
+ * the priced serverless offers for an open model. `key` names why it is missing. A community
+ * price (models.dev) carries its label in `community`.
  */
 export function priceOf(rec, mix) {
   if (rec.kind === 'api') {
     const { input, output } = rec.api;
-    const ok = input?.status === 'sourced' && output?.status === 'sourced';
+    const ok = PRICED.has(input?.status) && PRICED.has(output?.status);
     const value = ok ? blendPrice(input.value, output.value, mix) : null;
     if (value == null) return { x: null, key: 'noprice', why: 'No sourced list price.' };
+    const community = [input, output].find((f) => f.status === 'community');
     return {
       x: {
         value,
@@ -247,13 +253,14 @@ export function priceOf(rec, mix) {
         cheapest: false,
         url: input.source,
         checked: input.checked,
+        community: community ? community.note : null,
       },
     };
   }
   const om = OPEN_BY_CATALOG.get(rec.id);
   const offers = om
     ? endpointsFor({ openModelId: om.openModelId })
-        .filter((e) => e.price.status === 'sourced')
+        .filter((e) => PRICED.has(e.price.status))
         .map((e) => ({ e, value: blendPrice(e.price.in, e.price.out, mix) }))
         .filter((o) => o.value != null)
     : [];
@@ -262,19 +269,26 @@ export function priceOf(rec, mix) {
       ? { x: null, key: 'noprice', why: 'No serverless offer with a sourced price.' }
       : { x: null, key: 'nooffer', why: 'No serverless offer found for these weights.' };
   const best = offers.reduce((a, b) => (b.value < a.value ? b : a));
+  const community = best.e.price.status === 'community';
   return {
     x: {
       value: best.value,
       in: best.e.price.in,
       out: best.e.price.out,
       offer: best.e.providerName,
-      via: best.e.via.includes('direct') ? null : 'the Hugging Face router list',
+      via: best.e.via.includes('direct')
+        ? null
+        : best.e.via.includes('hf-router')
+          ? 'the Hugging Face router list'
+          : null,
       preview: best.e.flags.includes('preview'),
       quantization: best.e.quantization?.value ?? null,
       offers: offers.length,
+      communityOffers: offers.filter((o) => o.e.price.status === 'community').length,
       cheapest: true,
       url: best.e.price.source,
       checked: best.e.price.checked,
+      community: community ? best.e.price.note : null,
     },
   };
 }
@@ -387,6 +401,7 @@ export function buildPareto({
         group: r.group,
         groupName: r.groupName,
         glyph: r.glyph,
+        openWeights: r.kind === 'api' ? (r.api?.openWeights ?? null) : null,
         actions: r.actions,
         y: s.score,
         x: xr.x,
@@ -658,7 +673,10 @@ export function createPareto(root, { onPick }) {
     const q = data.quality;
     const bits = [
       p.name,
-      p.kind === 'api' ? `${p.groupName}, closed` : `${p.groupName} family, open weights`,
+      p.kind === 'api'
+        ? `${p.groupName}, ${p.openWeights ? 'open weights through the vendor API' : 'closed'}`
+        : `${p.groupName} family, open weights`,
+      p.x?.community ? 'price from community data' : null,
       p.y ? `${q.short} ${p.y.text}` : `no ${q.short} score`,
       p.x ? (ax.id === 'speed' ? `${xText(ax, p.x.value)} est.` : xText(ax, p.x.value)) : null,
       p.x && p.y ? (p.frontier ? 'on the frontier' : 'below the frontier') : null,
@@ -683,9 +701,9 @@ export function createPareto(root, { onPick }) {
     if (x && ax.id === 'price')
       xSrc = `<small>${
         x.cheapest
-          ? `${x.offers === 1 ? 'The only sourced offer' : `Cheapest of ${x.offers} sourced offers`}: ${esc(x.offer)}${x.via ? `, via ${esc(x.via)}` : ''}${x.quantization ? `, ${esc(x.quantization)}` : ''}${x.preview ? ', preview' : ''}`
+          ? `${x.offers === 1 ? 'The only priced offer' : `Cheapest of ${x.offers} priced offers`}${x.communityOffers ? ` (${x.communityOffers} from models.dev community data)` : ''}: ${esc(x.offer)}${x.via ? `, via ${esc(x.via)}` : ''}${x.quantization ? `, ${esc(x.quantization)}` : ''}${x.preview ? ', preview' : ''}`
           : `List price on ${esc(x.offer)}`
-      } · checked ${esc(dateText(x.checked))}${link(x.url)}</small>`;
+      } · checked ${esc(dateText(x.checked))}${link(x.url)}${x.community ? `<br/><span class="pp-community">Community data, not checked against the vendor: ${esc(x.community)}</span>` : ''}</small>`;
     else if (x && ax.id === 'memory')
       xSrc = `<small>Smallest version with ${data.bits} bits or more; ${esc(x.source)}, checked ${esc(dateText(x.checked))}${link(x.url)}${x.totalGb != null ? `<br/>About ${xText(ax, x.totalGb)} with the context cache on your ${esc(data.hw?.name)} (est.)` : '; the context cache comes on top'}</small>`;
     else if (x && ax.id === 'speed')
@@ -700,7 +718,7 @@ export function createPareto(root, { onPick }) {
         : `Pick ${p.name}`;
     return (
       `<p class="pp-c-n">${chipGlyph(p.glyph)}<span>${esc(p.name)}</span></p>` +
-      `<p class="pp-c-f">${esc(p.kind === 'api' ? `${p.groupName} · closed model` : `${p.groupName} family · open weights`)}</p>` +
+      `<p class="pp-c-f">${esc(p.kind === 'api' ? `${p.groupName} · ${p.openWeights ? 'open weights, vendor API' : 'closed model'}` : `${p.groupName} family · open weights`)}</p>` +
       `<dl>` +
       `<dt>${esc(q.label)}</dt><dd>${esc(scoreLine(p))}${scoreSrc ? `<br/>${scoreSrc}` : ''}</dd>` +
       `<dt>${esc(ax.label)}</dt><dd>${esc(xLine(p, ax, data.mix))}${xSrc ? `<br/>${xSrc}` : ''}</dd>` +
@@ -984,7 +1002,7 @@ export function createPareto(root, { onPick }) {
     sub.textContent =
       `${data.plotted.length} models plotted. The stepped line joins the models no ${ax.word} model beats; ` +
       (ax.id === 'price'
-        ? 'each open model at its cheapest sourced offer.'
+        ? 'each open model at its cheapest priced offer (community data labelled).'
         : ax.id === 'memory'
           ? 'each at its smallest version that keeps the precision.'
           : 'speeds are estimates.');

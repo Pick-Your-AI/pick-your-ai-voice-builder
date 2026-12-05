@@ -271,8 +271,9 @@ check('candidates: API fit, boundary, compliance and team plans follow the reque
   const plus = 'cohere:command-a-plus';
   assert.equal(bucket(deriveContext(noVolume), plus), 'excluded');
   assert.equal(pick(noVolume, plus).candidate, null);
-  // A request of known size against a context limit that is not published: not confirmed.
-  const nova = 'amazon-nova:amazon.nova-2-lite';
+  // A request of known size against a context limit that is not published (by Amazon, nor in
+  // the models.dev community data that fills Nova 2 Lite's): not confirmed.
+  const nova = 'amazon-nova:amazon.nova-2-pro';
   assert.equal(bucket(over, nova), 'not_confirmed');
   assert.equal(pick(api, nova).candidate.eligibility, 'not_confirmed');
   assert.equal(pick(api, nova).candidate.fits, null);

@@ -49,6 +49,7 @@ import {
 import plansFile from './offers/plans.json' with { type: 'json' };
 import apiFile from './offers/api.json' with { type: 'json' };
 import endpointsFile from './offers/endpoints.json' with { type: 'json' };
+import communityFile from './offers/models-dev.json' with { type: 'json' };
 import rentalsFile from './offers/rentals.json' with { type: 'json' };
 import catalogFile from './catalog.json' with { type: 'json' };
 import { GPU_CLASSES, labelVramGb } from './offers/sources.js';
@@ -146,6 +147,7 @@ check('every file has a snapshot header and rights note', () => {
     'api',
     'checklists',
     'colo',
+    'community',
     'compliance',
     'endpoints',
     'facility',
@@ -203,7 +205,19 @@ function walkFacts(obj, path, visit) {
   for (const [k, v] of Object.entries(obj)) walkFacts(v, `${path}.${k}`, visit);
 }
 function assertFact(f, path) {
-  assert.ok(['sourced', 'inferred', 'unknown'].includes(f.status), `${path} status ${f.status}`);
+  assert.ok(
+    ['sourced', 'inferred', 'unknown', 'community'].includes(f.status),
+    `${path} status ${f.status}`,
+  );
+  // Community data (models.dev) is labelled and licensed wherever it shows.
+  if (f.status === 'community') {
+    assert.equal(f.licence, 'MIT', `${path}: community value without its licence`);
+    assert.match(
+      f.note ?? '',
+      /^source: models\.dev \(community, MIT\), last_updated \S+/,
+      `${path}: community value without its label`,
+    );
+  }
   if (f.status === 'unknown') {
     assert.equal(f.value, null, `${path}: unknown must not carry a value`);
   } else {
@@ -258,7 +272,8 @@ check(
         assert.equal(e.affiliate, null);
       }
     }
-    assert.equal(n, endpointsFile.endpoints.length);
+    // Every endpoints.json row, and the models.dev community rows for what it does not price.
+    assert.equal(n, endpointsFile.endpoints.length + communityFile.endpoints.endpoints.length);
   },
 );
 
@@ -531,7 +546,9 @@ check('API: unknown rates propagate as a partial subtotal, never 0', () => {
 
 check('API: every model has a vendor display name with its source', () => {
   for (const m of apiModels({ includeOlder: true })) {
-    assert.ok(m.name && m.name !== m.modelId, `${m.id} has no display name`);
+    // A vendor record names the model (not its API id); models.dev's name is the community's.
+    if (m.origin === 'models.dev') assert.ok(m.name, `${m.id} has no name`);
+    else assert.ok(m.name && m.name !== m.modelId, `${m.id} has no display name`);
     assert.ok(m.nameSource.url.startsWith('https://') && m.nameSource.checked, m.id);
   }
   assert.equal(apiQuote({ modelId: 'amazon-nova:amazon.nova-2-lite' }).name, 'Amazon Nova 2 Lite');
@@ -1984,7 +2001,9 @@ check('endpoints join the catalog by upstream repo: new models show their existi
   for (const [id, n] of Object.entries(expected)) {
     const repo = catalogFile.models.find((m) => m.id === id).repo;
     const byCatalog = endpointsFor({ openModelId: id });
-    assert.equal(byCatalog.length, n, id);
+    // endpoints.json rows; models.dev community rows come on top (modelsdev.check.mjs).
+    const vendorRows = byCatalog.filter((e) => !e.via.includes('models.dev'));
+    assert.equal(vendorRows.length, n, id);
     assert.deepEqual(
       byCatalog.map((e) => e.endpointId),
       endpointsFor({ openModelId: repo.toUpperCase() }).map((e) => e.endpointId),
