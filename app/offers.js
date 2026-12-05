@@ -23,6 +23,8 @@ import checklistsFile from './offers/checklists.json' with { type: 'json' };
 import coloFile from './offers/colo.json' with { type: 'json' };
 import { UC, coloRange, ucExpand } from './offers/sources.js';
 import { mergeApiModels, mergeEndpoints } from './offers/models-dev.js';
+import priceHistoryFile from './offers/price-history.json' with { type: 'json' };
+import { FIELDS as HISTORY_FIELDS, changeUrl, historyText } from './offers/price-history.js';
 
 export const SNAPSHOT = Object.freeze({
   plans: plansFile.snapshot,
@@ -431,7 +433,26 @@ export function apiModels({ market = PRICED_MARKET, tier, includeOlder = false }
     );
 }
 
-function line(label, quantity, rate) {
+/**
+ * LiteLLM's earlier prices for one of our records (offers/price-history.json, MIT): one
+ * { field, text, url } per price that had another before, e.g. text 'was $0.60 until 2026-10-17
+ * (LiteLLM, MIT)' and the LiteLLM commit where today's price landed. A series is used only while
+ * it ends at the price we show (`current`: { input, cachedInput, output }).
+ */
+export function priceHistory(recordId, current) {
+  const r = priceHistoryFile.records[recordId];
+  if (!r) return [];
+  return Object.keys(HISTORY_FIELDS).flatMap((field) => {
+    const series = r[field];
+    const now = current?.[field];
+    const text = historyText(series);
+    if (!text || now == null || Math.abs(series.at(-1)[1] - now) > 1e-9 * Math.max(1, now))
+      return [];
+    return [{ field, text, url: changeUrl(series) }];
+  });
+}
+
+function line(label, quantity, rate, history = null) {
   return {
     label,
     quantity,
@@ -443,6 +464,7 @@ function line(label, quantity, rate) {
     checked: rate.checked,
     status: rate.value == null ? 'unknown' : rate.status,
     note: rate.note,
+    ...(history ? { history: [history] } : {}),
   };
 }
 
@@ -496,11 +518,28 @@ export function apiQuote({
     };
   }
   const requests = reqs * (finite(days) ?? 30);
+  // Earlier list prices apply to the standard rates only, never to a long-context band.
+  const past = long
+    ? []
+    : priceHistory(m.id, {
+        input: m.rates.input?.value,
+        cachedInput: m.rates.cachedInput?.value,
+        output: m.rates.output?.value,
+      });
+  const was = (field) => past.find((h) => h.field === field) ?? null;
   const lines = [
-    line(share > 0 ? 'Uncached input' : 'Input', requests * inTok * (1 - share), rates.input),
+    line(
+      share > 0 ? 'Uncached input' : 'Input',
+      requests * inTok * (1 - share),
+      rates.input,
+      was('input'),
+    ),
   ];
-  if (share > 0) lines.push(line('Cached input', requests * inTok * share, rates.cachedInput));
-  lines.push(line('Output', requests * outTok, rates.output));
+  if (share > 0)
+    lines.push(
+      line('Cached input', requests * inTok * share, rates.cachedInput, was('cachedInput')),
+    );
+  lines.push(line('Output', requests * outTok, rates.output, was('output')));
   for (const l of lines) if (l.amount == null) unknowns.push(`${l.label.toLowerCase()} rate`);
   if (share > 0) {
     if (m.cacheWrites.length)
@@ -621,6 +660,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
       const p = PROVIDERS.get(e.provider);
       const priceExtra = { unit: PER_M, status: e.priceStatus, note: e.priceNote };
       const price = SRC[e.src.price];
+      const history = priceHistory(e.id, { input: e.in, cachedInput: e.cachedIn, output: e.out });
       return {
         endpointId: e.id,
         provider: e.provider,
@@ -638,6 +678,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
           checked: price.checked,
           status: e.in == null || e.out == null ? 'unknown' : e.priceStatus,
           note: e.priceNote,
+          ...(history.length ? { history } : {}),
         },
         priceFacts: {
           in: sourced(e.in, e.src.price, priceExtra),

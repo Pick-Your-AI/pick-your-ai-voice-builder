@@ -1257,6 +1257,12 @@ const byCost = (a, b) =>
   (a.monthlyCost.amount ?? Infinity) - (b.monthlyCost.amount ?? Infinity) ||
   a.title.localeCompare(b.title, 'en');
 
+/** One rate's LiteLLM history entries (offers.priceHistory) as fact extras, or none. */
+const wasFor = (history, field) => {
+  const h = (history ?? []).filter((x) => x.field === field);
+  return h.length ? { history: h } : {};
+};
+
 /** A fact row; `f` may be a record's fact object (its value, unit, source and date are taken). */
 const fact = (key, label, f, extra = {}) => {
   const o = factOf(f);
@@ -1477,6 +1483,11 @@ function apiCandidates(values, market) {
           cachedShare: s.cachedShare ?? 0,
         });
         const lines = q.lines ?? [];
+        const past = OFFERS.priceHistory(m.id, {
+          input: m.input?.value,
+          cachedInput: m.cachedInput?.value,
+          output: m.output?.value,
+        });
         // Excluded: over the published context limit, or device-only (any API sends the words to
         // the vendor). A stated request against a limit that is not confirmed is not confirmed.
         // The vendors' no-training outcome is applied by withMeets (compliance.json).
@@ -1506,11 +1517,12 @@ function apiCandidates(values, market) {
                 source: l.source,
                 checked: l.checked,
                 status: l.status ?? 'sourced',
+                ...(l.history ? { history: l.history } : {}),
               }),
             ),
             // Prices sit in the kind's own section (no shared row): never under capabilities.
-            fact('inputRate', 'input', m.input ?? null),
-            fact('outputRate', 'output', m.output ?? null),
+            fact('inputRate', 'input', m.input ?? null, wasFor(past, 'input')),
+            fact('outputRate', 'output', m.output ?? null, wasFor(past, 'output')),
             fact('context', 'context', q.contextLimit ?? m.contextLimit ?? null, {
               row: 'limits',
             }),
@@ -1527,6 +1539,7 @@ function apiCandidates(values, market) {
                 checked: l.checked,
                 status: l.status ?? 'sourced',
                 ...(l.status === 'community' ? { note: l.note } : {}),
+                ...(l.history ? { history: l.history } : {}),
               })),
             },
             market,
@@ -1633,16 +1646,19 @@ function endpointCandidates(values, market) {
             fact('inputRate', 'input', e.priceFacts?.in ?? inRate, {
               unit: e.price?.unit ?? null,
               ...(e.priceFacts?.in ? {} : at),
+              ...wasFor(e.price?.history, 'input'),
             }),
             fact('outputRate', 'output', e.priceFacts?.out ?? outRate, {
               unit: e.price?.unit ?? null,
               ...(e.priceFacts?.out ? {} : at),
+              ...wasFor(e.price?.history, 'output'),
             }),
             ...(share > 0
               ? [
                   fact('cachedInputRate', 'cached input', e.priceFacts?.cachedIn ?? cachedRate, {
                     unit: e.price?.unit ?? null,
                     ...(e.priceFacts?.cachedIn ? {} : at),
+                    ...wasFor(e.price?.history, 'cachedInput'),
                   }),
                 ]
               : []),
@@ -1675,6 +1691,7 @@ function endpointCandidates(values, market) {
                       checked,
                       status: e.price?.status ?? 'sourced',
                       ...(e.price?.status === 'community' ? { note: e.price.note } : {}),
+                      ...(e.price?.history ? { history: e.price.history } : {}),
                     },
                   ]
                 : [],

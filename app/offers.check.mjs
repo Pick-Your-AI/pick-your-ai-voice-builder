@@ -556,7 +556,8 @@ check('API: every model has a vendor display name with its source', () => {
 });
 
 check('API: derived Nova cache rate is shown as inferred', () => {
-  const nova = apiModels({}).find((m) => m.id === 'amazon-nova:amazon.nova-2-lite');
+  // Nova 2 Pro has no cache-read row in the AWS Price List: its rate is derived from the page.
+  const nova = apiModels({}).find((m) => m.id === 'amazon-nova:amazon.nova-2-pro');
   assert.equal(nova.cachedInput.status, 'inferred');
   assert.ok(close(nova.cachedInput.value, nova.input.value * 0.25));
 });

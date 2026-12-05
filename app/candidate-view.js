@@ -392,7 +392,16 @@ export function keyFacts(cand, n = 3) {
 /** A fact's sources as a list (one fact cites one URL; a cost may cite several rows). */
 export const factSources = (f) =>
   f?.source
-    ? [{ label: f.label, url: f.source, checked: f.checked, status: f.status, note: f.note }]
+    ? [
+        {
+          label: f.label,
+          url: f.source,
+          checked: f.checked,
+          status: f.status,
+          note: f.note,
+          ...(f.history ? { history: f.history } : {}),
+        },
+      ]
     : [];
 export const costSources = (x) => (x?.sources ?? []).filter((s) => s?.url);
 /** The privacy record's source, and each of its fields' own sources when they are facts. */
@@ -479,6 +488,27 @@ export function sourceButton(key, label) {
   );
 }
 
+// The price fields a history entry names, for a source row that covers several prices.
+const HISTORY_FIELD = { input: 'input', cachedInput: 'cached input', output: 'output' };
+/**
+ * LiteLLM's earlier prices for a source row ([{ field, text, url }], offers.priceHistory) as one
+ * line of text, each with a link to the LiteLLM commit where today's price landed. The price is
+ * named unless the row's label already names it ('Input', 'Cached input', 'Output').
+ */
+function historyLine(history, label) {
+  if (!history?.length) return '';
+  const named = history.length === 1 && /input|output/i.test(label ?? '');
+  const parts = history.map(
+    (h) =>
+      (named ? '' : `${esc(HISTORY_FIELD[h.field] ?? h.field)} `) +
+      esc(h.text) +
+      (h.url
+        ? ` <a href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">change<span class="src-sr"> in LiteLLM (opens in a new tab)</span></a>`
+        : ''),
+  );
+  return `<p class="src-note src-hist"><b>Price history:</b> ${parts.join('; ')}</p>`;
+}
+
 /**
  * The source popover: one per page. `open(button, entry)` shows `entry` ({ title, value, sources:
  * [{ label, url, checked, status, note }] }) beside the button and moves focus into it; Escape,
@@ -533,6 +563,7 @@ export function createSourcePop(doc = document) {
               `<dl class="src-dl"><dt>Checked</dt><dd>${esc(s.checked ?? 'unknown')}</dd>` +
               `<dt>Status</dt><dd data-status="${esc(s.status ?? 'unknown')}">${esc(statusWord(s.status))}</dd></dl>` +
               (s.note ? `<p class="src-note">${esc(s.note)}</p>` : '') +
+              historyLine(s.history, s.label) +
               `</li>`,
           )
           .join('')

@@ -4,8 +4,12 @@
 //                                  and models.json (community records + limit fills)
 //      npm run prices:diff         writes offers/models-dev-diff.md: prices that differ from our
 //                                  api.json and endpoints.json, models new upstream, models removed
-//                                  upstream. It reads our files and never writes them.
-// Options: --from <dir>  read api.json and models.json saved in <dir> instead of fetching
+//                                  upstream. API prices are also checked against AICostBudget's
+//                                  daily snapshots (offers/aicostbudget.js, CC BY 4.0) and flagged
+//                                  where ours differs from both. It reads our files and never
+//                                  writes them.
+// Options: --from <dir>  read api.json, models.json (and price_snapshots.csv for the diff) saved
+//                        in <dir> instead of fetching
 //          --dry-run     print the summary, write nothing
 // Idempotent: the same models.dev data on the same day gives a byte-identical file
 // (Prettier-formatted). A failed fetch leaves the files untouched and exits non-zero.
@@ -13,6 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
+import { AICOSTBUDGET, latestPrices, matchApi, parseCsv } from './aicostbudget.js';
 import { MODELS_DEV, buildCommunity, diffMarkdown, diffUpstream } from './models-dev.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +39,15 @@ async function getJson(url) {
   const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
+}
+
+async function getText(url) {
+  const res = await fetch(url, {
+    headers: { 'user-agent': HEADERS['user-agent'] },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.text();
 }
 
 async function format(name, text) {
@@ -74,10 +88,16 @@ async function main(argv) {
     checked,
   };
   if (diff) {
-    const d = diffUpstream({ ...input, previous: readOwn(OUT) });
+    // AICostBudget's daily snapshots (CC BY 4.0): a second opinion on API prices.
+    const csv = from
+      ? readFileSync(join(from, 'price_snapshots.csv'), 'utf8')
+      : await getText(AICOSTBUDGET.csv);
+    const latest = latestPrices(parseCsv(csv));
+    const aicost = { date: latest.date, byRecord: matchApi(input.apiFile.models, latest) };
+    const d = diffUpstream({ ...input, previous: readOwn(OUT), aicost });
     const status = await write(REPORT, await format(REPORT, diffMarkdown(d)), dryRun);
     console.log(
-      `models.dev diff (${checked}): ${d.prices.length} prices differ, ${d.newUpstream.length} new upstream, ${d.removedUpstream.length} removed upstream`,
+      `price diff (${checked}): ${d.prices.length} prices differ from models.dev or AICostBudget (snapshot ${latest.date}, ${aicost.byRecord.size} of ${input.apiFile.models.length} API models matched), ${d.prices.filter((p) => p.both).length} differ from both, ${d.newUpstream.length} new upstream, ${d.removedUpstream.length} removed upstream`,
     );
     console.log(`  ${REPORT} → ${status}`);
     return;

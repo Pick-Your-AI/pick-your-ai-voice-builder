@@ -22,6 +22,8 @@
 // deprecated models; and every price or limit models.dev writes as 0. A free tier, a plan and an
 // unfilled field all read 0 there (Bedrock's Nova cache_write: 0), so 0 is unknown, never free.
 
+import { AICOSTBUDGET } from './aicostbudget.js';
+
 export const MODELS_DEV = Object.freeze({
   name: 'models.dev',
   api: 'https://models.dev/api.json',
@@ -614,10 +616,23 @@ export function mergeEndpoints(vendorFile, community) {
 
 const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
+/** The words for a rate of ours that an upstream price equals: off-peak, in-region or batch. */
+const OTHER_RATES = [
+  ['offPeak', 'off-peak'],
+  ['regionalRates', 'in-region'],
+  ['batch', 'batch'],
+];
+const otherRate = (r, field, v) =>
+  OTHER_RATES.find(([k]) => r?.[k]?.[field]?.value != null && same(r[k][field].value, v))?.[1] ??
+  null;
+
 /**
  * models.dev against our vendor files: prices that differ, models new upstream (in scope, neither
  * a vendor nor a community record in `previous`) and models removed upstream (gone or deprecated
  * since `previous`, or behind a vendor record). Reads only; nothing is written back.
+ * `aicost` ({ date, byRecord: Map record id → AICostBudget entry }, offers/aicostbudget.js) adds
+ * a second opinion on API input, cached-input and output prices: a row is listed when either
+ * source differs, and flagged when ours differs from both.
  */
 export function diffUpstream({
   md,
@@ -627,6 +642,7 @@ export function diffUpstream({
   catalog,
   previous,
   checked,
+  aicost = null,
 }) {
   const now = buildCommunity({ md, labModels, apiFile, endpointsFile, catalog, checked });
   const upstreamOf = (key) => {
@@ -647,21 +663,53 @@ export function diffUpstream({
       lastUpdated: m.last_updated ?? m.release_date ?? null,
     });
   };
+  const off = (ours, v) => v != null && (ours == null || !same(ours, v));
+  // An API price against both sources. `ac` is undefined when AICostBudget has no such model.
+  const pushBoth = (r, field, label, theirs, key, m, ac) => {
+    const ours = r.rates[field]?.value ?? null;
+    const acValue = ac === undefined ? undefined : (ac?.[field] ?? null);
+    const mdOff = off(ours, theirs);
+    const acOff = off(ours, acValue);
+    if (!mdOff && !acOff) return;
+    const flags = [];
+    if (ours == null) flags.push('ours unknown');
+    else if (mdOff && acOff) flags.push('differs from both');
+    else if (mdOff && acValue != null) flags.push('AICostBudget agrees with ours');
+    else if (acOff && theirs != null) flags.push('models.dev agrees with ours');
+    const mdRate = mdOff && ours != null ? otherRate(r, field, theirs) : null;
+    if (mdRate) flags.push(`models.dev = our ${mdRate} rate`);
+    const acRate = acOff && ours != null ? otherRate(r, field, acValue) : null;
+    if (acRate) flags.push(`AICostBudget = our ${acRate} rate`);
+    prices.push({
+      record: r.id,
+      field: label,
+      ours,
+      theirs: m ? theirs : undefined,
+      aicost: acValue,
+      both: ours != null && mdOff && acOff,
+      flag: flags.join('; ') || null,
+      aicostSource: ac?.url ?? null,
+      aicostVerified: ac?.verified ?? null,
+      upstream: key,
+      lastUpdated: m ? (m.last_updated ?? m.release_date ?? null) : null,
+    });
+  };
   const api = new Map(apiFile.models.map((m) => [m.id, m]));
+  const acBy = aicost?.byRecord ?? new Map();
+  for (const r of apiFile.models) {
+    const key = now.matched.api[r.id] ?? null;
+    const m = key ? upstreamOf(key) : null;
+    const c = m?.cost ?? {};
+    const ac = aicost ? (acBy.get(r.id) ?? undefined) : undefined;
+    if (!m && ac === undefined) continue;
+    pushBoth(r, 'input', 'input', upstreamNumber(c.input), key, m, ac);
+    pushBoth(r, 'cachedInput', 'cached input', upstreamNumber(c.cache_read), key, m, ac);
+    pushBoth(r, 'output', 'output', upstreamNumber(c.output), key, m, ac);
+  }
   for (const [id, key] of Object.entries(now.matched.api)) {
     const r = api.get(id);
     const m = upstreamOf(key);
     const c = m.cost ?? {};
-    push(id, 'input', r.rates.input?.value ?? null, upstreamNumber(c.input), key, m);
-    push(
-      id,
-      'cached input',
-      r.rates.cachedInput?.value ?? null,
-      upstreamNumber(c.cache_read),
-      key,
-      m,
-    );
-    push(id, 'output', r.rates.output?.value ?? null, upstreamNumber(c.output), key, m);
     if (r.cacheWrites?.length === 1)
       push(
         id,
@@ -758,33 +806,55 @@ export function diffUpstream({
       vendorEndpoints: endpointsFile.endpoints.length,
       communityApi: now.api.models.length,
       communityEndpoints: now.endpoints.endpoints.length,
+      aicostDate: aicost?.date ?? null,
+      aicostMatched: aicost ? acBy.size : null,
     },
     excluded: now.excluded,
   };
 }
 
 const cell = (v) => (v == null ? 'unknown' : String(v)).replace(/\|/g, '\\|');
+// '—' where the source has no such model (or was not read), 'unknown' where it has the model but
+// no price for the field.
+const optCell = (v) => (v === undefined ? '—' : cell(v));
 
 /** The diff as Markdown. */
 export function diffMarkdown(d) {
   const c = d.counts;
   const out = [
-    '# models.dev diff',
+    '# Price diff: models.dev and AICostBudget',
     '',
     `Generated by \`npm run prices:diff\` on ${d.checked} from [models.dev](${MODELS_DEV.repo}) (${MODELS_DEV.api}, community data, MIT licence). It compares models.dev with \`api.json\` and \`endpoints.json\` and changes neither: vendor-sourced values stay as they are until someone checks the vendor's own page.`,
     '',
     `Matched on models.dev: ${c.vendorApiMatched} of ${c.vendorApi} API models and ${c.vendorEndpointsMatched} of ${c.vendorEndpoints} endpoints. Community records it would give today: ${c.communityApi} API models and ${c.communityEndpoints} endpoints. Left out: ${d.excluded.openRouter.map((x) => x.provider).join(', ') || 'none'} (OpenRouter).`,
     '',
-    `## Prices that differ (${d.prices.length})`,
+    c.aicostDate
+      ? `Second opinion on API prices: [${AICOSTBUDGET.name} LLM API Price History](${AICOSTBUDGET.dataset}) (${AICOSTBUDGET.licence}), snapshot ${c.aicostDate}, ${c.aicostMatched} of ${c.vendorApi} API models matched. Each of its rows names the official pricing page it was verified against. '—' means it has no such model.`
+      : 'Second opinion on API prices: AICostBudget not read for this run.',
     '',
   ];
+  const both = d.prices.filter((p) => p.both);
+  out.push(`## Ours differs from both (${both.length})`, '');
+  if (both.length) {
+    out.push(
+      'Re-check these on the vendor’s own page first.',
+      '',
+      '| Our record | Field | Ours (vendor) | models.dev | AICostBudget | AICostBudget verified against | Note |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      ...both.map(
+        (p) =>
+          `| \`${cell(p.record)}\` | ${p.field} | ${cell(p.ours)} | ${optCell(p.theirs)} | ${optCell(p.aicost)} | ${cell(p.aicostSource)} (${cell(p.aicostVerified)}) | ${p.flag ?? ''} |`,
+      ),
+    );
+  } else out.push('None.');
+  out.push('', `## Prices that differ (${d.prices.length})`, '');
   if (d.prices.length) {
     out.push(
-      '| Our record | Field | Ours (vendor) | models.dev | models.dev entry | last_updated |',
-      '| --- | --- | --- | --- | --- | --- |',
+      '| Our record | Field | Ours (vendor) | models.dev | AICostBudget | Note | models.dev entry | last_updated |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- |',
       ...d.prices.map(
         (p) =>
-          `| \`${cell(p.record)}\` | ${p.field} | ${cell(p.ours)} | ${cell(p.theirs)} | \`${cell(p.upstream)}\` | ${cell(p.lastUpdated)} |`,
+          `| \`${cell(p.record)}\` | ${p.field} | ${cell(p.ours)} | ${optCell(p.theirs)} | ${optCell(p.aicost)} | ${p.flag ?? ''} | ${p.upstream ? `\`${cell(p.upstream)}\`` : '—'} | ${cell(p.lastUpdated)} |`,
       ),
     );
   } else out.push('None.');

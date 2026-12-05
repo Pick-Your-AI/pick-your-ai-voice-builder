@@ -3758,11 +3758,11 @@
           "status": "sourced"
         },
         "cachedInput": {
-          "value": null,
+          "value": 0.625,
           "unit": "USD per 1M tokens",
-          "source": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/bedrock/USD/current/bedrock.json",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
+          "status": "sourced"
         },
         "output": {
           "value": 12.5,
@@ -3827,10 +3827,9 @@
         "cachedInput": {
           "value": 0.075,
           "unit": "USD per 1M tokens",
-          "source": "https://aws.amazon.com/bedrock/pricing/",
-          "checked": "2026-12-02",
-          "status": "inferred",
-          "note": "derived: pricing page says cache reads cost 75% less than the on-demand input price"
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
+          "status": "sourced"
         },
         "output": {
           "value": 2.5,
@@ -3867,6 +3866,13 @@
           "unit": "USD per 1M tokens",
           "source": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/bedrock/USD/current/bedrock.json",
           "checked": "2026-12-02",
+          "status": "sourced"
+        },
+        "cachedInput": {
+          "value": 0.0825,
+          "unit": "USD per 1M tokens",
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
           "status": "sourced"
         },
         "output": {
@@ -3924,11 +3930,11 @@
           "status": "sourced"
         },
         "cachedInput": {
-          "value": null,
+          "value": 0.2,
           "unit": "USD per 1M tokens",
-          "source": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/bedrock/USD/current/bedrock.json",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
+          "status": "sourced"
         },
         "output": {
           "value": 3.2,
@@ -3991,11 +3997,11 @@
           "status": "sourced"
         },
         "cachedInput": {
-          "value": null,
+          "value": 0.015,
           "unit": "USD per 1M tokens",
-          "source": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/bedrock/USD/current/bedrock.json",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
+          "status": "sourced"
         },
         "output": {
           "value": 0.24,
@@ -4058,11 +4064,11 @@
           "status": "sourced"
         },
         "cachedInput": {
-          "value": null,
+          "value": 0.00875,
           "unit": "USD per 1M tokens",
-          "source": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/bedrock/USD/current/bedrock.json",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
+          "checked": "2026-12-04",
+          "status": "sourced"
         },
         "output": {
           "value": 0.14,

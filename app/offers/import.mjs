@@ -53,6 +53,21 @@ const CORRECTIONS = {
     // mentions Pro Searches on the Free card.
     'perplexity-free': { limits: "'Good for limited daily usage'" },
   },
+  // Amazon Nova cache reads the research snapshot left out, read from the AWS Price List API
+  // (AWS_PRICE_LIST) on 2026-12-04 while re-checking the models.dev disagreements. Each is the
+  // record's own deployment: Global cross-region for Nova 2 Lite (in-region beside its regional
+  // rates), in-region for the first-generation models. Nova 2 Pro has no cache-read row there.
+  api: {
+    'amazon.nova-2-lite': { cachedInput: 0.075, regionalCachedInput: 0.0825 },
+    'amazon.nova-premier': { cachedInput: 0.625 },
+    'amazon.nova-pro': { cachedInput: 0.2 },
+    'amazon.nova-lite': { cachedInput: 0.015 },
+    'amazon.nova-micro': { cachedInput: 0.00875 },
+  },
+};
+const AWS_PRICE_LIST = {
+  url: 'https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json',
+  checked: '2026-12-04',
 };
 
 // Wording fixes applied to the phase 3 files' text on every import (QA 2026-12-03): no file
@@ -995,7 +1010,15 @@ function buildApi() {
       const unit = { unit: PER_M };
       const conflict = m.conflict ? { note: `source conflict: ${m.conflict}` } : {};
       let cached = fact(num(m.cached_input), src, p.checked, 'sourced', unit);
-      if (num(m.cached_input) == null && isAws && /nova-2/.test(modelId) && num(m.input) != null) {
+      const fix = isAws ? CORRECTIONS.api[modelId] : null;
+      if (fix?.cachedInput != null && num(m.cached_input) == null) {
+        cached = fact(fix.cachedInput, AWS_PRICE_LIST.url, AWS_PRICE_LIST.checked, 'sourced', unit);
+      } else if (
+        num(m.cached_input) == null &&
+        isAws &&
+        /nova-2/.test(modelId) &&
+        num(m.input) != null
+      ) {
         cached = fact(round(m.input * 0.25), p.pricing_url, p.checked, 'inferred', {
           unit: PER_M,
           note: 'derived: pricing page says cache reads cost 75% less than the on-demand input price',
@@ -1082,6 +1105,17 @@ function buildApi() {
         regionalRates: m.geo_or_in_region
           ? {
               input: fact(num(m.geo_or_in_region.input), src, p.checked, 'sourced', unit),
+              ...(fix?.regionalCachedInput != null
+                ? {
+                    cachedInput: fact(
+                      fix.regionalCachedInput,
+                      AWS_PRICE_LIST.url,
+                      AWS_PRICE_LIST.checked,
+                      'sourced',
+                      unit,
+                    ),
+                  }
+                : {}),
               output: fact(num(m.geo_or_in_region.output), src, p.checked, 'sourced', unit),
               note: 'Geo cross-region / in-region rows; the main rates are Global cross-region inference',
             }

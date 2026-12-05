@@ -480,6 +480,50 @@ check('diff: prices that differ, new and removed upstream; nothing is changed', 
   assert.match(text, /## Removed upstream \(1\)/);
 });
 
+check('diff: AICostBudget as a second opinion; ours flagged only when it differs from both', () => {
+  const withOffPeak = {
+    ...fixtureApi,
+    models: fixtureApi.models.map((m) => ({ ...m, offPeak: { output: vendorFact(50) } })),
+  };
+  const aicost = {
+    date: '2026-12-03',
+    byRecord: new Map([
+      [
+        'openai:gpt-9',
+        {
+          input: 12,
+          cachedInput: 0.8,
+          output: 40,
+          url: 'https://openai.com/api/pricing/',
+          verified: '2026-12-02',
+        },
+      ],
+    ]),
+  };
+  const d = diffUpstream({ ...input, apiFile: withOffPeak, previous: built, aicost });
+  const row = (field) => d.prices.find((p) => p.record === 'openai:gpt-9' && p.field === field);
+  // Input: 8 against models.dev 10 and AICostBudget 12.
+  assert.deepEqual([row('input').ours, row('input').theirs, row('input').aicost], [8, 10, 12]);
+  assert.equal(row('input').both, true);
+  assert.equal(row('input').flag, 'differs from both');
+  // Cached input and output: AICostBudget agrees with ours; models.dev's output is our off-peak rate.
+  assert.equal(row('cached input').both, false);
+  assert.equal(row('cached input').flag, 'AICostBudget agrees with ours');
+  assert.equal(row('output').flag, 'AICostBudget agrees with ours; models.dev = our off-peak rate');
+  const text = diffMarkdown(d);
+  assert.match(text, /## Ours differs from both \(1\)/);
+  assert.match(
+    text,
+    /\| `openai:gpt-9` \| input \| 8 \| 10 \| 12 \| https:\/\/openai\.com\/api\/pricing\/ \(2026-12-02\) \|/,
+  );
+  assert.match(text, /AICostBudget LLM API Price History.*CC BY 4\.0.*snapshot 2026-12-03/);
+  // An endpoint is never in AICostBudget: its cell says so rather than 'unknown'.
+  assert.match(text, /\| `together:acme-1` \| input \| 0\.12 \| 0\.15 \| — \|/);
+  // Without AICostBudget the rows are the models.dev ones, as before.
+  const plain = diffUpstream({ ...input, previous: built });
+  assert.ok(plain.prices.every((p) => p.aicost === undefined && !p.both));
+});
+
 let failed = 0;
 for (const [name, fn] of checks) {
   try {
