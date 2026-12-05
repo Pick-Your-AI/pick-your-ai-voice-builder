@@ -809,7 +809,10 @@ export function cloudEngine(canvas, init, emit) {
       Math.min(r.width * 0.42, r.height * 0.6),
       Math.min(vw * 0.4, vh * 0.24, r.width * 0.6),
     );
-    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, radius };
+    // Horizontally it centres on the page's own axis when one is given (the line the reply is
+    // centred on), so the cloud and the reply below it share one centre.
+    const cx = page.axis ?? r.left + r.width / 2;
+    return { cx, cy: r.top + r.height / 2, radius };
   }
   function uniforms() {
     const vw = page.width;
@@ -1016,6 +1019,7 @@ export function createCloud(
   canvas,
   {
     anchor = () => null,
+    centerX = () => null,
     keepOut = () => [],
     micLevel = () => 0,
     voiceLevel = () => 0,
@@ -1133,11 +1137,13 @@ export function createCloud(
       .forEach((r, k) => {
         if (r && r.width > 0 && r.height > 0) keep.set([r.left, r.top, r.right, r.bottom], k * 4);
       });
+    const axis = centerX();
     return {
       rect:
         a && a.width > 0 && a.height > 0
           ? { left: a.left, top: a.top, width: a.width, height: a.height }
           : null,
+      axis: Number.isFinite(axis) ? axis : null,
       keep,
     };
   }

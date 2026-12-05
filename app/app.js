@@ -977,6 +977,11 @@ const cloud = createCloud($('cloud'), {
   micLevel: () => levelOf(micRaw),
   voiceLevel: () => voice.level(),
   anchor: () => bench.area(),
+  // One centre with the reply below it (the conversation band is centred on the page).
+  centerX: () => {
+    const r = $('orb').getBoundingClientRect();
+    return r.width > 0 ? r.left + r.width / 2 : null;
+  },
   // The cloud thins out behind text: the question and options, the chart, the voice band.
   keepOut: () =>
     [$('rail'), $('pareto'), document.querySelector('.bottom')]
