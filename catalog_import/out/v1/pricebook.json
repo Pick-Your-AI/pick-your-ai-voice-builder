@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0.0",
+  "id": "voice-builder.prices.c920729b48b5",
+  "revision": 1,
+  "captured_at": "2026-12-04T00:20:16Z",
+  "rates": [
+    {
+      "id": "voice-builder.price.nvidia-geforce-rtx-5090.launch-2025-01-06",
+      "catalog_item_id": "nvidia-geforce-rtx-5090",
+      "catalog_item_version": "2026-12-02",
+      "meter": "one_time",
+      "region": "US",
+      "unit_price": {
+        "amount": "1999",
+        "currency": "USD"
+      },
+      "valid_from": "2025-01-06T00:00:00Z",
+      "provenance": {
+        "source_uri": "https://nvidianews.nvidia.com/news/nvidia-blackwell-geforce-rtx-50-series-opens-new-world-of-ai-computer-graphics",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "NVIDIA launch price, graphics card only (announced 2025-01-06); imported from demo/voice-builder/catalog.json#/hardware/0/price. A launch list price, not a current retail observation."
+      },
+      "conditions": [
+        "NVIDIA launch price, graphics card only",
+        "Graphics card only; excludes the rest of the machine, tax and shipping."
+      ],
+      "price_type": "list"
+    },
+    {
+      "id": "voice-builder.price.nvidia-geforce-rtx-4090.launch-2022-09-20",
+      "catalog_item_id": "nvidia-geforce-rtx-4090",
+      "catalog_item_version": "2026-12-02",
+      "meter": "one_time",
+      "region": "US",
+      "unit_price": {
+        "amount": "1599",
+        "currency": "USD"
+      },
+      "valid_from": "2022-09-20T00:00:00Z",
+      "provenance": {
+        "source_uri": "https://nvidianews.nvidia.com/news/nvidia-delivers-quantum-leap-in-performance-introduces-new-era-of-neural-rendering-with-geforce-rtx-40-series",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "NVIDIA launch price, graphics card only (announced 2022-09-20); imported from demo/voice-builder/catalog.json#/hardware/2/price. A launch list price, not a current retail observation."
+      },
+      "conditions": [
+        "NVIDIA launch price, graphics card only",
+        "Graphics card only; excludes the rest of the machine, tax and shipping."
+      ],
+      "price_type": "list"
+    },
+    {
+      "id": "voice-builder.price.nvidia-geforce-rtx-5080.launch-2025-01-06",
+      "catalog_item_id": "nvidia-geforce-rtx-5080",
+      "catalog_item_version": "2026-12-02",
+      "meter": "one_time",
+      "region": "US",
+      "unit_price": {
+        "amount": "999",
+        "currency": "USD"
+      },
+      "valid_from": "2025-01-06T00:00:00Z",
+      "provenance": {
+        "source_uri": "https://nvidianews.nvidia.com/news/nvidia-blackwell-geforce-rtx-50-series-opens-new-world-of-ai-computer-graphics",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "NVIDIA launch price, graphics card only (announced 2025-01-06); imported from demo/voice-builder/catalog.json#/hardware/3/price. A launch list price, not a current retail observation."
+      },
+      "conditions": [
+        "NVIDIA launch price, graphics card only",
+        "Graphics card only; excludes the rest of the machine, tax and shipping."
+      ],
+      "price_type": "list"
+    }
+  ]
+}
