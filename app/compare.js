@@ -36,9 +36,11 @@ import {
   measuredWords,
   qualityFor,
   quantQualityFor,
+  quantStudiesFor,
   quantWords,
   scoreLine,
   stepText,
+  studyWords,
 } from './quality.js';
 import { NC_ALLOWED } from './rights.js';
 import {
@@ -1819,7 +1821,7 @@ export function createCompare(
       `</div>`
     );
   }
-  function quantCell(x, key, title) {
+  function quantCell(x, key, title, studies = []) {
     const sources = [];
     if (x.study)
       sources.push({
@@ -1847,7 +1849,18 @@ export function createCompare(
         status: 'reference',
         note: x.link.words,
       });
-    const words = [quantWords(x), measuredWords(x.measured)].filter(Boolean).join(' ');
+    // Studies of one specific model: each names that model, its source and its licence.
+    for (const st of studies)
+      sources.push({
+        label: st.name,
+        url: st.url,
+        checked: st.checked,
+        status: 'sourced',
+        note: `${st.sourceLabel}. Measured on ${st.modelName} only. ${st.setting}. Licence: ${st.licence}.`,
+      });
+    const words = [quantWords(x), measuredWords(x.measured), ...studies.map(studyWords)]
+      .filter(Boolean)
+      .join(' ');
     const btn = srcBtn(
       key,
       title,
@@ -1883,6 +1896,9 @@ export function createCompare(
       (x.measured
         ? small(`<span class="q-tag">publisher-measured</span> ${esc(measuredWords(x.measured))}`)
         : '') +
+      studies
+        .map((st) => small(`<span class="q-tag">${esc(st.label)}</span> ${esc(studyWords(st))}`))
+        .join('') +
       (x.link
         ? small(
             `<a href="${esc(x.link.url)}" target="_blank" rel="noopener noreferrer">${esc(x.link.name)}<span class="sr-only"> (opens in a new tab)</span></a>: ${esc(x.link.words)}`,
@@ -1988,7 +2004,13 @@ export function createCompare(
       (col, i) => {
         const v = versionOf(col);
         const x = v ? quantQualityFor(v, { modelId: models[i].id ?? null }) : null;
-        if (x) return quantCell(x, `${keyOf(col)}-quant`, `${titleOf(col)}: quality of ${x.q}`);
+        if (x)
+          return quantCell(
+            x,
+            `${keyOf(col)}-quant`,
+            `${titleOf(col)}: quality of ${x.q}`,
+            quantStudiesFor(v, { modelId: models[i].id ?? null }),
+          );
         if (col.cand?.kind === 'plan') return na('an app plan picks its own model');
         if (col.cand?.kind === 'api')
           return (

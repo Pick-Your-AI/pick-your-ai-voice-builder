@@ -176,16 +176,16 @@ check('a target the engine cannot serve is a miss on every surface, never a fit'
     view,
     /Doesn't fit as asked: MLX \(mlx-lm\) serves MLX models one session at a time/,
   );
-  assert.match(view, /One conversation alone would run at about 86 tokens per second/);
+  assert.match(view, /One conversation alone would run at about 81 tokens per second/);
   assert.doesNotMatch(view, /for one conversation at its start/);
   assert.match(view, /Doesn't fit as asked/, 'the member card');
   assert.equal(c.startTps, null);
   assert.equal(c.headline.tps, null);
   const { d } = await sheetOf(values);
   assert.match(rowOf(d, 'fit'), /^no: MLX/);
-  assert.match(rowOf(d, 'per_stream'), /one conversation alone would run at about 85\.5 tok\/s/);
+  assert.match(rowOf(d, 'per_stream'), /one conversation alone would run at about 81 tok\/s/);
   assert.doesNotMatch(rowOf(d, 'per_stream'), /at the start/);
-  assert.doesNotMatch(rowOf(d, 'aggregate'), /85\.5/);
+  assert.doesNotMatch(rowOf(d, 'aggregate'), /81/);
   const { withStartSpeed } = await import('./gauge.js');
   const { capacityOf } = await import('./capacity.js');
   const input = {
@@ -200,7 +200,7 @@ check('a target the engine cannot serve is a miss on every surface, never a fit'
   const dial = withStartSpeed(capacityOf(input), input);
   assert.equal(dial.fits, false, 'the dial keeps the failed verdict');
   assert.equal(dial.perStreamTps, null);
-  assert.ok(Math.abs(dial.aloneTps - 85.5456) < 0.01);
+  assert.ok(Math.abs(dial.aloneTps - 81.0153) < 0.01);
 });
 
 check('a stated user population never upgrades a failed requested-capacity verdict', async () => {
@@ -215,7 +215,7 @@ check('a stated user population never upgrades a failed requested-capacity verdi
   const { d, svg } = await sheetOf(values);
   assert.match(rowOf(d, 'fit'), /^no: MLX/);
   assert.doesNotMatch(rowOf(d, 'fit'), /yes/);
-  assert.match(rowOf(d, 'per_stream'), /one conversation alone would run at about 85\.5 tok\/s/);
+  assert.match(rowOf(d, 'per_stream'), /one conversation alone would run at about 81 tok\/s/);
   assert.doesNotMatch(rowOf(d, 'aggregate'), /83\.7/);
   assert.doesNotMatch(svg, /83\.7 tok\/s/);
 });
@@ -271,7 +271,7 @@ check('every member is checked at its own leg share, whichever member is in view
     const per = sheetData(c).rows.find((r) => r.key === 'per_stream').value;
     tps.push(Number(/~([\d.]+) tok\/s at the start/.exec(per)?.[1]));
   }
-  assert.ok(Math.abs(tps[0] - 85.5) < 0.1, `member 0 speed ${tps[0]}`);
+  assert.ok(Math.abs(tps[0] - 81.0) < 0.1, `member 0 speed ${tps[0]}`);
   assert.ok(Math.abs(tps[1] - 68.6) < 0.1, `member 1 speed ${tps[1]}`);
   // Three local sessions on the one-at-a-time engine miss, from either member's view.
   for (const focus of [0, 1])
@@ -309,7 +309,7 @@ check(
       const g = mixGauge(c).result;
       assert.equal(g.reasonCode, code);
       assert.ok(g.reason.startsWith(c.members[0].name), `focus ${focus}: names the failing member`);
-      if (focus === 0) assert.ok(Math.abs(g.aloneTps - 85.5) < 0.1);
+      if (focus === 0) assert.ok(Math.abs(g.aloneTps - 81.0) < 0.1);
       else assert.equal(g.aloneTps, null, "the working member never quotes MLX's alone speed");
     }
   },

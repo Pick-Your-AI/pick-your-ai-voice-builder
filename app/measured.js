@@ -19,12 +19,13 @@ export const normQuant = (q) =>
     .replace(/-GGUF$/, '')
     .trim();
 
-/** CC BY datasets whose rows may be shown with credit (DATA_SOURCES.md §5b). */
+/** CC BY and Apache-2.0 datasets whose rows may be shown with credit (DATA_SOURCES.md §5b). */
 const SHOWN_DATASETS = new Set([
   'llm-speed',
   'spheron',
   'rigbase',
   'hf:tristanbes/m5-ultra-llm-bench',
+  'hf:JacobPEvans/mlx-benchmarks',
 ]);
 /** Repository licences that allow showing the numbers with attribution. */
 const REPO_LICENCES = new Set(['MIT', 'Apache-2.0', 'CC-BY-4.0', 'CC BY 4.0']);

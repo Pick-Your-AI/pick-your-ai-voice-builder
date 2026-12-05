@@ -1,7 +1,7 @@
 {
   "about": "Quality evidence for the catalog's models and the hosted API models (offers/api.json), for quality.js. Only records cleared for public display: Epoch AI's own benchmark runs and its Capabilities Index (CC-BY-4.0), LMArena's leaderboard dataset (CC-BY-4.0), the Aider leaderboard (Apache-2.0), the official SWE-bench leaderboard (CC-BY-NC-4.0: non-commercial data, every record flagged rights 'nc' with its licence; NC_ALLOWED in rights.js switches them off), and vendor-reported numbers from model cards, always labelled as such. Scores are kept as published (Epoch: fraction 0–1; vendor and SWE-bench: percent; Arena and ECI: relative points); nothing here is averaged or blended. Compiled from the quality research checked on 2026-12-03.",
   "checked": "2026-12-03",
-  "credit": "Benchmark data: Epoch AI (CC-BY-4.0), LMArena (CC-BY-4.0), Aider (Apache-2.0); vendor-reported numbers from each model card. Quantization studies: llama.cpp (MIT), mlx-lm (MIT), Kurtic et al. 2024 (CC-BY-4.0), quant publishers' model cards.",
+  "credit": "Benchmark data: Epoch AI (CC-BY-4.0), LMArena (CC-BY-4.0), Aider (Apache-2.0); vendor-reported numbers from each model card. Quantization studies: llama.cpp (MIT), mlx-lm (MIT), Kurtic et al. 2024 (CC-BY-4.0), quant publishers' model cards; studies of single models: Spheron Research (CC-BY-4.0), AtomicChat (Apache-2.0), Quantuzo (MIT).",
   "ncCredit": "Non-commercial data: the SWE-bench leaderboard (swebench.com, CC-BY-NC-4.0).",
   "sources": {
     "epoch": {
@@ -94,6 +94,30 @@
       "credit": "localbench (oobabooga)",
       "kind": "link",
       "label": "Link only"
+    },
+    "spheron": {
+      "name": "Spheron Research Study 4: Qwen3.8-27B thinking-mode quantization",
+      "url": "https://huggingface.co/datasets/spheron/qwen38-27b-thinking-quantization",
+      "licence": "CC-BY-4.0",
+      "credit": "Spheron Research (spheron/qwen38-27b-thinking-quantization)",
+      "kind": "study",
+      "label": "Study by a GPU cloud, one model"
+    },
+    "atomicchat": {
+      "name": "AtomicChat Qwen3.8-27B GGUF metrics",
+      "url": "https://huggingface.co/datasets/AtomicChat/Qwen3.8-27B-GGUF-metrics",
+      "licence": "Apache-2.0",
+      "credit": "AtomicChat (AtomicChat/Qwen3.8-27B-GGUF-metrics)",
+      "kind": "study",
+      "label": "Measured by a quant publisher, its own and others' files"
+    },
+    "quantuzo": {
+      "name": "Quantuzo: KV cache quantization benchmark",
+      "url": "https://huggingface.co/datasets/burakaydinofficial/Quantuzo",
+      "licence": "MIT",
+      "credit": "Quantuzo (burakaydinofficial/Quantuzo)",
+      "kind": "study",
+      "label": "Independent study, a few models"
     }
   },
   "excluded": [
@@ -4211,6 +4235,479 @@
         "source": "localbench",
         "words": "Measured for this model across 64 GGUF versions; the author asks readers to share the link, not the numbers."
       }
-    }
+    },
+    "studies": [
+      {
+        "id": "spheron-q27",
+        "checked": "2026-12-04",
+        "source": "spheron",
+        "model": "q27",
+        "modelName": "Qwen3.8-27B",
+        "kind": "weights",
+        "metric": "points",
+        "words": "accuracy against BF16 in percentage points with thinking on, paired over the same problems, with a 95% bootstrap interval",
+        "setting": "vLLM 0.34.0 on one RTX PRO 6000 Blackwell (96 GB), --reasoning-parser qwen3, measured 2026-11-30 to 2026-12-01",
+        "note": "On AIME-60 the losses come from answers cut off at the 32K-token cap: answers that finished inside it were 98-100% correct for BF16, FP8 and NVFP4.",
+        "revision": "43faaeeee956ba5d4aae416c0353f0b92e59ffa3",
+        "rows": [
+          {
+            "q": "FP8",
+            "format": "safetensors",
+            "repo": "Qwen/Qwen3.8-27B-FP8",
+            "bench": "AIME-60 (32K-token cap, 2 runs)",
+            "n": 60,
+            "points": -7.5,
+            "lo": -15.0,
+            "hi": -0.83,
+            "verdict": "loss"
+          },
+          {
+            "q": "NVFP4",
+            "format": "safetensors",
+            "repo": "unsloth/Qwen3.8-27B-NVFP4",
+            "bench": "AIME-60 (32K-token cap, 2 runs)",
+            "n": 60,
+            "points": -6.67,
+            "lo": -11.67,
+            "hi": -2.5,
+            "verdict": "loss"
+          },
+          {
+            "q": "NVFP4",
+            "format": "safetensors",
+            "repo": "unsloth/Qwen3.8-27B-NVFP4",
+            "kv": "fp8",
+            "bench": "AIME-60 (32K-token cap, 2 runs)",
+            "n": 60,
+            "points": -7.5,
+            "lo": -12.5,
+            "hi": -2.5,
+            "verdict": "loss"
+          },
+          {
+            "q": "FP8",
+            "format": "safetensors",
+            "repo": "Qwen/Qwen3.8-27B-FP8",
+            "bench": "MATH-500 (16K cap)",
+            "n": 500,
+            "points": 0.0,
+            "lo": -1.4,
+            "hi": 1.4,
+            "verdict": "no measurable loss"
+          },
+          {
+            "q": "NVFP4",
+            "format": "safetensors",
+            "repo": "unsloth/Qwen3.8-27B-NVFP4",
+            "bench": "MATH-500 (16K cap)",
+            "n": 500,
+            "points": -0.4,
+            "lo": -2.0,
+            "hi": 1.2,
+            "verdict": "no measurable loss"
+          },
+          {
+            "q": "NVFP4",
+            "format": "safetensors",
+            "repo": "unsloth/Qwen3.8-27B-NVFP4",
+            "kv": "fp8",
+            "bench": "MATH-500 (16K cap)",
+            "n": 500,
+            "points": 0.0,
+            "lo": -1.4,
+            "hi": 1.4,
+            "verdict": "no measurable loss"
+          },
+          {
+            "q": "FP8",
+            "format": "safetensors",
+            "repo": "Qwen/Qwen3.8-27B-FP8",
+            "bench": "MMLU-Pro, 393 hard questions (16K cap)",
+            "n": 393,
+            "points": 1.02,
+            "lo": -2.54,
+            "hi": 4.58,
+            "verdict": "no measurable loss"
+          },
+          {
+            "q": "NVFP4",
+            "format": "safetensors",
+            "repo": "unsloth/Qwen3.8-27B-NVFP4",
+            "bench": "MMLU-Pro, 393 hard questions (16K cap)",
+            "n": 393,
+            "points": 2.8,
+            "lo": -1.02,
+            "hi": 6.62,
+            "verdict": "no measurable loss"
+          }
+        ]
+      },
+      {
+        "id": "atomicchat-q27",
+        "checked": "2026-12-04",
+        "source": "atomicchat",
+        "model": "q27",
+        "modelName": "Qwen3.8-27B",
+        "kind": "weights",
+        "metric": "KLD",
+        "words": "mean KL divergence of the next-token probabilities from the BF16 weights (0 means identical, lower is closer), and how often the top token agrees",
+        "setting": "llama.cpp 1692f9e50 (CUDA 13.0), held-out eval_neutral text from AtomicChat/calib-corpora, 4,096-token context, 87 chunks; every file measured against the same BF16 reference",
+        "revision": "f4aebf9520a8cedbcf7939774a2a0b19ed71c8ba",
+        "rows": [
+          {
+            "q": "Q8_0",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 8,
+            "kld": 0.000634,
+            "top1": 98.93,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q8_0.log"
+          },
+          {
+            "q": "Q8_0",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 8,
+            "kld": 0.00064,
+            "top1": 98.925,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q8_0.log"
+          },
+          {
+            "q": "AD-Q6_K",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 6,
+            "kld": 0.001068,
+            "top1": 98.671,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q6_K.log"
+          },
+          {
+            "q": "UD-Q6_K_XL",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 6,
+            "kld": 0.001097,
+            "top1": 98.614,
+            "log": "logs/kld-neutral--Qwen3.8-27B-UD-Q6_K_XL.log"
+          },
+          {
+            "q": "Q6_K",
+            "format": "gguf",
+            "publisher": "lmstudio-community",
+            "bits": 6,
+            "kld": 0.002416,
+            "top1": 97.926,
+            "log": "logs/kld-neutral--lmstudio-community--Qwen3.8-27B-Q6_K.log"
+          },
+          {
+            "q": "AD-Q6_K-Q5_K",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 5,
+            "kld": 0.002521,
+            "top1": 97.937,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q6_K-Q5_K.log"
+          },
+          {
+            "q": "AD-Q5_K_M",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 5,
+            "kld": 0.004189,
+            "top1": 97.338,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q5_K.log"
+          },
+          {
+            "q": "UD-Q5_K_XL",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 5,
+            "kld": 0.00437,
+            "top1": 97.28,
+            "log": "logs/kld-neutral--Qwen3.8-27B-UD-Q5_K_XL.log"
+          },
+          {
+            "q": "Q5_K_M",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 5,
+            "kld": 0.004984,
+            "top1": 97.048,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q5_K_M.log"
+          },
+          {
+            "q": "Q5_K_S",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 5,
+            "kld": 0.006135,
+            "top1": 96.677,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q5_K_S.log"
+          },
+          {
+            "q": "AD-Q5_K_M-Q4_K_M",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 4,
+            "kld": 0.007296,
+            "top1": 96.431,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q5_K-Q4_K.log"
+          },
+          {
+            "q": "UD-Q4_K_XL",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 4,
+            "kld": 0.009548,
+            "top1": 96.015,
+            "log": "logs/kld-neutral--Qwen3.8-27B-UD-Q4_K_XL.log"
+          },
+          {
+            "q": "AD-Q4_K_M",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 4,
+            "kld": 0.011262,
+            "top1": 95.588,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-Q4_K.log"
+          },
+          {
+            "q": "AD-IQ4_XS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 4,
+            "kld": 0.012483,
+            "top1": 95.387,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ4_XS.log"
+          },
+          {
+            "q": "Q4_K_M",
+            "format": "gguf",
+            "publisher": "ggml-org",
+            "bits": 4,
+            "kld": 0.014701,
+            "top1": 94.937,
+            "log": "logs/kld-neutral--ggml-org--Qwen3.8-27B-Q4_K_M.log"
+          },
+          {
+            "q": "Q4_K_S",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 4,
+            "kld": 0.01707,
+            "top1": 94.486,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q4_K_S.log"
+          },
+          {
+            "q": "IQ4_NL",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 4,
+            "kld": 0.017263,
+            "top1": 94.508,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-IQ4_NL.log"
+          },
+          {
+            "q": "IQ4_XS",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 4,
+            "kld": 0.017587,
+            "top1": 94.468,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-IQ4_XS.log"
+          },
+          {
+            "q": "Q4_K_M",
+            "format": "gguf",
+            "publisher": "lmstudio-community",
+            "bits": 4,
+            "kld": 0.020944,
+            "top1": 94.0,
+            "log": "logs/kld-neutral--lmstudio-community--Qwen3.8-27B-Q4_K_M.log"
+          },
+          {
+            "q": "AD-IQ4_XS-IQ3_S",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 3,
+            "kld": 0.026596,
+            "top1": 93.153,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ4_XS-IQ3_S.log"
+          },
+          {
+            "q": "AD-IQ3_S",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 3,
+            "kld": 0.032471,
+            "top1": 92.411,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ3_S.log"
+          },
+          {
+            "q": "AD-IQ3_S-IQ3_XXS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 3,
+            "kld": 0.043368,
+            "top1": 91.326,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ3_S-IQ3_XXS.log"
+          },
+          {
+            "q": "Q3_K_M",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 3,
+            "kld": 0.048382,
+            "top1": 91.112,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q3_K_M.log"
+          },
+          {
+            "q": "AD-IQ3_XXS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 3,
+            "kld": 0.069718,
+            "top1": 89.132,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ3_XXS.log"
+          },
+          {
+            "q": "UD-IQ3_XXS",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 3,
+            "kld": 0.073299,
+            "top1": 89.22,
+            "log": "logs/kld-neutral--Qwen3.8-27B-UD-IQ3_XXS.log"
+          },
+          {
+            "q": "Q3_K_S",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 3,
+            "kld": 0.078086,
+            "top1": 88.64,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-Q3_K_S.log"
+          },
+          {
+            "q": "AD-IQ2_S",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 2,
+            "kld": 0.098319,
+            "top1": 87.181,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ2_S.log"
+          },
+          {
+            "q": "UD-Q2_K_XL",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 2,
+            "kld": 0.116746,
+            "top1": 85.704,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-UD-Q2_K_XL.log"
+          },
+          {
+            "q": "UD-IQ2_M",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 2,
+            "kld": 0.134006,
+            "top1": 84.873,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-UD-IQ2_M.log"
+          },
+          {
+            "q": "AD-IQ2_S-IQ2_XS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 2,
+            "kld": 0.13807,
+            "top1": 84.765,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ2_S-IQ2_XS.log"
+          },
+          {
+            "q": "AD-IQ2_XS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 2,
+            "kld": 0.161702,
+            "top1": 83.48,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ2_XS.log"
+          },
+          {
+            "q": "UD-IQ2_XXS",
+            "format": "gguf",
+            "publisher": "unsloth",
+            "bits": 2,
+            "kld": 0.23324,
+            "top1": 80.358,
+            "log": "logs/kld-neutral--unsloth--Qwen3.8-27B-UD-IQ2_XXS.log"
+          },
+          {
+            "q": "AD-IQ2_XXS",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 2,
+            "kld": 0.256633,
+            "top1": 79.438,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ2_XXS.log"
+          },
+          {
+            "q": "AD-IQ1_M",
+            "format": "gguf",
+            "publisher": "AtomicChat",
+            "bits": 1,
+            "kld": 0.342121,
+            "top1": 76.344,
+            "log": "logs/kld-neutral--Qwen3.8-27B-AD-IQ1_M.log"
+          }
+        ]
+      },
+      {
+        "id": "quantuzo-q9",
+        "checked": "2026-12-04",
+        "weights": "Q8_0",
+        "source": "quantuzo",
+        "model": "q9",
+        "modelName": "Qwen3.5-9B",
+        "kind": "kvCache",
+        "metric": "resolved",
+        "words": "SWE-bench Lite instances resolved out of 300 by mini-SWE-agent, per KV-cache type (the weights stay Q8_0)",
+        "setting": "llama.cpp on a GPU, GGUF file Qwen3.5-9B-Q8_0.gguf (publisher not stated), 64K context, mini-SWE-agent 2.2.4",
+        "note": "Repeat runs of the same setting differ by up to 11 of 300, as much as any KV-cache type changes it.",
+        "revision": "69c46dff04487e16a1f31ec08c794312bb94eda5",
+        "rows": [
+          {
+            "kv": "f16",
+            "resolved": 100,
+            "total": 300,
+            "run": "swe-lite-qwen3.5-9b-q8-kv-f16-f16-20260325_183610"
+          },
+          {
+            "kv": "f16",
+            "resolved": 97,
+            "total": 300,
+            "run": "swe-lite-qwen3.5-9b-q8-kv-f16-f16-20260327_113631"
+          },
+          {
+            "kv": "q8_0",
+            "resolved": 101,
+            "total": 300,
+            "run": "swe-lite-qwen3.5-9b-q8-kv-q8_0-q8_0-20260328_065910"
+          },
+          {
+            "kv": "q8_0",
+            "resolved": 90,
+            "total": 300,
+            "run": "swe-lite-qwen3.5-9b-q8-kv-q8_0-q8_0-20260402_053944"
+          },
+          {
+            "kv": "q4_0",
+            "resolved": 99,
+            "total": 300,
+            "run": "swe-lite-qwen3.5-9b-q8-kv-q4_0-q4_0-20260402_182817"
+          }
+        ]
+      }
+    ]
   }
 }

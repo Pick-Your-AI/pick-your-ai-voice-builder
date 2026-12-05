@@ -104,7 +104,7 @@ const BITS = [
   [/^FP8/, 8],
   [/^(BF16|F16|FP16)/, 16],
   [/^F32/, 32],
-  [/^(\d)bit/, null],
+  [/^(\d)BIT$/, null], // MLX "4bit" (matched upper-cased, as every name here)
 ];
 /** The row's backend runs on its hardware's GPU (not a CPU run, not a misattributed table). */
 function backendOk(r) {
@@ -126,7 +126,10 @@ function backendOk(r) {
 
 function bitsOf(q, raw = '') {
   if (/qat/i.test(raw) && /^(F16|FP16|BF16)$/i.test(String(q ?? ''))) return null; // QAT checkpoints: bits not in the name
-  const s = String(q ?? '').toUpperCase();
+  // Unsloth's dynamic "UD-Q4_K_M" has its base type's bits.
+  const s = String(q ?? '')
+    .toUpperCase()
+    .replace(/^UD-/, '');
   for (const [rx, b] of BITS) {
     const m = s.match(rx);
     if (m) return b ?? Number(m[1]) + 0.5;

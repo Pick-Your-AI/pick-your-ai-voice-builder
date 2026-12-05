@@ -6584,18 +6584,19 @@
       "layerUs": 0,
       "moeLayerUs": 127,
       "calibration": {
-        "note": "Fitted 2026-12-03 to 27 mlx-lm single-stream decode rows on Apple silicon (5 sources: the M5 Ultra bench by tristanbes, RigBase, llm-speed, mlx-lm GitHub issues, mlx-chronos), as for llama.cpp: 0.70 of peak bandwidth plus 127 µs per mixture-of-experts layer (about 5 ms per token for a 40-layer model) and no measurable per-layer cost on dense models. The earlier 9.6 ms per step came from one Qwen3-Next row and made MoE speeds about 1.6× too slow. Held out by source: median 0.98, 63 % within ±20 %",
-        "source": "https://huggingface.co/datasets/tristanbes/m5-ultra-llm-bench",
-        "credit": "Data from tristanbes/m5-ultra-llm-bench (CC BY 4.0); llm-speed (CC BY 4.0), v2026-11-06; RigBase (CC BY 4.0); ml-explore/mlx-lm issues (numbers as facts, with links); mlx-chronos by igurss (Apache-2.0)",
-        "checked": "2026-12-03",
+        "note": "Fitted 2026-12-04 to 219 MLX single-stream decode rows on Apple silicon M3 and later (7 sources: llm-speed, RigBase, the M5 Ultra bench by tristanbes, JacobPEvans/mlx-benchmarks, mlx-lm GitHub issues, mlx-chronos, famstack local-llm-bench; 10 machines, 86 mixture-of-experts rows), as for llama.cpp: 0.89 of peak bandwidth plus 107 µs per layer and 58 µs more per mixture-of-experts layer (about 6.6 ms per token for a 40-layer MoE model). Held out by source: median 1.09, 65 % within ±20 %, median error 16 %; the 2026-12-03 values (0.70, no per-layer cost, 127 µs per MoE layer, from 27 rows) score median 1.02, 60 % within ±20 %, median error 19 % on the same rows. M1 and M2 Macs keep the engine values",
+        "source": "https://huggingface.co/datasets/JacobPEvans/mlx-benchmarks",
+        "credit": "Data from tristanbes/m5-ultra-llm-bench (CC BY 4.0); JacobPEvans/mlx-benchmarks (Apache-2.0); llm-speed (CC BY 4.0), v2026-11-06; RigBase (CC BY 4.0); ml-explore/mlx-lm issues (numbers as facts, with links); mlx-chronos by igurss (Apache-2.0); local-llm-bench by famstack-dev (MIT)",
+        "checked": "2026-12-04",
         "classes": {
           "apple": {
-            "decodeEfficiency": 0.703,
-            "layerUs": 0,
-            "moeLayerUs": 127,
-            "rows": 27,
-            "sources": 5,
-            "heldOutBySource": { "medianRatio": 0.98, "within20": 0.63 },
+            "decodeEfficiency": 0.889,
+            "layerUs": 107,
+            "moeLayerUs": 58,
+            "rows": 219,
+            "sources": 7,
+            "heldOutBySource": { "medianRatio": 1.09, "within20": 0.65 },
+            "heldOutByHardware": { "medianRatio": 1.08, "within20": 0.65 },
             "confidence": "medium"
           }
         }

@@ -6,8 +6,9 @@
 // `attribution`, catalog ids and per-field provenance; see DATA_SOURCES.md §5b).
 //
 // Rights (DATA_SOURCES.md §5b): a record is kept when its source licence allows display with
-// credit (CC BY 4.0 datasets: llm-speed, Spheron, RigBase, tristanbes/m5-ultra-llm-bench; MIT,
-// Apache-2.0 or CC BY repositories), or when it is a number posted on GitHub in ggml-org/llama.cpp
+// credit (CC BY 4.0 datasets: llm-speed, Spheron, RigBase, tristanbes/m5-ultra-llm-bench;
+// Apache-2.0 dataset JacobPEvans/mlx-benchmarks, shards its run index lists as scored or
+// experimental; MIT, Apache-2.0 or CC BY repositories), or when it is a number posted on GitHub in ggml-org/llama.cpp
 // or ml-explore (shown as a fact with its link). Dropped: LocalScore (terms not confirmed),
 // repositories without a licence, llama.cpp thread #23313 (its posts forbid commercial use),
 // RigBase rows that only relay a Reddit post, and llm-speed runs published after its CC BY
@@ -44,6 +45,11 @@ const SOURCES = {
     name: 'tristanbes/m5-ultra-llm-bench',
     licence: 'CC BY 4.0',
     home: 'https://huggingface.co/datasets/tristanbes/m5-ultra-llm-bench',
+  },
+  'hf:JacobPEvans/mlx-benchmarks': {
+    name: 'JacobPEvans/mlx-benchmarks',
+    licence: 'Apache-2.0',
+    home: 'https://huggingface.co/datasets/JacobPEvans/mlx-benchmarks',
   },
   'llama.cpp-github': {
     name: 'llama.cpp GitHub',
@@ -95,7 +101,9 @@ function artifactOf(model, format, quant) {
 }
 
 const RANK = ['controlled_single_owner', 'standardized_tool_crowd', 'self_reported_tool'];
+// The catalog's own machine first (a sibling `rig` only where nothing else measured the combination).
 const better = (a, b) =>
+  !a.rig - !b.rig ||
   (a.qm === 'exact') - (b.qm === 'exact') ||
   RANK.indexOf(b.method) - RANK.indexOf(a.method) ||
   String(a.d).localeCompare(String(b.d));
@@ -107,9 +115,14 @@ const drop = (why) => (dropped[why] = (dropped[why] ?? 0) + 1);
 const QUANT_TOKEN = /\b(?:NVFP4|MXFP4|FP8|AWQ|GPTQ|EXL2|IQ\d_[A-Z]+|Q\d_K_[SML]|Q\d_\d)\b/gi;
 // Source machines filed under a catalog machine they only resemble (same chip, other GPU cores or
 // memory): mac-llm-bench names its rig in the result path (QA 60: a 10-core-GPU 32 GB M5 run is
-// not the 8-core-GPU 16 GB Air).
+// not the 8-core-GPU 16 GB Air); an RTX PRO 6000 Max-Q (the lower-power edition, often run at a
+// set power limit) is not the catalog's RTX PRO 6000.
 const RIGS = { 'm5_10c-10g_32gb': 'M5, 10-core GPU, 32 GB' };
-const rigOf = (r) => RIGS[String(r.source_url ?? '').match(/\/raw\/([^/]+)\//)?.[1]] ?? null;
+const rigOf = (r) =>
+  RIGS[String(r.source_url ?? '').match(/\/raw\/([^/]+)\//)?.[1]] ??
+  (/\bmax-q\b/i.test(r.hardware_raw ?? '')
+    ? `Max-Q edition${r.power_limit_w ? `, ${Math.round(r.power_limit_w)} W power limit` : ''}`
+    : null);
 for (const r of records) {
   if (!(r.tg_tps_per_stream > 0)) continue;
   if (!r.catalog_hardware_id || !r.model_id) continue;

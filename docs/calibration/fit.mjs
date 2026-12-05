@@ -22,6 +22,8 @@ const ENG = {
   llamacpp: { eff: 0.77, L: 66, M: 88 },
   vllm: { eff: 0.78, L: 0, M: 74 },
   ollama: { eff: 0.77, L: 66, M: 88 },
+  // MLX is fitted as for llama.cpp (LOAD_MODEL.md §7): llama.cpp's all-class values as the prior.
+  mlx: { eff: 0.77, L: 66, M: 88 },
 };
 let PRIOR = null;
 const PRIOR_SD = {

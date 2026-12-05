@@ -9,6 +9,7 @@
 // NC_ALLOWED in rights.js is false. Pure: no DOM, no network.
 // quantQualityFor gives the general quantization ladder for a build's version: a study of other
 // models, labelled as such, plus what a quant publisher measured for this model where it did.
+// quantStudiesFor gives studies of one specific model (quant.studies), only for that model.
 import Q from './quality.json' with { type: 'json' };
 import { allowed } from './rights.js';
 
@@ -386,6 +387,109 @@ export function measuredWords(m) {
       return `${g.publisher} measured ${what} on ${g.rows.length} ${g.rows.length === 1 ? 'benchmark' : 'benchmarks'}: ${range} against full precision.`;
     })
     .join(' ');
+}
+
+// ---------- studies of one model (quant.studies) ----------
+/**
+ * Studies that measured one specific model (quant.studies), for a version of that model only.
+ * Weights studies: the rows of this very file (same quant name and same publisher or repository:
+ * `same`), else the study's other files of the model with the same name or the same bits (`near`).
+ * KV-cache studies (llama.cpp cache types) apply to every GGUF version of the model. Each result
+ * names the model it was measured on, its source, licence and checked date.
+ */
+export function quantStudiesFor(artifact, { modelId = null } = {}) {
+  if (!modelId || !artifact?.q) return [];
+  const format = artifact.format ?? 'gguf';
+  const owner = lower(String(artifact.repo ?? '').split('/')[0]);
+  const out = [];
+  for (const s of QT.studies) {
+    if (s.model !== modelId) continue;
+    const src = Q.sources[s.source];
+    const base = {
+      id: s.id,
+      kind: s.kind,
+      model: s.model,
+      modelName: s.modelName,
+      label: `study of ${s.modelName} only`,
+      metric: s.metric,
+      words: s.words,
+      setting: s.setting,
+      note: s.note ?? null,
+      weights: s.weights ?? null,
+      checked: s.checked,
+      name: src.name,
+      url: src.url,
+      licence: src.licence,
+      credit: src.credit,
+      sourceLabel: src.label,
+    };
+    if (s.kind === 'kvCache') {
+      if (format !== 'gguf') continue;
+      const rows = s.rows.map((r) => ({
+        ...r,
+        url: `${src.url}/tree/${s.revision}/runs/${r.run}`,
+      }));
+      out.push({ ...base, same: false, rows });
+      continue;
+    }
+    const mine = s.rows.filter((r) => r.format === format);
+    const isSame = (r) =>
+      lower(r.q) === lower(artifact.q) &&
+      (r.repo ? r.repo === artifact.repo : lower(r.publisher) === owner);
+    const same = mine.filter(isSame);
+    const near = same.length
+      ? []
+      : mine.filter(
+          (r) =>
+            lower(r.q) === lower(artifact.q) ||
+            (r.bits != null && artifact.bits != null && r.bits === Math.round(artifact.bits)),
+        );
+    const rows = (same.length ? same : near).map((r) => ({
+      ...r,
+      url: r.log ? `${src.url}/blob/${s.revision}/${r.log}` : src.url,
+    }));
+    if (rows.length) out.push({ ...base, same: same.length > 0, rows });
+  }
+  return out;
+}
+
+const kldText = (k) => String(Number(k.toPrecision(3)));
+/** A study result in one or two sentences, always naming the one model it measured. */
+export function studyWords(x) {
+  if (!x) return '';
+  const head = `Study of ${x.modelName} only (${x.credit.replace(/ \(.*\)$/, '')})`;
+  if (x.kind === 'kvCache') {
+    const byKv = new Map();
+    for (const r of x.rows) byKv.set(r.kv, [...(byKv.get(r.kv) ?? []), r.resolved]);
+    const total = x.rows[0].total;
+    const parts = [...byKv].map(([kv, n]) => `${kv} cache ${n.join(' and ')}`);
+    return `${head}, KV-cache types with ${x.weights} weights: SWE-bench Lite resolved ${parts.join(', ')} of ${total}.${x.note ? ` ${x.note}` : ''}`;
+  }
+  if (x.metric === 'KLD') {
+    const sorted = [...x.rows].sort((a, b) => a.kld - b.kld);
+    if (x.same)
+      return `${head}: ${sorted.map((r) => `${r.publisher}'s ${r.q} KLD ${kldText(r.kld)}, top token agrees ${r.top1}%`).join('; ')} (against BF16, lower is closer).`;
+    const shown = sorted.slice(0, 5).map((r) => `${r.publisher} ${r.q} ${kldText(r.kld)}`);
+    const more = sorted.length > 5 ? `, and ${sorted.length - 5} more` : '';
+    return `${head}: this file was not measured; other files of this model at the same bits, KLD against BF16 (lower is closer): ${shown.join(', ')}${more}.`;
+  }
+  const groups = new Map();
+  for (const r of x.rows) {
+    const k = `${r.repo}|${r.kv ?? ''}`;
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  const sentences = [...groups.values()].map((rs) => {
+    const r0 = rs[0];
+    const who = `${x.same ? 'this file' : `another ${r0.q} build of this model`} (${r0.repo}${r0.kv ? `, ${r0.kv.toUpperCase()} KV cache` : ''})`;
+    const vals = rs
+      .map(
+        (r) => `${r.bench} ${signed(r.points)} (95% interval ${signed(r.lo)} to ${signed(r.hi)})`,
+      )
+      .join('; ');
+    return `${who} against BF16, in points: ${vals}`;
+  });
+  const text = sentences.map((s, i) => (i ? s[0].toUpperCase() + s.slice(1) : s)).join('. ');
+  return `${head}: ${text}.${x.note ? ` ${x.note}` : ''}`;
 }
 
 // ---------- short forms for popovers ----------
