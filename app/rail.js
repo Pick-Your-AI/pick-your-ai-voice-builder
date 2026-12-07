@@ -39,7 +39,7 @@ import {
   sourceButton,
   sourcePop,
 } from './candidate-view.js';
-import { SLOT } from './domain.js';
+import { SLOT, SLOTS, phrases } from './domain.js';
 
 const WIDE = '(min-width: 1200px) and (orientation: landscape)';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -101,12 +101,12 @@ function pickerSwitch(group) {
   const btn = (m, icon, word) =>
     `<button type="button" class="ra rg-vb" data-key="pv-${k}-${m}" data-action="pareto:${m}" aria-pressed="${m === mode}">${iconSvg(icon, 16)}<span>${word}</span></button>`;
   return (
-    `<div class="rg-view" role="group" aria-label="Show the models as" data-key="pv-${k}">` +
+    `<div class="rg-view" role="group" aria-label="Show the models as" data-key="pv-${k}" data-adv>` +
     btn('list', 'simpler', 'List') +
     btn('chart', 'chart', 'Compare on a chart') +
     `</div>` +
     (mode === 'chart'
-      ? `<p class="rg-note" data-key="pv-${k}-n">Each point on the chart is a model: quality against price or memory. Pick one there, or go back to the list.</p>`
+      ? `<p class="rg-note" data-key="pv-${k}-n" data-adv>Each point on the chart is a model: quality against price or memory. Pick one there, or go back to the list.</p>`
       : '')
   );
 }
@@ -280,6 +280,17 @@ const sentences = (parts) =>
     .join('. ');
 /** A name that starts with "Your" reads inside a sentence ("to your own server"). */
 const lcYour = (s) => String(s ?? '').replace(/^Your\b/, 'your');
+/** A pick in short form, for its step chip and "Keep …": without a "Kind: " lead-in. */
+const shortPick = (label) => String(label ?? '').replace(/^[^:]{1,16}:\s+/, '');
+const cap = (s) => String(s ?? '').replace(/^./, (ch) => ch.toUpperCase());
+/** A step's short name ("Machine"): phrasebook step.name.<slot>, else its schema label. */
+const stepName = (slot) =>
+  phrases.has(`step.name.${slot}`)
+    ? phrases.say(`step.name.${slot}`)
+    : cap(SLOT(slot)?.label ?? slot);
+const slotOrder = (id) => SLOTS.findIndex((s) => s.id === id);
+const CHEV = (d) =>
+  `<svg class="pg-ic" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
 /** A part's title without its kind in front ("Engine: llama.cpp", "Context 128K" under Context). */
 const bareTitle = (title, kind) => {
   const t = String(title ?? '');
@@ -450,33 +461,26 @@ export function createRail(
   });
   const body = document.createElement('div');
   body.className = 'rail-body';
-  // Options that run past the rail's foot: a pinned "More" button says so and scrolls on (the
-  // question above them stays pinned, rail.css). A pointer convenience: keys and screen readers
-  // reach every option without it.
-  const more = document.createElement('button');
-  more.type = 'button';
-  more.className = 'rail-more';
-  more.tabIndex = -1;
-  more.setAttribute('aria-hidden', 'true');
-  more.innerHTML =
-    '<span>More</span><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
-  root.replaceChildren(keysHint, keysOnly, body, more);
-  function edges() {
-    const below = root.scrollHeight - root.clientHeight - root.scrollTop > 4;
-    more.classList.toggle('is-on', below);
-    root.classList.toggle('has-more', below);
-    root.classList.toggle('is-scrolled', root.scrollTop > 2);
-  }
-  more.addEventListener('click', () =>
-    root.scrollBy({
-      top: Math.max(80, root.clientHeight * 0.6),
-      behavior: reduceMotion.matches ? 'auto' : 'smooth',
-    }),
-  );
-  root.addEventListener('scroll', edges, { passive: true });
-  const edgeWatch = new ResizeObserver(edges);
-  edgeWatch.observe(root);
-  edgeWatch.observe(body);
+  // The steps so far, one chip each, and the question on screen: any earlier pick is one tap
+  // (or Enter) away (stepsHtml).
+  const steps = document.createElement('nav');
+  steps.className = 'rail-steps';
+  steps.setAttribute('aria-label', phrases.say('ui.steps.label'));
+  // Ways to the rail's other panels (models on this machine, evidence …) when they do not fit
+  // beside the one in front (fit()).
+  const nextBar = document.createElement('div');
+  nextBar.className = 'rail-next';
+  root.replaceChildren(keysHint, keysOnly, steps, body, nextBar);
+  // The rail never scrolls: a list shows the rows that fit and pages through the rest (fit()).
+  new ResizeObserver(() => fit()).observe(root);
+  addEventListener('vb:mode', () => fit());
+  /** Page shown per paged list, by its key: { page, auto } (auto: the page with the current pick). */
+  const pages = new Map();
+  /** Rows on a list's first page at the last fit, by key: a suggestion past them moves first. */
+  const firstPage = new Map();
+  /** The panel brought to the front from the rail's foot (its data-key); null: the first one. */
+  let lead = null;
+  let stepsOpen = false; // the earlier step chips, folded behind "+N" when they need a third line
   // What an export did (a print window, or a download when pop-ups are blocked), said in the page.
   const toastEl = Object.assign(document.createElement('p'), { className: 'rail-toast' });
   toastEl.setAttribute('role', 'status');
@@ -721,6 +725,7 @@ export function createRail(
     meter,
     badge = '',
     label,
+    fact = '',
     current,
     assumed = false,
     hint,
@@ -745,8 +750,11 @@ export function createRail(
     return (
       `<li class="rl" data-key="${esc(key)}">` +
       `<button type="button" class="${cls}" data-action="${esc(item.action)}"${info ? ` data-detail="${esc(key)}" aria-keyshortcuts="I"` : ''} tabindex="-1" aria-label="${esc(label + state)}"${pressed}>` +
-      `<span class="rt-g">${glyphHtml}${statusBadge(item.status)}</span>` +
-      `<span class="rt-t">${main ? `<span class="rt-l${kind === 'row' && String(main).length > 26 ? ' is-long' : ''}" title="${esc(main)}">${mainHtml}</span>` : ''}${sub ? `<span class="rt-s" title="${esc(sub)}">${esc(sub)}</span>` : ''}` +
+      (glyphHtml ? `<span class="rt-g">${glyphHtml}${statusBadge(item.status)}</span>` : '') +
+      `<span class="rt-t">${main ? `<span class="rt-l${kind === 'row' && String(main).length > 26 ? ' is-long' : ''}" title="${esc(main)}">${mainHtml}</span>` : ''}` +
+      // Simple mode's one line (status or fit, speed est.); advanced shows the fuller lines.
+      (fact ? `<span class="rt-f">${esc(fact)}</span>` : '') +
+      `${sub ? `<span class="rt-s" title="${esc(sub)}">${esc(sub)}</span>` : ''}` +
       (meter || badge
         ? `<span class="rt-mb">${
             meter
@@ -761,6 +769,26 @@ export function createRail(
         : '') +
       `</li>`
     );
+  }
+
+  /**
+   * A row's one line in simple mode: its status or fit (shape and word, never colour alone) and its
+   * speed, marked est.; else its own small line.
+   */
+  function factOf(item, bo, sub) {
+    const parts = [];
+    if (item.status)
+      parts.push(`${shapeOf(item.status)} ${String(item.status[1]).replace(/^[✓◐✗?]\s*/, '')}`);
+    else if (bo?.blocked) parts.push('✗ blocked');
+    else if (bo?.fit && FIT_BADGE[bo.fit])
+      parts.push(
+        `${FIT_BADGE[bo.fit][1]} ${(bo.beside && BESIDE_BADGE[bo.fit]) || FIT_BADGE[bo.fit][2]}`,
+      );
+    if (bo?.tps != null) parts.push(`~${fmtTps(bo.tps)} tok/s est.`);
+    else if (/tok\/s/.test(item.speed ?? ''))
+      parts.push(/\best\b/.test(item.speed) ? item.speed : `${item.speed} est.`);
+    if (!parts.length && sub) parts.push(String(sub).split(' · ')[0]);
+    return parts.join(' · ');
   }
 
   function tiles(sec, group) {
@@ -785,10 +813,8 @@ export function createRail(
     };
     const isCurrent = (it) => it.hl && (decided ? (anyNamed ? named(it) : true) : decidedSlot(it));
 
-    // Options the view model holds back (`more`) unfold in place behind a "+N" tile.
-    const unfold = Boolean(sec.more?.length) && unfolded.has(sec.key);
-    let items = unfold ? [...sec.items, ...sec.more] : sec.items;
-    let moreCount = sec.more?.length ?? 0;
+    // Every option is in the list: the pager shows the rows that fit (fit()).
+    let items = [...sec.items, ...(sec.more ?? [])];
     // Two suggestions that are the same build ("fastest" and "lightest" both one model): one row
     // that names both reasons.
     if (sec.type === 'recipes') {
@@ -802,13 +828,16 @@ export function createRail(
           first.sub = [first.sub, it.sub ?? it.tag].filter(Boolean).join(' · ');
       }
       const merged = [...same.values()];
-      const shown = merged.filter((m) => sec.items.some((it) => it.key === m.key));
-      moreCount = merged.length - shown.length;
-      items = unfold ? merged : shown;
+      items = merged;
     }
     const maxGb = Math.max(0, ...items.map((it) => gbOf(it.l2 ?? it.label) ?? 0));
+    // The suggestion leads when it would not be on the first page otherwise (fit()).
+    const room = firstPage.get(sec.key);
+    const si = items.findIndex((it) => /suggest/i.test(it.tag ?? ''));
+    if (room != null && si >= room)
+      items = [items[si], ...items.slice(0, si), ...items.slice(si + 1)];
     let kind = 'row';
-    // Chips become round orbs when every label is a short name ("Qwen models", "32 GB").
+    // Short names ("Qwen models", "32 GB") become a grid of names.
     const orbs = sec.type === 'chips' && items.every((it) => String(it.label).length <= 18);
     const out = items.map((item) => {
       const current = isCurrent(item);
@@ -894,11 +923,12 @@ export function createRail(
         label = `${item.tag ? `${item.tag}: ` : ''}${item.l1}. ${item.l2}`;
         lines = [item.tag, item.l2, ...(tipL ?? [])];
       } else if (orbs) {
-        // short choices of this step: round orbs; a size shows in its ring alone
-        kind = 'orb';
+        // Short choices of this step: a grid of names (no letter avatars); a size keeps its
+        // ring beside the name in advanced mode.
+        kind = 'name';
         const gb = gbOf(item.label);
-        glyphHtml = gb != null ? ringGlyph(gb, maxGb) : letterGlyph(item.label);
-        main = gb != null ? '' : item.label;
+        glyphHtml = gb != null ? ringGlyph(gb, maxGb) : '';
+        main = item.label;
         title = item.label;
         label = item.label;
         lines = [...(tipL ?? [])];
@@ -913,12 +943,13 @@ export function createRail(
             ? `${fmt(raw.gb)} GB file${raw.ramGb > 0 ? ` · ${fmt(raw.ramGb)} GB in RAM` : ''}`
             : '';
         sub = [kv ? kv[1] : '', mem].filter(Boolean).join(' · ');
-        glyphHtml = bitsOf(main) ? recipeGlyph({ bits: bitsOf(main) }) : letterGlyph(main);
+        glyphHtml = bitsOf(main) ? recipeGlyph({ bits: bitsOf(main) }) : '';
         title = item.label;
         label = sentences([item.label, mem]);
         lines = [...(tipL ?? [])];
       }
-      const b = badgeHtml(badgeOf(item, sec));
+      const bo = badgeOf(item, sec);
+      const b = badgeHtml(bo);
       if (b.words) label = sentences([label, b.words]);
       const info = addDetails(item.key, title, lines, [main, sub]);
       return tileHtml({
@@ -931,6 +962,7 @@ export function createRail(
         sub,
         meter,
         badge: b.html,
+        fact: factOf(item, bo, sub),
         label,
         current,
         assumed: current && Boolean(pill?.assumed),
@@ -938,15 +970,7 @@ export function createRail(
         info,
       });
     });
-    if (moreCount > 0 && !unfold) {
-      const n = moreCount;
-      out.push(
-        `<li class="rl rl-more" data-key="${esc(sec.key)}-more">` +
-          `<button type="button" class="rt rt-${kind} rt-more" data-more="${esc(sec.key)}" tabindex="-1" aria-label="Show ${n} more" aria-expanded="false">` +
-          `<span class="rt-g">${glyph(`<text class="g-letter g-more" x="24" y="24">+${n}</text>`)}</span></button></li>`,
-      );
-    }
-    return `<ul class="rg-tiles rg-${kind}s" role="list" data-key="tiles-${esc(sec.key)}" aria-label="${esc(group.headingText || 'Options')}">${out.join('')}</ul>`;
+    return `<ul class="rg-tiles rg-${kind}s" role="list" data-key="tiles-${esc(sec.key)}" data-pg="${esc(sec.key)}" data-pg-kind="options" aria-label="${esc(group.headingText || 'Options')}">${out.join('')}</ul>`;
   }
 
   // ----- action buttons: a step's own tools (remove, close, start over) are icons beside its
@@ -955,8 +979,9 @@ export function createRail(
   /** An icon-only button: its words are the accessible name and the tooltip. */
   const toolHtml = (attrs, glyphId, name, tip = name) =>
     `<button type="button" class="ra ra-ic" ${attrs} aria-label="${esc(name)}" data-tip="${esc(tip)}">${iconSvg(glyphId, 18)}</button>`;
-  function pillHtml({ key, action, label, sr = '', solid, glyphId, pressed }) {
-    const attrs = `data-key="${esc(key)}" data-action="${esc(action)}"`;
+  function pillHtml({ key, action, label, sr = '', solid, glyphId, pressed, adv = false }) {
+    // `adv`: shown in advanced mode only (rail.css).
+    const attrs = `data-key="${esc(key)}" data-action="${esc(action)}"${adv ? ' data-adv' : ''}`;
     if (ICON_ONLY.has(glyphId) && !solid)
       return toolHtml(attrs, glyphId, sr ? `${label} ${sr}` : label);
     return (
@@ -1012,7 +1037,7 @@ export function createRail(
       (extra
         ? `<button type="button" class="rt-i is-inline" data-info="${esc(sec.key)}" aria-label="Details: ${esc(first[1])}" aria-expanded="false">i</button>`
         : '') +
-      `</p><ul class="rs-rows" role="list">${rows}</ul></div>`
+      `</p><ul class="rs-rows" role="list" data-pg="sum-${esc(sec.key)}">${rows}</ul></div>`
     );
   }
 
@@ -1199,10 +1224,77 @@ export function createRail(
     `<div class="rg-head" data-key="hd-${esc(k)}"><h2 class="rg-q"${id ? ` id="${esc(id)}"` : ''} data-key="h-${esc(k)}">${esc(text)}</h2>` +
     (tools.length ? `<div class="rg-tools" data-key="tb-${esc(k)}">${tools.join('')}</div>` : '') +
     `</div>`;
-  const SEP = '<span class="rg-sep" data-key="sep" aria-hidden="true"></span>';
 
-  /** `lead`: tools for the whole rail (the overview button), beside this group's question. */
-  function groupHtml(group, vm, lead = []) {
+  /** Previous / "2 of 5" / More options under a list that does not fit; filled in by fit(). */
+  const pagerHtml = (k) =>
+    `<div class="rg-pager" data-key="pg-${esc(k)}" data-pg-for="${esc(k)}" role="group" aria-label="${esc(phrases.say('ui.page.group'))}" hidden>` +
+    `<button type="button" class="pg-b pg-prev" data-pg-go="-1">${CHEV('M7.5 2.5 4 6l3.5 3.5')}<span class="pg-w"></span></button>` +
+    `<span class="pg-n" aria-live="polite"></span>` +
+    `<button type="button" class="pg-b pg-next" data-pg-go="1"><span class="pg-w"></span>${CHEV('M4.5 2.5 8 6l-3.5 3.5')}</button>` +
+    `</div>`;
+
+  /**
+   * The step bar: one chip per decision so far (schema order), each with its pick in short form;
+   * a pick a change made invalid says "needs a new pick" (icon and words); the question on screen
+   * comes last as the active chip. A chip reopens its question (`focus:<slot>`).
+   */
+  function stepsHtml(vm) {
+    const decided = new Map(vm.left.map((p) => [p.key, p]));
+    const needs = (vm.needsPick ?? []).filter((s) => !decided.has(s) && SLOT(s));
+    const now = overview || vm.explain ? null : (vm.displayed?.[0] ?? null);
+    const ids = [...new Set([...decided.keys(), ...needs])].sort(
+      (a, b) => slotOrder(a) - slotOrder(b),
+    );
+    if (now && !ids.includes(now)) ids.push(now);
+    // Reopened an earlier step: the question it returns to comes last, as "Up next".
+    const upNext =
+      now && decided.has(now) && vm.openStep && !ids.includes(vm.openStep) ? vm.openStep : null;
+    if (upNext) ids.push(upNext);
+    if (!decided.size && !needs.length) return '';
+    const chip = (id) => {
+      const name = stepName(id);
+      const p = decided.get(id);
+      const cur = id === now ? ' aria-current="step"' : '';
+      const cls = `st-b${id === now ? ' is-now' : ''}`;
+      let inner;
+      let attrs;
+      if (p) {
+        attrs = `class="${cls}" data-action="focus:${esc(id)}" title="${esc(p.label)}" aria-label="${esc(phrases.say('ui.steps.change', { name, pick: p.label }))}"`;
+        inner = `<span class="st-v">${esc(shortPick(p.label))}</span>`;
+      } else if (needs.includes(id)) {
+        attrs = `class="${cls} is-need" data-action="focus:${esc(id)}" aria-label="${esc(phrases.say('ui.steps.need_label', { name }))}"`;
+        inner = `<span class="st-v"><span class="st-warn" aria-hidden="true">⚠</span>${esc(phrases.say('ui.steps.need'))}</span>`;
+      } else if (id === upNext) {
+        attrs = `class="${cls} is-next" data-action="close" aria-label="${esc(phrases.say('ui.steps.next_label', { name }))}"`;
+        inner = `<span class="st-v">${esc(phrases.say('ui.steps.next'))}</span>`;
+      } else {
+        attrs = `class="${cls}" data-st-now aria-label="${esc(phrases.say('ui.steps.current', { name }))}"`;
+        inner = `<span class="st-v">${esc(phrases.say('ui.steps.now'))}</span>`;
+      }
+      return `<li class="st" data-key="st-${esc(id)}"><button type="button" ${attrs}${cur} tabindex="-1"><span class="st-k">${esc(name)}</span>${inner}</button></li>`;
+    };
+    return (
+      `<ol class="st-list" role="list">` +
+      // The first decision stays in view; the ones after it fold behind "+N" when they need
+      // more lines than the rail gives the bar (fit()).
+      ids
+        .map(chip)
+        .map((html, i) =>
+          i === 0
+            ? html +
+              `<li class="st st-fold" data-key="st-fold" hidden><button type="button" class="st-b st-more" data-steps-fold aria-expanded="false" tabindex="-1"></button></li>`
+            : html,
+        )
+        .join('') +
+      (decided.size
+        ? `<li class="st st-ovl" data-key="st-ov" data-adv><button type="button" class="st-b st-ov" data-ov="open" aria-label="${esc(phrases.say('ui.steps.overview'))}" data-tip="${esc(phrases.say('ui.steps.overview'))}" tabindex="-1">${iconSvg('overview', 16)}</button></li>`
+        : '') +
+      `</ol>`
+    );
+  }
+
+  /** One question (or panel) of the view model: its heading, tools, options and pager. */
+  function groupHtml(group, vm) {
     const pills = new Map(vm.left.map((p) => [p.key, p]));
     const { key, slot, sections } = group;
     group.pill = pills.get(slot) ?? null;
@@ -1229,6 +1321,8 @@ export function createRail(
         const own = ownOf(sec);
         return sec.items.filter((it) => it.action && !own.includes(it));
       });
+    // A step reopened from the step bar: "Keep <pick>" goes back without a change; removing the
+    // answer is an advanced tool.
     if (focused)
       actions = [
         {
@@ -1236,8 +1330,15 @@ export function createRail(
           action: group.pill.action,
           label: 'Remove',
           sr: group.pill.label,
+          adv: true,
         },
-        { key: `${slot}-close`, action: 'close', label: 'Close' },
+        {
+          key: `${slot}-keep`,
+          action: 'close',
+          label: phrases.say('ui.steps.keep', { pick: shortPick(group.pill.label) }),
+          icon: 'back',
+          toggle: false,
+        },
         ...actions,
       ];
     let tools = [];
@@ -1257,6 +1358,7 @@ export function createRail(
           solid: a.solid,
           glyphId,
           pressed: toggle ? Boolean(a.hl) : null,
+          adv: a.adv,
         }),
       );
     }
@@ -1265,13 +1367,12 @@ export function createRail(
     if (topic)
       tools = [
         toolHtml(
-          `data-key="kx-${esc(slot)}" data-action="explain:${esc(topic.id)}"`,
+          `data-key="kx-${esc(slot)}" data-adv data-action="explain:${esc(topic.id)}"`,
           'help',
           `Explain: ${topic.title}`,
         ),
         ...tools,
       ];
-    if (lead.length) tools = [...tools, ...(tools.length ? [SEP] : []), ...lead];
     const bar = words.length
       ? `<div class="rg-acts" data-key="acts-${esc(key)}">${words.join('')}</div>`
       : '';
@@ -1292,6 +1393,15 @@ export function createRail(
         close();
         s += html;
       }
+    };
+    // The group's lists (or rows) page together through what does not fit (fit()); the pager
+    // follows the last of them and carries the first one's key.
+    let paged = null;
+    const MARK = '<!--pg-->';
+    const addPaged = (html, own = true) => {
+      const pg = /data-pg="([^"]+)"/.exec(html ?? '')?.[1];
+      add(pg ? html + MARK : html, own);
+      paged ??= pg ?? null;
     };
     // The model question drawn as a chart (pareto.js, beside the rail): its tiles stay off the
     // rail while the chart is the view; the List switch brings them back.
@@ -1314,23 +1424,28 @@ export function createRail(
           add(
             `<p class="rg-note${sec.cls === 'warn' ? ' is-warn' : ''}" data-key="n-${esc(k)}">${esc(sec.text)}</p>`,
           );
-      } else if (sec.type === 'summary') add(summaryHtml({ ...sec, key: k }), false);
+      } else if (sec.type === 'summary') addPaged(summaryHtml({ ...sec, key: k }), false);
       else if (sec.type === 'table') add(tableHtml({ ...sec, key: k }), false);
       else if (sec.type === 'datasheet') add(sheetButtons(sec, k), false);
       else if (sec.type === 'members') add(membersHtml({ ...sec, key: k }), false);
       else if (sec.type === 'membersFit') add(mixFitHtml({ ...sec, key: k }), false);
       else if (sec.type === 'chips') {
         const own = ownOf(sec);
-        if (own.length && !charted) add(tiles({ ...sec, key: k, items: own }, group));
+        if (own.length && !charted) addPaged(tiles({ ...sec, key: k, items: own }, group));
       } else if (sec.items && !(charted && sec.type === 'models'))
-        add(tiles({ ...sec, key: k }, group));
+        addPaged(tiles({ ...sec, key: k }, group));
     });
     // The step that chooses among the shortlist: its cards under its question.
     const cards = hasCards(vm.routes) && slot === shortlistSlot(vm.routes);
     if (!(focused && heading)) add(bar, cards);
-    if (cards) add(shortlistList(vm.routes, vm.detail ?? 2));
+    if (cards) addPaged(shortlistList(vm.routes, vm.detail ?? 2));
     close();
-    return `<section class="rg${focused ? ' is-focused' : ''}" data-key="g-${esc(key)}" data-slot="${esc(slot)}">${s}</section>`;
+    if (paged) {
+      const at = s.lastIndexOf(MARK);
+      s = s.slice(0, at) + pagerHtml(paged) + s.slice(at + MARK.length);
+    }
+    s = s.replaceAll(MARK, '');
+    return `<section class="rg${focused ? ' is-focused' : ''}" data-key="g-${esc(key)}" data-slot="${esc(slot)}"${heading ? ' data-q' : ''} data-title="${esc(group.headingText)}">${s}</section>`;
   }
 
   function railHtml(vm) {
@@ -1353,21 +1468,7 @@ export function createRail(
     const note = vm.note
       ? `<p class="rail-note is-warn" role="status" data-key="note-${esc(vm.note)}"><span aria-hidden="true">⚠ </span>${esc(vm.note)}</p>`
       : '';
-    // The way into the overview, once something is decided, and into the Explain index: beside
-    // the first question.
-    const open = [
-      toolHtml('data-key="kx-open" data-action="explain:index"', 'help', vm.explainOpen ?? ''),
-      vm.left.length
-        ? toolHtml(
-            'data-key="ov-open" data-ov="open"',
-            'overview',
-            'Overview of your build',
-            'Overview',
-          )
-        : '',
-    ].join('');
-    const first = groups.findIndex((g) => g.sections.some((s) => s.type === 'heading'));
-    const top = first < 0 ? `<div class="rail-top" data-key="ov-top">${open}</div>` : '';
+    // "Explain a term" sits in the dock's More menu and the overview at the step bar's end.
     // A shortlist whose step has no question on screen gets its own group, first.
     const r = vm.routes;
     const own =
@@ -1379,10 +1480,10 @@ export function createRail(
     // The Chart / List switch goes under the first model question on screen.
     const picker = vm.picker ? groups.find((g) => PICKER_SLOTS.has(g.slot)) : null;
     if (picker) picker.picker = vm.picker;
-    const html = groups.map((g, i) => groupHtml(g, vm, i === first ? [open] : []));
+    const html = groups.map((g) => groupHtml(g, vm));
     const at = own ? -1 : groups.findIndex((g) => hasCards(r) && g.slot === shortlistSlot(r));
     if (at >= 0) html.splice(at + 1, 0, panels);
-    return explainHtml(vm.explain) + top + note + own + (at < 0 ? panels : '') + html.join('');
+    return explainHtml(vm.explain) + note + own + (at < 0 ? panels : '') + html.join('');
   }
 
   // ----- Explain panel: a concept at the speaker's detail level, what it means for this build,
@@ -1402,24 +1503,28 @@ export function createRail(
       toolHtml('data-key="kx-close" data-action="close"', 'close', L.close),
     ];
     let s = headHtml('kx', L.heading, tools, `${uid}-kx-h`);
+    // Its blocks page like options when they do not fit (fit()).
+    const blocks = [];
     if (!x.id) {
       s += `<p class="rg-note" data-key="kx-n">${esc(L.index)}</p>`;
       for (const cat of x.index)
-        s +=
-          `<h3 class="kx-h" data-key="kx-h-${esc(cat.key)}">${esc(cat.label)}</h3>` +
-          `<div class="kx-chips" data-key="kx-l-${esc(cat.key)}">${cat.items.map(chip).join('')}</div>`;
+        blocks.push(
+          `<h3 class="kx-h">${esc(cat.label)}</h3>` +
+            `<div class="kx-chips">${cat.items.map(chip).join('')}</div>`,
+        );
     } else {
-      s +=
-        `<p class="kx-cat" data-key="kx-cat">${esc(x.category)} · <span>${esc(L.level)}</span></p>` +
-        x.texts.map((t, i) => `<p class="kx-p" data-key="kx-p${i}">${esc(t)}</p>`).join('');
+      s += `<p class="kx-cat" data-key="kx-cat">${esc(x.category)} · <span>${esc(L.level)}</span></p>`;
+      blocks.push(...x.texts.map((t) => `<p class="kx-p">${esc(t)}</p>`));
       if (x.build.length)
-        s +=
-          `<h3 class="kx-h" data-key="kx-hb">${esc(L.yourBuild)}</h3>` +
-          `<ul class="kx-build" data-key="kx-b">${x.build.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+        blocks.push(
+          `<h3 class="kx-h">${esc(L.yourBuild)}</h3>` +
+            `<ul class="kx-build">${x.build.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`,
+        );
       if (x.related.length)
-        s +=
-          `<h3 class="kx-h" data-key="kx-hr">${esc(L.related)}</h3>` +
-          `<div class="kx-chips" data-key="kx-r">${x.related.map(chip).join('')}</div>`;
+        blocks.push(
+          `<h3 class="kx-h">${esc(L.related)}</h3>` +
+            `<div class="kx-chips">${x.related.map(chip).join('')}</div>`,
+        );
       const src = x.sources
         .map((v) => {
           const web = /^https:\/\//.test(v.url);
@@ -1430,8 +1535,16 @@ export function createRail(
           return `<li>${link} <span class="kx-when">${esc(v.checkedText)}</span></li>`;
         })
         .join('');
-      s += `<details class="kx-src" data-key="kx-s"><summary>${esc(L.sources)} (${x.sources.length})</summary><ul>${src}</ul></details>`;
+      blocks.push(
+        `<details class="kx-src"><summary>${esc(L.sources)} (${x.sources.length})</summary><ul>${src}</ul></details>`,
+      );
     }
+    const pg = `kx-${x.id ?? 'index'}`;
+    s +=
+      `<div class="kx-pg" data-key="kx-pg" data-pg="${esc(pg)}" data-pg-kind="other">` +
+      blocks.map((b, i) => `<div class="kx-blk" data-key="kx-b${i}">${b}</div>`).join('') +
+      `</div>` +
+      pagerHtml(pg);
     return `<section class="rg rg-kx" data-key="g-kx-${esc(x.id ?? 'index')}" aria-labelledby="${uid}-kx-h">${s}</section>`;
   }
 
@@ -1674,7 +1787,7 @@ export function createRail(
     return (
       (r.shortlist.length
         ? `<p class="rg-note" data-key="sl-note">A shortlist, sorted by cost at your use, then name. Not a ranking.</p>` +
-          `<ul class="sl-list" role="list" data-key="sl-list" aria-label="Shortlist">${r.shortlist.map((cand) => cardHtml(cand, r, mixed, detail)).join('')}</ul>`
+          `<ul class="sl-list" role="list" data-key="sl-list" data-pg="sl-list" data-pg-kind="other" aria-label="Shortlist">${r.shortlist.map((cand) => cardHtml(cand, r, mixed, detail)).join('')}</ul>`
         : `<p class="rg-note is-warn" data-key="sl-none" role="status"><span aria-hidden="true">? </span>No option is confirmed to have everything you must have.</p>`) +
       (nc.length
         ? `<h3 class="sl-h" data-key="sl-nc-h">Listed apart: not confirmed</h3>` +
@@ -1698,6 +1811,7 @@ export function createRail(
     `<section class="rg rg-sl" data-key="g-shortlist" data-slot="shortlist">` +
     headHtml('sl', 'Your shortlist', []) +
     shortlistList(r, detail) +
+    (r.shortlist.length ? pagerHtml('sl-list') : '') +
     `</section>`;
 
   // ----- evidence, hybrid legs, capacity and facility (teams, regulated, on-prem, hybrid) -----
@@ -1933,7 +2047,6 @@ export function createRail(
   let entered = [];
   let leaving = 0;
   let refocus = false; // focus sat in a tile that left: hand it to the new step
-  let lastPrimary = null; // the question the rail last scrolled to
 
   function leave(el) {
     if (el.contains(document.activeElement)) refocus = true;
@@ -2011,14 +2124,7 @@ export function createRail(
     const list = tile.closest('.rg-tiles');
     for (const t of list.querySelectorAll(':scope > .rl > .rt')) t.tabIndex = t === tile ? 0 : -1;
     tile.focus(focusOptions);
-    // Clear of the question pinned above it and of the "More" button at the foot.
-    const head = tile.closest('.rg-pin')?.querySelector('.rg-head');
-    tile.style.scrollMargin = `${head ? head.offsetHeight + 8 : 8}px 0 44px`;
-    tile.scrollIntoView({
-      block: 'nearest',
-      inline: 'nearest',
-      behavior: reduceMotion.matches ? 'auto' : 'smooth',
-    });
+    if (overview && tile.dataset.part) showPart(tile.dataset.part);
   }
 
   // ---------- details popover ----------
@@ -2093,38 +2199,26 @@ export function createRail(
 
   // ---------- overview ----------
   let lastVm = null;
-  /** { parts, selected } while the overview is shown; null shows the open questions. */
+  /** { parts, shown } while the overview is shown (shown: the part the figure glides to); null
+   *  shows the open questions. */
   let overview = null;
-  /** Sections whose held-back options are unfolded (their "+N" tile was used), by section key. */
-  const unfolded = new Set();
 
+  /** The build's parts, each a button that reopens its question: the step bar's long form. */
   function overviewHtml() {
-    const { parts, selected } = overview;
-    const items = parts.map((p) => {
+    const items = overview.parts.map((p) => {
       const kind = kindOf(p);
-      const kindLabel = KIND_LABEL[kind] ?? '';
-      const open = p.slot === selected;
-      const id = `${uid}-ov-${p.slot}`;
-      const lines = (p.lines ?? [])
-        .filter(Boolean)
-        .map((text) => {
-          const kv = KV.exec(text);
-          return kv
-            ? `<li class="rp-kv"><span class="rp-k">${esc(kv[1])}</span><span>${esc(kv[2])}</span></li>`
-            : `<li class="rp-x">${esc(text)}</li>`;
-        })
-        .join('');
+      const kindLabel = KIND_LABEL[kind] ?? stepName(p.slot);
       // The part's own words without its kind repeated ("Engine: llama.cpp" under "Engine").
       const name = bareTitle(p.title, kindLabel);
-      const label = `${kindLabel ? `${kindLabel}: ` : ''}${name}.${open ? ' Shown on the build; description below.' : ''}`;
+      const key = `ov-${p.slot}`;
+      // Its facts (estimates marked) are in the details: hover, focus, the I key or long-press.
+      const info = addDetails(key, p.title, p.lines ?? [], [name]);
+      const label = phrases.say('ui.steps.change', { name: kindLabel, pick: name });
       return (
-        `<li class="rl ov-part${open ? ' is-open' : ''}" data-key="ov-${esc(p.slot)}">` +
-        `<button type="button" class="rt rt-row rt-part${open ? ' is-current' : ''}" data-part="${esc(p.slot)}" tabindex="-1" aria-controls="${esc(id)}" aria-label="${esc(label)}"${open ? ' aria-current="true"' : ''}>` +
+        `<li class="rl ov-part" data-key="${esc(key)}">` +
+        `<button type="button" class="rt rt-row rt-part" data-part="${esc(p.slot)}" data-action="focus:${esc(p.slot)}"${info ? ` data-detail="${esc(key)}" aria-keyshortcuts="I"` : ''} tabindex="-1" aria-label="${esc(label)}">` +
         `<span class="rt-g">${partGlyph(p, kind)}</span>` +
-        `<span class="rt-t"><span class="rt-l">${esc(name)}</span>${kindLabel ? `<span class="rt-s">${esc(kindLabel)}</span>` : ''}` +
-        `${open ? `<span class="mk mk-cur">${DOT}on the build</span>` : ''}</span></button>` +
-        `<div class="ov-desc" id="${esc(id)}" role="region" aria-label="${esc(p.title)}"><div class="ov-in">` +
-        `<p class="ov-t">${esc(p.title)}</p><ul class="rp-l" role="list">${lines}</ul></div></div></li>`
+        `<span class="rt-t"><span class="rt-l">${esc(name)}</span><span class="rt-f">${esc(kindLabel)}</span></span></button></li>`
       );
     });
     return (
@@ -2135,39 +2229,31 @@ export function createRail(
         [toolHtml('data-key="ov-back" data-ov="back"', 'back', 'Back to choices')],
         `${uid}-ov-h`,
       ) +
-      `<p class="rg-note" data-key="ov-n">Pick a part to see it on the build.</p>` +
-      `<ul class="rg-tiles rg-rows ov-list" role="list" data-key="ov-list" aria-label="Parts of your build">${items.join('')}</ul></section>`
+      `<ul class="rg-tiles rg-rows ov-list" role="list" data-key="ov-list" data-pg="ov-list" data-pg-kind="other" aria-label="Parts of your build">${items.join('')}</ul>` +
+      pagerHtml('ov-list') +
+      `</section>`
     );
   }
 
   const partTile = (slot) => body.querySelector(`[data-part="${CSS.escape(slot)}"]`);
-  function setSelected(slot) {
-    if (!overview || overview.selected === slot) return;
-    overview.selected = slot;
-    render();
+  /** Glide the figure to a part while it is hovered or focused in the overview. */
+  function showPart(slot) {
+    if (!overview || overview.shown === slot) return;
+    overview.shown = slot;
     onFocusPart(slot);
-    if (!slot) return;
-    // Once the description has opened, keep the part and its words in view.
-    setTimeout(
-      () =>
-        partTile(slot)
-          ?.closest('.rl')
-          ?.scrollIntoView({
-            block: 'nearest',
-            behavior: reduceMotion.matches ? 'auto' : 'smooth',
-          }),
-      reduceMotion.matches ? 0 : 460,
-    );
   }
 
   function leaveOverview({ notify }) {
     if (!overview) return;
     const had = root.contains(document.activeElement);
-    const selected = overview.selected;
+    const shown = overview.shown;
     overview = null;
-    if (selected) onFocusPart(null);
+    if (shown) onFocusPart(null);
     render();
-    if (had) body.querySelector('[data-ov="open"]')?.focus({ preventScroll: true });
+    if (had)
+      (steps.querySelector('[data-ov="open"]') ?? body.querySelector('.rt[tabindex="0"]'))?.focus({
+        preventScroll: true,
+      });
     if (notify) onOverviewClose();
   }
 
@@ -2176,18 +2262,13 @@ export function createRail(
     if (!parts) return leaveOverview({ notify: false });
     const entering = !overview;
     const had = root.contains(document.activeElement);
-    let selected = overview?.selected ?? null;
-    if (selected && !parts.some((p) => p.slot === selected)) {
-      selected = null;
-      onFocusPart(null);
-    }
-    overview = { parts, selected };
-    if (entering) lastPrimary = null;
+    overview = { parts, shown: overview?.shown ?? null };
+    if (entering) lead = null;
     render();
     if (entering && had)
-      (partTile(selected ?? parts[0]?.slot ?? '') ?? body.querySelector('[data-ov="back"]'))?.focus(
-        { preventScroll: true },
-      );
+      (partTile(parts[0]?.slot ?? '') ?? body.querySelector('[data-ov="back"]'))?.focus({
+        preventScroll: true,
+      });
   }
 
   // ---------- events ----------
@@ -2208,32 +2289,28 @@ export function createRail(
       exportSheet(sheet.dataset.export);
       return;
     }
-    const more = e.target.closest('[data-more]');
-    if (more) {
+    const go = e.target.closest('[data-pg-go]');
+    if (go) {
       e.preventDefault();
-      hide();
-      const list = more.closest('.rg-tiles');
-      const before = new Set([...list.querySelectorAll('.rt[data-action]')]);
-      unfolded.add(more.dataset.more);
-      render();
-      // Focus goes to the first option that just appeared, where the "+N" tile was.
-      const first = [...list.querySelectorAll('.rt[data-action]')].find((t) => !before.has(t));
-      // From a tap the details stay closed; from the keyboard (no pointer: detail 0) they open.
-      if (first) moveTo(first, { focusVisible: e.detail === 0 });
+      if (go.getAttribute('aria-disabled') === 'true') return;
+      pageBy(go.closest('[data-pg-for]').dataset.pgFor, Number(go.dataset.pgGo));
       return;
     }
     const ov = e.target.closest('[data-ov]');
     if (ov) {
       e.preventDefault();
       hide();
-      if (ov.dataset.ov === 'open') onOverview();
-      else leaveOverview({ notify: true });
+      leaveOverview({ notify: true });
       return;
     }
+    // A part of the build reopens its question, like its chip in the step bar.
     const part = e.target.closest('[data-part]');
     if (part) {
       e.preventDefault();
-      setSelected(overview?.selected === part.dataset.part ? null : part.dataset.part);
+      hide();
+      const rect = part.getBoundingClientRect();
+      leaveOverview({ notify: true });
+      onAction(part.dataset.action, rect);
       return;
     }
     const src = e.target.closest('[data-src]');
@@ -2279,33 +2356,10 @@ export function createRail(
       hide();
       return;
     }
-    // Overview: arrows move and show that part; Escape folds the description away.
-    if (overview) {
-      if (e.key === 'Escape' && overview.selected) {
-        e.preventDefault();
-        const slot = overview.selected;
-        setSelected(null);
-        partTile(slot)?.focus();
-        return;
-      }
-      const part = e.target.closest('[data-part]');
-      if (part) {
-        const list = [...part.closest('.rg-tiles').querySelectorAll(':scope > .rl > .rt')];
-        const i = list.indexOf(part);
-        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-        const j = step
-          ? (i + step + list.length) % list.length
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? list.length - 1
-              : null;
-        if (j == null) return;
-        e.preventDefault();
-        moveTo(list[j]);
-        setSelected(list[j].dataset.part);
-        return;
-      }
+    if (e.key === 'Escape' && overview) {
+      e.preventDefault();
+      leaveOverview({ notify: true });
+      return;
     }
     if (!tile) return;
     if (e.key === 'i' || e.key === 'I' || e.key === '?') {
@@ -2313,14 +2367,42 @@ export function createRail(
       toggle(tile.dataset.detail, tile);
       return;
     }
-    const list = [...tile.closest('.rg-tiles').querySelectorAll(':scope > .rl > .rt')];
+    // The group's lists page together (pageIn): arrows run through all of this page's options.
+    const group = tile.closest('.rg') ?? tile.closest('.rg-tiles');
+    const key = group.querySelector('.rg-pager')?.dataset.pgFor;
+    const lists = tile.closest('[data-pg]')
+      ? [...group.querySelectorAll('.rg-tiles[data-pg]')]
+      : [tile.closest('.rg-tiles')];
+    const shown = () =>
+      lists.flatMap((l) => [...l.querySelectorAll(':scope > .rl:not([hidden]) > .rt')]);
+    const list = shown();
     const i = list.indexOf(tile);
+    // Turn the page (wrapping from the last to the first) and land on its first or last option.
+    const turn = (delta, at, wrap) => {
+      if (!key || !pageBy(key, delta, wrap)) return false;
+      const now = shown();
+      const t = at === 'last' ? now.at(-1) : now[0];
+      if (t) moveTo(t);
+      return true;
+    };
+    if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      turn(e.key === 'PageDown' ? 1 : -1, 'first', false);
+      return;
+    }
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     let j = null;
-    // In a grid (round tiles in rows) up and down move by row, to the nearest tile in the column.
+    // In a grid (names in rows) up and down move by row, to the nearest tile in the column.
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') j = verticalOf(list, i, step);
-    if (j == null && step) j = (i + step + list.length) % list.length;
-    else if (e.key === 'Home') j = 0;
+    if (j == null && step) {
+      j = i + step;
+      // Past a page's first or last option the arrows turn the page.
+      if (j < 0 || j >= list.length) {
+        e.preventDefault();
+        if (turn(step, step > 0 ? 'first' : 'last', true)) return;
+        j = (j + list.length) % list.length;
+      }
+    } else if (e.key === 'Home') j = 0;
     else if (e.key === 'End') j = list.length - 1;
     if (j == null) return;
     e.preventDefault();
@@ -2370,6 +2452,7 @@ export function createRail(
     for (const t of tile.closest('.rg-tiles').querySelectorAll(':scope > .rl > .rt'))
       t.tabIndex = t === tile ? 0 : -1;
     if (tile.matches(':focus-visible')) show(tile.dataset.detail, tile, false);
+    if (overview && tile.dataset.part) showPart(tile.dataset.part);
   });
   body.addEventListener('focusout', (e) => {
     if (!pinned && e.target.closest('.rt')) hide();
@@ -2392,6 +2475,8 @@ export function createRail(
   });
   body.addEventListener('pointerover', (e) => {
     if (e.pointerType === 'mouse' && !still) hoverTile(e.target.closest('.rt'));
+    const part = overview && e.target.closest('[data-part]');
+    if (part) showPart(part.dataset.part);
   });
   document.addEventListener(
     'pointermove',
@@ -2443,6 +2528,299 @@ export function createRail(
   });
   root.addEventListener('scroll', () => !pop.hidden && place(), { capture: true, passive: true });
   addEventListener('resize', () => !pop.hidden && place(), { passive: true });
+
+  // ---------- step bar and the rail's foot ----------
+  /** Focus the options of the question in front (its roving tile), else its first control. */
+  const focusOptions = () => {
+    const shown = (el) => !el.closest('[hidden], .leaving');
+    (
+      [...body.querySelectorAll('.rt[tabindex="0"]')].find(shown) ??
+      [...body.querySelectorAll('.rg button')].find(shown)
+    )?.focus({ preventScroll: true });
+  };
+  steps.addEventListener('click', (e) => {
+    const b = e.target.closest('.st-b');
+    if (!b) return;
+    e.preventDefault();
+    hide();
+    if (b.hasAttribute('data-steps-fold')) {
+      stepsOpen = !stepsOpen;
+      fit();
+      return;
+    }
+    if (b.dataset.ov === 'open') return onOverview();
+    if (overview) leaveOverview({ notify: true });
+    // The active chip: its question is already in front; go to its options.
+    if (b.hasAttribute('data-st-now')) return focusOptions();
+    onAction(b.dataset.action, b.getBoundingClientRect());
+  });
+  // One tab stop for the step bar; arrows (Home, End) move between its chips.
+  steps.addEventListener('keydown', (e) => {
+    const b = e.target.closest('.st-b');
+    if (!b) return;
+    const all = [...steps.querySelectorAll('.st-b')].filter((c) => c.offsetParent);
+    const i = all.indexOf(b);
+    const j =
+      { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1 }[e.key] ??
+      (e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null);
+    if (j == null) return;
+    e.preventDefault();
+    const t = all[(j + all.length) % all.length];
+    for (const c of all) c.tabIndex = c === t ? 0 : -1;
+    t.focus();
+  });
+  nextBar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lead]');
+    if (!b) return;
+    hide();
+    lead = b.dataset.lead;
+    fit();
+    focusOptions();
+  });
+
+  // An opened <details> (an Explain panel's sources) changes what fits.
+  body.addEventListener('toggle', () => fit(), true);
+
+  let stepsLast = null;
+  /** Draw the step bar; focus stays on the chip it was on (by key). */
+  function renderSteps() {
+    const html = lastVm ? stepsHtml(lastVm) : '';
+    if (html === stepsLast) return;
+    stepsLast = html;
+    const had = steps.contains(document.activeElement)
+      ? document.activeElement.closest('.st')?.dataset.key
+      : null;
+    steps.innerHTML = html;
+    steps.hidden = !html;
+    const back = had && steps.querySelector(`[data-key="${CSS.escape(had)}"] .st-b`);
+    const home = back || steps.querySelector('.st-b[aria-current]');
+    if (home) home.tabIndex = 0;
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  // ---------- fitting: the rail never scrolls ----------
+  const over = () => body.scrollHeight > body.clientHeight + 1;
+  let fitting = false;
+  let promote = false; // a suggestion past the first page: draw it first (tiles())
+  let nextLast = '';
+  /**
+   * Fit the rail to its height: earlier step chips fold behind "+N" past two lines; the panel in
+   * front shows the rows of its list that fit, with a pager for the rest; other panels show only
+   * when they fit too (advanced), else as a way to them at the foot.
+   */
+  function fit() {
+    if (fitting || !root.isConnected || !body.clientHeight) return;
+    fitting = true;
+    // Rows on their way out (leave animation) take no room.
+    root.classList.add('is-fitting');
+    try {
+      fitSteps();
+      fitBody();
+    } finally {
+      root.classList.remove('is-fitting');
+      fitting = false;
+    }
+    if (promote) {
+      promote = false;
+      render();
+    }
+  }
+
+  function fitSteps() {
+    const fold = steps.querySelector('.st-fold');
+    if (!fold) return;
+    const chips = [...steps.querySelectorAll('.st:not(.st-fold)')];
+    for (const li of chips) li.hidden = false;
+    fold.hidden = true;
+    const rows = () =>
+      new Set([fold, ...chips].filter((li) => li.offsetParent).map((li) => li.offsetTop)).size;
+    const foldable = chips.filter(
+      (li, i) =>
+        i > 0 && !li.querySelector('.is-now, .is-need, .is-next') && !li.hasAttribute('data-adv'),
+    );
+    let n = 0;
+    // Two lines of chips on a wide rail, one on a phone; earlier chips fold behind "+N".
+    const most = root.clientWidth < 520 ? 1 : 2;
+    if (rows() > most) {
+      fold.hidden = false;
+      if (!stepsOpen) while (rows() > most && n < foldable.length - 1) foldable[n++].hidden = true;
+    } else stepsOpen = false;
+    // Nothing left to fold (only the first chip and the active ones): no "+0".
+    if (!stepsOpen && !n) fold.hidden = true;
+    const b = fold.firstElementChild;
+    b.textContent = stepsOpen ? '−' : `+${n}`;
+    b.setAttribute(
+      'aria-label',
+      stepsOpen ? phrases.say('ui.steps.fewer') : phrases.say('ui.steps.earlier', { n }),
+    );
+    b.setAttribute('aria-expanded', String(stepsOpen));
+    // The tab stop stays on a chip that is shown.
+    const shown = [...steps.querySelectorAll('.st-b')].filter((c) => c.offsetParent);
+    if (shown.length && !shown.some((c) => c.tabIndex === 0)) {
+      for (const c of steps.querySelectorAll('.st-b')) c.tabIndex = -1;
+      (shown.find((c) => c.hasAttribute('aria-current')) ?? shown.at(-1)).tabIndex = 0;
+    }
+  }
+
+  function fitBody() {
+    const groups = [...body.children].filter(
+      (g) => g.classList.contains('rg') && !g.classList.contains('leaving'),
+    );
+    for (const g of groups) g.hidden = false;
+    const front = groups.find((g) => g.dataset.key === lead) ?? groups[0];
+    if (front === groups[0]) lead = null;
+    const others = groups.filter((g) => g !== front);
+    for (const g of others) g.hidden = true;
+    // Simple mode: one question at a time; panels that are not questions keep a way to them.
+    const adv = document.documentElement.dataset.mode === 'advanced';
+    const linkable = (g) => adv || !g.hasAttribute('data-q') || g === groups[0];
+    const foot = (list) => {
+      const html = list
+        .map((g) => {
+          const title =
+            g.dataset.title ||
+            g.querySelector('.rg-q, .rs-title')?.textContent.trim() ||
+            g.getAttribute('aria-label') ||
+            '';
+          if (!title) return '';
+          const word = groups.indexOf(g) < groups.indexOf(front) ? 'ui.next.back' : 'ui.next.panel';
+          return `<button type="button" class="rail-link" data-lead="${esc(g.dataset.key)}">${esc(phrases.say(word, { title }))}${CHEV('M4.5 2.5 8 6l-3.5 3.5')}</button>`;
+        })
+        .join('');
+      if (html === nextLast) return;
+      nextLast = html;
+      nextBar.innerHTML = html;
+      nextBar.hidden = !html;
+    };
+    foot(others.filter(linkable));
+    if (front) pageIn(front);
+    if (!adv) return;
+    for (const g of others) {
+      g.hidden = false;
+      if (over()) {
+        g.hidden = true;
+        break;
+      }
+    }
+    foot(others.filter((g) => g.hidden && linkable(g)));
+  }
+
+  /**
+   * Page a panel's lists (or rows) together: as many whole rows as fit, the pager for the rest.
+   * Pages break between rows; a suggestion past the first page moves to the front of its list.
+   */
+  function pageIn(g) {
+    const lists = [...g.querySelectorAll('[data-pg]')].filter((l) => !l.closest('.leaving'));
+    if (!lists.length) return;
+    const key = lists[0].dataset.pg;
+    const pager = g.querySelector(`.rg-pager[data-pg-for="${CSS.escape(key)}"]`);
+    const items = lists.flatMap((l) =>
+      [...l.children].filter((el) => !el.classList.contains('leaving')),
+    );
+    for (const it of items) it.hidden = false;
+    if (pager) pager.hidden = true;
+    let st = pages.get(key);
+    if (!st) pages.set(key, (st = { page: 0, auto: true, count: 1 }));
+    if (!pager || items.length < 2 || !over()) {
+      st.count = 1;
+      st.page = 0;
+      return;
+    }
+    pager.hidden = false;
+    // Items side by side (a grid of names) share a row.
+    const rows = [];
+    items.forEach((it, i) => {
+      const r = it.getBoundingClientRect();
+      const last = rows.at(-1);
+      if (last && Math.abs(r.top - last.top) < 2) last.bottom = Math.max(last.bottom, r.bottom);
+      else rows.push({ start: i, top: r.top, bottom: r.bottom });
+    });
+    const budget = rows.at(-1).bottom - rows[0].top - (body.scrollHeight - body.clientHeight) - 1;
+    const starts = [0];
+    let top = rows[0].top;
+    for (const row of rows.slice(1))
+      if (row.bottom - top > budget) {
+        starts.push(row.start);
+        top = row.top;
+      }
+    const count = starts.length;
+    const room = starts[1] ?? items.length;
+    for (const l of lists) {
+      const own = [...l.children];
+      const first = own.filter((el) => items.indexOf(el) < room).length;
+      if (l.dataset.pgKind === 'options') {
+        const si = own.findIndex((it) => it.querySelector('.mk-sugg'));
+        if (si >= first && firstPage.get(l.dataset.pg) !== first) promote = true;
+      }
+      firstPage.set(l.dataset.pg, first);
+    }
+    // Until the pages are turned by hand, the page with the current pick (or the one heard).
+    if (st.auto) {
+      const cur = items.findIndex((it) => it.querySelector('.is-current'));
+      const at = cur >= 0 ? cur : items.findIndex((it) => it.querySelector('.is-hint'));
+      st.page = at >= 0 ? starts.findLastIndex((s) => s <= at) : 0;
+    }
+    st.count = count;
+    st.page = Math.max(0, Math.min(count - 1, st.page));
+    const from = starts[st.page];
+    const to = starts[st.page + 1] ?? items.length;
+    items.forEach((it, i) => (it.hidden = i < from || i >= to));
+    const kind = lists.some((l) => l.dataset.pgKind === 'options') ? 'options' : 'other';
+    const n = st.page + 1;
+    const prev = pager.querySelector('.pg-prev');
+    const next = pager.querySelector('.pg-next');
+    const pw = phrases.say(`ui.page.prev.${kind}`);
+    const nw = phrases.say(`ui.page.next.${kind}`);
+    prev.querySelector('.pg-w').textContent = pw;
+    next.querySelector('.pg-w').textContent = nw;
+    prev.setAttribute(
+      'aria-label',
+      phrases.say('ui.page.aria', { label: pw, page: Math.max(1, n - 1), pages: count }),
+    );
+    next.setAttribute(
+      'aria-label',
+      phrases.say('ui.page.aria', { label: nw, page: Math.min(count, n + 1), pages: count }),
+    );
+    prev.setAttribute('aria-disabled', String(n === 1));
+    next.setAttribute('aria-disabled', String(n === count));
+    pager.querySelector('.pg-n').textContent = phrases.say('ui.page.count', {
+      page: n,
+      pages: count,
+    });
+    // Each list's tab stop sits on an option of this page.
+    for (const l of lists) {
+      if (!l.matches('.rg-tiles')) continue;
+      const vis = [...l.querySelectorAll(':scope > .rl:not([hidden]) > .rt')];
+      if (vis.length && !vis.some((t) => t.tabIndex === 0)) {
+        for (const t of l.querySelectorAll(':scope > .rl > .rt')) t.tabIndex = -1;
+        (vis.find((t) => t.classList.contains('is-current')) ?? vis[0]).tabIndex = 0;
+      }
+    }
+  }
+
+  /** Turn a list's page; false at its first or last page (unless `wrap`) or with one page. */
+  function pageBy(key, delta, wrap = false) {
+    const st = pages.get(key);
+    if (!st || st.count < 2) return false;
+    let p = st.page + delta;
+    if (p < 0 || p >= st.count) {
+      if (!wrap) return false;
+      p = (p + st.count) % st.count;
+    }
+    st.page = p;
+    st.auto = false;
+    hide();
+    fit();
+    return true;
+  }
+  /** "More", "next" or "previous" said aloud: turn the page of the list in front. */
+  function page(delta) {
+    const g = [...body.children].find(
+      (x) => x.classList.contains('rg') && !x.hidden && !x.classList.contains('leaving'),
+    );
+    const list = g?.querySelector('[data-pg]');
+    return list ? pageBy(list.dataset.pg, delta) : false;
+  }
 
   // ---------- update ----------
   /** Rebuild the rail from `build()`, which fills the details and data-sheet maps afresh. */
@@ -2526,48 +2904,29 @@ export function createRail(
   }
 
   function render() {
-    if (overview) {
-      paint(overviewHtml);
-      // aria-expanded is runtime state the reconcile leaves alone; the parts own theirs.
-      for (const b of body.querySelectorAll('[data-part]'))
-        b.setAttribute('aria-expanded', String(b.dataset.part === overview.selected));
-      return;
-    }
-    if (!lastVm) return;
-    const vm = lastVm;
-    paint(() => railHtml(vm));
-
-    // A new question that starts below the fold (the ways out under the model list) scrolls into
-    // view once the old tiles have left. A decided step shown only as context is skipped.
-    const decided = new Set(vm.left.map((p) => p.key));
-    const groups = [...body.querySelectorAll(':scope > .rg:not(.leaving)')];
-    const primary =
-      groups.find((g) => vm.displayed.includes(g.dataset.slot) || !decided.has(g.dataset.slot)) ??
-      groups[0];
-    const key = primary?.dataset.key ?? null;
-    if (primary && key !== lastPrimary)
-      setTimeout(
-        () => {
-          if (!primary.isConnected || root.scrollHeight <= root.clientHeight) return;
-          root.scrollTo({
-            top: primary === groups[0] ? 0 : primary.offsetTop - 12,
-            behavior: reduceMotion.matches ? 'auto' : 'smooth',
-          });
-        },
-        leaving ? LEAVE_MS + 10 : 0,
-      );
-    lastPrimary = key;
+    if (overview) paint(overviewHtml);
+    else if (lastVm) {
+      const vm = lastVm;
+      paint(() => railHtml(vm));
+    } else return;
+    // A list that left the screen starts again at the page with its current pick.
+    const live = new Set([...body.querySelectorAll('[data-pg]')].map((l) => l.dataset.pg));
+    for (const k of pages.keys()) if (!live.has(k)) pages.delete(k);
+    renderSteps();
+    fit();
   }
 
+  let lastFront = null;
   function update(vm) {
+    // A new question in front brings the rail's first panel back to the front.
+    const front = `${vm.displayed?.[0] ?? ''}|${vm.explain ? 'kx' : ''}|${vm.sections[0]?.key ?? ''}`;
+    if (front !== lastFront) lead = null;
+    lastFront = front;
     lastVm = vm;
-    // A section that left the screen folds its extra options away again.
-    const keys = new Set(vm.sections.map((s) => s.key));
-    for (const k of unfolded) if (!keys.has(k)) unfolded.delete(k);
     // Nothing decided any more (start over): there is no build to look at.
     if (overview && !vm.left.length) leaveOverview({ notify: true });
     else render();
   }
 
-  return { update, showOverview };
+  return { update, showOverview, page };
 }

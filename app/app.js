@@ -19,6 +19,7 @@ import { createCapacityMap } from './capacity-map.js';
 import { createCompare } from './compare.js';
 import {
   applyTurn,
+  frontier,
   openBuild,
   shareOf,
   buildContext,
@@ -42,6 +43,7 @@ import { installTips, paintIcons, setIcon } from './icons.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { createLivePrices } from './live-prices.js';
 import { createTour } from './tour.js';
+import { navCommand, previousStep } from './nav-words.js';
 import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
 import { gpuChoiceOf } from './providers.js';
@@ -59,11 +61,21 @@ let session = newSession();
 
 // The profile (e.g. "read the options out loud") is about the person, so it survives reloads.
 const PROFILE_KEY = 'voice-builder.profile';
+// One mode, two states (index.html sets <html data-mode> before first paint): simple is the
+// engine's plainest detail level, advanced its fullest. The Advanced switch and "advanced" /
+// "simpler" said aloud move the engine's detail level there; a spoken "more detail" or "simpler"
+// that Jev reads moves the mode the same way. Remembered in localStorage `vb.mode`.
+const DETAIL = { simple: 1, advanced: 5 };
+let uiMode = document.documentElement.dataset.mode === 'advanced' ? 'advanced' : 'simple';
 let state = {
   ...initialState(),
   profile: { ...initialState().profile, ...JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') },
+  ...(uiMode === 'advanced' ? { detailOverride: DETAIL.advanced } : {}),
 };
 let vm = viewModel(state);
+// Picks a change made invalid (the engine drops them, `dropped` events): their step chips say
+// "needs a new pick" until chosen again (rail.js step bar). Each history frame keeps its own.
+let needsPick = [];
 // A warning or note from the last turn ("Server builds are not in this demo yet") is shown for a
 // few seconds, fading in and out (rail.css uses --note-life), then the options are back on their own.
 let note = null;
@@ -464,24 +476,15 @@ new MutationObserver(() => syncAvoid()).observe(document.documentElement, {
   attributeFilter: ['style', 'class'],
 });
 // Phones and tablets: the option rail keeps to the room between what stands above it and the
-// reply band pinned to the bottom, so its options scroll inside it (under their question, which
-// stays put) instead of passing under the band (QA 44). Wide screens size it in CSS.
+// reply band pinned to the bottom, and pages its options inside it (rail.js); it never scrolls.
+// Wide screens size it in CSS.
 const band = document.querySelector('.bottom');
 function fitRail() {
   const rail = $('rail');
   const top = rail.getBoundingClientRect().top + scrollY;
   const room = Math.round(innerHeight - band.offsetHeight - top - 8);
-  rail.style.setProperty('--rail-room', `${Math.max(180, room)}px`);
-  // On a short phone the rail keeps its minimum height and runs under the band: lift the
-  // pinned More button (and the fade) to the band's top edge so it never covers the band's buttons.
-  const narrow = matchMedia('not all and (min-width: 1200px) and (orientation: landscape)').matches;
-  const under = narrow
-    ? Math.max(
-        0,
-        Math.round(rail.getBoundingClientRect().bottom - band.getBoundingClientRect().top),
-      )
-    : 0;
-  rail.style.setProperty('--rail-under', `${under}px`);
+  // At least room for a question and a few options: below that the page scrolls a little.
+  rail.style.setProperty('--rail-room', `${Math.max(320, room)}px`);
 }
 const railRoom = new ResizeObserver(fitRail);
 railRoom.observe(band);
@@ -975,7 +978,8 @@ function setCalm(on, moveFocus) {
   document.querySelector('.shell').classList.toggle('calm', on);
   localStorage.setItem('vb.calm', on ? '1' : '');
   syncMotion();
-  if (moveFocus) $(on ? 'calm-exit' : 'calm').focus();
+  // Leaving calm mode: back to More, where "Hide controls" was.
+  if (moveFocus) $(on ? 'calm-exit' : 'more-tools').focus();
 }
 $('calm').addEventListener('click', () => setCalm(true, true));
 $('calm-exit').addEventListener('click', () => setCalm(false, true));
@@ -1042,6 +1046,9 @@ function syncMotion() {
   setIcon(motionButton, paused ? 'play' : 'pause');
   orb.setPaused(paused);
   cloud.setPaused(paused);
+  // Its twin in the More menu says the same.
+  $('motion-menu').setAttribute('aria-pressed', String(paused));
+  setIcon($('motion-menu'), paused ? 'play' : 'pause');
 }
 motionButton.addEventListener('click', () => {
   const paused = motionButton.getAttribute('aria-pressed') === 'true';
@@ -1066,13 +1073,74 @@ function syncMode() {
   cloud.setMode(now);
 }
 
+// ---------- the mode: simple or advanced ----------
+/** Put the mode on the page (CSS reads :root[data-mode]) and tell the panels (`vb:mode`). */
+function syncAdvanced() {
+  $('advanced').setAttribute('aria-checked', String(uiMode === 'advanced'));
+  const root = document.documentElement;
+  if (root.dataset.mode === uiMode) return;
+  root.dataset.mode = uiMode;
+  localStorage.setItem('vb.mode', uiMode);
+  window.dispatchEvent(new CustomEvent('vb:mode', { detail: { mode: uiMode } }));
+}
+/**
+ * Switch the mode: the engine's detail level goes to that mode's end through its own `detail`
+ * action (a turn like any click, so it is recorded and undoable); the reply says so.
+ */
+function setMode(next, input = null) {
+  uiMode = next === 'advanced' ? 'advanced' : 'simple';
+  const delta = DETAIL[uiMode] - vm.detail;
+  if (delta) {
+    const action = `detail:${delta}`;
+    commit(input ?? { kind: 'click', action }, parseAction(state, action), null);
+  } else render();
+  return true;
+}
+
+// ---------- the step bar's steps ----------
+/** Picks waiting for a new choice that still apply. */
+const needsNow = () => {
+  const c = context(state);
+  return needsPick.filter((s) => state.values[s] == null && SLOT(s)?.relevant(c));
+};
+/** The step bar's slots in order: the decisions so far, then the question on screen. */
+const stepIds = () => {
+  const ids = vm.left.map((p) => p.key);
+  const now = vm.displayed[0];
+  return now && !ids.includes(now) ? [...ids, now] : ids;
+};
+/** Navigation read by nav-words.js; false when it has nothing to act on (Jev reads it then). */
+function runNav(nav, input) {
+  if (nav.type === 'mode') return setMode(nav.mode, input);
+  if (nav.type === 'page') return rail.page(nav.delta);
+  const slot =
+    nav.type === 'back'
+      ? previousStep(
+          vm.left.map((p) => p.key),
+          vm.displayed[0],
+        )
+      : nav.slot;
+  if (!slot) return false;
+  commit(input, parseAction(state, `focus:${slot}`), null);
+  return true;
+}
+
 function render() {
   vm = viewModel(state);
   const c = buildContext(state);
   // The model question as a chart in the stage (pareto.js) while it is the question on screen,
   // unless the list view is chosen; the rail then keeps only the question and the switch.
-  const picker = PICKER_SLOTS.has(vm.displayed[0]) && !state.inspect ? pickerView : null;
-  rail.update({ ...vm, note, routes: routeView(c), picker });
+  // The chart is an advanced view: simple mode keeps the list.
+  const picker =
+    PICKER_SLOTS.has(vm.displayed[0]) && !state.inspect
+      ? uiMode === 'advanced'
+        ? pickerView
+        : 'list'
+      : null;
+  syncAdvanced();
+  // The question to come back to while an earlier step is reopened (the step bar's "Up next").
+  const openStep = frontier(context(state))[0]?.id ?? null;
+  rail.update({ ...vm, note, routes: routeView(c), picker, needsPick: needsNow(), openStep });
   pareto.update({ c: context(state), show: picker === 'chart' });
   document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
   if (overviewOpen) rail.showOverview(partDescriptions(c));
@@ -1142,6 +1210,14 @@ function commit(input, actions, jev, before = state) {
   if (events.some((e) => e.type === 'flag')) return startCorrection('voice', input.text);
   const replayOnly = events.length > 0 && events.every((e) => e.type === 'repeat');
   state = next;
+  // Dropped picks wait for a new one; start over clears them.
+  if (events.some((e) => e.type === 'reset')) needsPick = [];
+  needsPick = [
+    ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
+  ].filter((s) => state.values[s] == null);
+  // "More detail" or "simpler" said in a sentence (Jev's reading) moves the mode that way.
+  const detail = input.kind !== 'click' && events.findLast((e) => e.type === 'detail');
+  if (detail) uiMode = detail.delta > 0 ? 'advanced' : 'simple';
   if (correcting) {
     correcting.steps += 1;
     syncCorrection();
@@ -1385,6 +1461,9 @@ function onFinal(raw, kind) {
   transcript.committed = heard.text;
   orb.setTranscript(heard.text, '');
   showHeard(heard.echo || heard.replaced.length ? `Heard "${raw}" → "${heard.text}"` : '');
+  // A few words of navigation (a step, a page of options, the mode) need no Jev.
+  const nav = navCommand(heard.text, stepIds());
+  if (nav && runNav(nav, input)) return;
   finalQueue = finalQueue.then(async () => {
     if (!config.jev)
       return showError(
@@ -1644,7 +1723,7 @@ $('voice-toggle').addEventListener('click', () => {
 const history = { frames: [], at: -1 };
 function pushFrame(said, replyText) {
   history.frames = history.frames.slice(0, history.at + 1);
-  history.frames.push({ state, said, reply: replyText });
+  history.frames.push({ state, said, reply: replyText, needsPick });
   history.at = history.frames.length - 1;
   syncHistory();
 }
@@ -1656,6 +1735,7 @@ function goTo(index) {
   const frame = history.frames[index];
   // The person's preferences (read options aloud, voice off) are not part of the build's history.
   state = { ...frame.state, profile: state.profile, muted: state.muted, hints: {} };
+  needsPick = frame.needsPick ?? [];
   showNote(null);
   render();
   orb.setReply(frame.reply);
@@ -1697,8 +1777,50 @@ $('reset').addEventListener('click', () => {
   endCorrection(false);
   onClick('reset');
 });
-$('less-detail').addEventListener('click', () => onClick('detail:-1'));
-$('more-detail').addEventListener('click', () => onClick('detail:1'));
+// ---------- Advanced switch and the More menu ----------
+$('advanced').addEventListener('click', () =>
+  setMode(uiMode === 'advanced' ? 'simple' : 'advanced'),
+);
+const moreBtn = $('more-tools');
+const morePanel = $('more-panel');
+function setMore(open, focus = false) {
+  morePanel.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+  if (open && focus) morePanel.querySelector('.mi')?.focus();
+}
+moreBtn.addEventListener('click', (e) => setMore(morePanel.hidden, e.detail === 0));
+// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) stay.
+morePanel.addEventListener('click', (e) => {
+  const item = e.target.closest('.mi');
+  if (item && !item.hasAttribute('aria-pressed') && !item.classList.contains('ptt')) setMore(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!morePanel.hidden && !e.target.closest('.more')) setMore(false);
+});
+// Escape closes the menu before anything else hears it (a correction in progress stays open).
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key !== 'Escape' || morePanel.hidden) return;
+    e.preventDefault();
+    setMore(false);
+    moreBtn.focus();
+  },
+  true,
+);
+$('motion-menu').addEventListener('click', () => motionButton.click());
+$('explain-index').addEventListener('click', () => onClick('explain:index'));
+// The lab's Share panel (lab.js) opens on this event.
+$('share-build').addEventListener('click', () =>
+  window.dispatchEvent(new CustomEvent('vb:lab', { detail: { mode: 'share' } })),
+);
+const drawer = $('diagnostics');
+$('diag-toggle').addEventListener('click', () => {
+  drawer.open = !drawer.open;
+});
+drawer.addEventListener('toggle', () =>
+  $('diag-toggle').setAttribute('aria-expanded', String(drawer.open)),
+);
 $('flag').addEventListener('click', () => startCorrection('button'));
 $('correction-save').addEventListener('click', () => endCorrection(true));
 $('correction-cancel').addEventListener('click', () => endCorrection(false));
@@ -1767,4 +1889,6 @@ createTour({
   },
   voice: () => Boolean(config.tts),
   values: () => buildContext(state).values,
+  // Steps that show advanced tools switch the mode first; the tour puts it back at the end.
+  mode: (m) => (m ? setMode(m) : uiMode),
 });
