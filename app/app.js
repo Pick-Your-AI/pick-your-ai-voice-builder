@@ -43,6 +43,7 @@ import { installTips, paintIcons, setIcon } from './icons.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { createLivePrices } from './live-prices.js';
 import { createTour } from './tour.js';
+import { modeOf, withMode } from './mode.js';
 import { navCommand, previousStep } from './nav-words.js';
 import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
@@ -65,16 +66,12 @@ const PROFILE_KEY = 'voice-builder.profile';
 // engine's plainest detail level, advanced its fullest. The Advanced switch and "advanced" /
 // "simpler" said aloud move the engine's detail level there; a spoken "more detail" or "simpler"
 // that Jev reads moves the mode the same way. Remembered in localStorage `vb.mode`.
-const DETAIL = { simple: 1, advanced: 5 };
 let uiMode = document.documentElement.dataset.mode === 'advanced' ? 'advanced' : 'simple';
-/** The mode the engine's detail level stands for: the plainer half is simple. The switch, undo,
- *  redo and "more detail" / "simpler" all move the level; the switch follows it. */
-const modeOf = (s) => ((s.detailOverride ?? DETAIL.simple) >= 3 ? 'advanced' : 'simple');
 let state = {
   ...initialState(),
   profile: { ...initialState().profile, ...JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') },
-  ...(uiMode === 'advanced' ? { detailOverride: DETAIL.advanced } : {}),
 };
+if (uiMode === 'advanced') state = withMode(state, uiMode);
 let vm = viewModel(state);
 // Picks a change made invalid (the engine drops them, `dropped` events): their step chips say
 // "needs a new pick" until chosen again (rail.js step bar). Each history frame keeps its own.
@@ -1125,16 +1122,17 @@ function syncAdvanced() {
   window.dispatchEvent(new CustomEvent('vb:mode', { detail: { mode: uiMode } }));
 }
 /**
- * Switch the mode: the engine's detail level goes to that mode's end through its own `detail`
- * action (a turn like any click, so it is recorded and undoable); the reply says so.
+ * Switch the mode. A view setting, not a turn: the engine's detail level follows it silently (no
+ * turn, reply, undo entry or speech), in the history frames too so undo keeps the switch put.
  */
-function setMode(next, input = null) {
+function setMode(next) {
   const want = next === 'advanced' ? 'advanced' : 'simple';
-  const delta = DETAIL[want] - vm.detail;
-  if (delta) {
-    const action = `detail:${delta}`;
-    commit(input ?? { kind: 'click', action }, parseAction(state, action), null);
-  } else render();
+  if (want !== uiMode) {
+    for (const f of history.frames)
+      if (modeOf(f.state) === uiMode) f.state = withMode(f.state, want);
+    state = withMode(state, want);
+  }
+  render();
   return true;
 }
 
@@ -1152,7 +1150,7 @@ const stepIds = () => {
 };
 /** Navigation read by nav-words.js; false when it has nothing to act on (Jev reads it then). */
 function runNav(nav, input) {
-  if (nav.type === 'mode') return setMode(nav.mode, input);
+  if (nav.type === 'mode') return setMode(nav.mode);
   if (nav.type === 'page') return rail.page(nav.delta);
   const slot =
     nav.type === 'back'
