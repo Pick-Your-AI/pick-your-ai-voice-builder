@@ -511,14 +511,15 @@
           visibility: hidden;
         }
       }
-      /* Calm mode: only the talk button and a way back stay in the dock. */
+      /* Calm mode: the talk button, a way back and Pause motion (WCAG 2.2.2) stay in the dock. */
       #calm-exit {
         display: none;
       }
       .shell.calm #calm-exit {
         display: inline-grid;
       }
-      .shell.calm .dock .tools,
+      .shell.calm .dock .tools > :not(.view),
+      .shell.calm .dock .tools .view > :not(#motion),
       .shell.calm #type-form,
       .shell.calm #mic-status {
         display: none;
