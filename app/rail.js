@@ -34,7 +34,6 @@ import {
   seatRuleText,
   shareText,
   wantedRequirements,
-  statusWord,
   subtitleOf,
   sourceButton,
   sourcePop,
@@ -44,6 +43,7 @@ import { SLOT, SLOTS, phrases } from './domain.js';
 const WIDE = '(min-width: 1200px) and (orientation: landscape)';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const wideMedia = matchMedia(WIDE);
+const phoneMedia = matchMedia('(max-width: 600px)');
 const LEAVE_MS = 130;
 const LONG_PRESS_MS = 450;
 
@@ -1785,29 +1785,17 @@ export function createRail(
         costSources(cand.monthlyCost),
       ) +
       `</span>` +
-      (cost.basis && cost.basis !== cost.sub
-        ? `<span class="sl-sub">${esc(cost.basis)}</span>`
-        : '') +
-      (cost.sub
-        ? `<span class="sl-sub${cost.unknown || cost.partial ? ' is-warn' : ''}">${esc(cost.sub)}</span>`
+      // A partial or unknown cost always says what is missing; the basis is in Details.
+      (cost.sub && (cost.unknown || cost.partial)
+        ? `<span class="sl-sub is-warn">${esc(cost.sub)}</span>`
         : '') +
       `</div>`;
     const good = goodFor(cand, r.scenario?.needs, r.info?.forNeed);
-    const goodLine = good
-      ? `<p class="sl-good">${iconSvg('pick', 14)}<span>${esc(good.text)}</span>` +
-        srcBtn(
-          `${k}-good`,
-          `${cand.title}: ${labelOf(good.fact)}`,
-          factValue(good.fact) ?? 'unknown',
-          factSources(good.fact),
-        ) +
-        `</p>`
-      : cand.why
-        ? `<p class="sl-good">${iconSvg('pick', 14)}<span>${esc(cand.why)}</span></p>`
-        : '';
     const facts = keyFacts(cand, 3)
       .map((f, i) => [f, i])
       .filter(([f]) => f !== good?.fact)
+      // One key fact beside where the data goes: two facts on the card, the rest in Details.
+      .slice(0, 1)
       .map(([f, i]) => {
         const full = factValue(f);
         const v = plainValue(full);
@@ -1835,87 +1823,10 @@ export function createRail(
         privacySources(p),
       ) +
       `</p>`;
-    // Team plans: the license (seats × price; seats are accounts, not people at the same moment),
-    // the stated requirements as ✓ / ✗ / ? with words, and the admin facts. Each opens its source.
+    // Team plans: the license (seats × price) and the seat rules, in Details.
     const lic = licenseText(cand.license, cand.monthlyCost?.currency ?? 'USD');
     const rule = seatRuleText(cand.seatRules);
-    const license = lic
-      ? `<div class="sl-lic"><span class="sl-k">License</span>` +
-        `<span class="sl-row"><span class="sl-v">${esc(lic.formula)} = <b>${esc(lic.main)}</b>${esc(lic.period)}</span>` +
-        srcBtn(
-          `${k}-lic`,
-          `${cand.title}: license`,
-          [`${lic.formula} = ${lic.main}${lic.period}`, lic.sub].filter(Boolean).join(' · '),
-          lic.sources,
-        ) +
-        `</span>` +
-        (lic.sub ? `<span class="sl-sub is-warn">${esc(lic.sub)}</span>` : '') +
-        `<span class="sl-sub">Seats are accounts, not people using it at the same moment.</span>` +
-        (rule
-          ? `<span class="sl-row"><span class="sl-sub">Plan allows ${esc(rule.charAt(0).toLowerCase() + rule.slice(1))}</span>` +
-            srcBtn(
-              `${k}-seats`,
-              `${cand.title}: seat rules`,
-              rule,
-              cand.seatRules.source
-                ? [
-                    {
-                      label: 'Seat rules',
-                      url: cand.seatRules.source,
-                      checked: cand.seatRules.checked ?? null,
-                      status: cand.seatRules.status ?? 'sourced',
-                    },
-                  ]
-                : [],
-            ) +
-            `</span>`
-          : '') +
-        `</div>`
-      : '';
     const rows = requirementRows(cand, wantedRequirements(r));
-    const stated = wantedRequirements(r).length > 0;
-    const reqs = rows.length
-      ? `<div class="sl-reqs"><p class="sl-k" id="${esc(tid)}-req">${stated ? 'Your requirements' : 'What the vendor states'}</p>` +
-        `<ul class="sl-req" role="list" aria-labelledby="${esc(tid)}-req">` +
-        rows
-          .map(
-            (row, i) =>
-              `<li data-tone="${row.tone}"><span class="req-ic" aria-hidden="true">${row.icon}</span>` +
-              `<span class="req-l">${esc(row.label)}</span><span class="req-w">${esc(row.word)}</span>` +
-              srcBtn(
-                `${k}-r${i}`,
-                `${cand.title}: ${row.label}`,
-                [row.word, row.fact ? factValue(row.fact) : null, row.note]
-                  .filter(Boolean)
-                  .join(' · '),
-                row.fact ? factSources(row.fact) : [],
-              ) +
-              `</li>`,
-          )
-          .join('') +
-        `</ul></div>`
-      : '';
-    const adminFacts = (cand.admin ?? [])
-      .map((f, i) => {
-        const full = factValue(f);
-        const v = plainValue(full);
-        return (
-          `<li><span class="sl-k">${esc(labelOf(f))}</span>` +
-          `<span class="sl-v${v == null ? ' is-unknown' : ''}">${esc(v ?? 'Unknown')}</span>` +
-          srcBtn(
-            `${k}-a${i}`,
-            `${cand.title}: ${labelOf(f)}`,
-            [full ?? 'unknown', statusWord(f.status), f.note].filter(Boolean).join(' · '),
-            factSources(f),
-          ) +
-          `</li>`
-        );
-      })
-      .join('');
-    const admin = adminFacts
-      ? `<div class="sl-admin"><p class="sl-k" id="${esc(tid)}-adm">Admin and agreements, as the vendor states them</p>` +
-        `<ul class="sl-facts" role="list" aria-labelledby="${esc(tid)}-adm">${adminFacts}</ul></div>`
-      : '';
     const unresolved = (cand.unresolved ?? []).map(reqWord);
     const marks =
       (mixed ? `<span class="mk mk-tag">${esc(KIND_WORD[cand.kind] ?? cand.route)}</span>` : '') +
@@ -1929,32 +1840,48 @@ export function createRail(
     const name = `<span class="rail-sr"> ${esc(cand.title)}</span>`;
     const choose = `<button type="button" class="ra is-solid" data-action="${esc(cand.action)}"${chosen ? ' aria-current="true"' : ''}>${chosen ? iconSvg('pick', 16) : ''}<span>${chosen ? 'Chosen' : 'Choose'}</span>${name}</button>`;
     const site = cand.start?.url
-      ? `<a class="ra sl-link" href="${esc(cand.start.url)}" target="_blank" rel="noopener noreferrer"><span>Official site</span>${name}<span class="rail-sr"> (opens in a new tab)</span><span class="sl-ext" aria-hidden="true">↗</span></a>`
+      ? `<a class="ra sl-link" href="${esc(cand.start.url)}" target="_blank" rel="noopener noreferrer"><span>Site</span><span class="rail-sr">: official site of</span>${name}<span class="rail-sr"> (opens in a new tab)</span><span class="sl-ext" aria-hidden="true">↗</span></a>`
       : '';
+    // The rest of the card (what it is good for, the license, every requirement, the admin facts,
+    // why) opens in the details popover: the card stays one compact block, never paged in parts.
+    const detailKey = `${k}-details`;
+    const more = addDetails(detailKey, cand.title, [
+      subtitleOf(cand) && `By: ${subtitleOf(cand)}`,
+      good && `Good for: ${good.text}`,
+      ...keyFacts(cand, Infinity)
+        .filter((f) => f !== good?.fact)
+        .slice(1)
+        .map((f) => `${labelOf(f)}: ${plainValue(factValue(f)) ?? 'Unknown'}`),
+      cost.basis && `Cost basis: ${cost.basis}`,
+      cost.sub &&
+        cost.sub !== cost.basis && {
+          text: cost.sub,
+          tone: cost.unknown || cost.partial ? 'warn' : 'm',
+        },
+      lic && `License: ${lic.formula} = ${lic.main}${lic.period}`,
+      lic?.sub,
+      lic && 'Seats are accounts, not people using it at the same moment.',
+      rule && `Seat rules: ${rule}`,
+      ...rows.map((row) => `${row.label}: ${row.icon} ${row.word}`),
+      ...(cand.admin ?? []).map((f) => `${labelOf(f)}: ${plainValue(factValue(f)) ?? 'Unknown'}`),
+      cand.why,
+    ]);
     const tools =
-      `<div class="sl-acts">` +
-      `<button type="button" class="ra" data-cmp="${esc(cand.key)}">${iconSvg('swap', 16)}<span>Compare</span>${name}</button>` +
-      `<button type="button" class="ra ra-ic" data-export="${esc(sheetKey)}" aria-label="${esc(`Data sheet: ${cand.title}`)}" data-tip="Data sheet">${iconSvg('sheet', 16)}</button>` +
-      `</div>`;
-    const more =
-      (facts ? `<ul class="sl-facts" role="list">${facts}</ul>` : '') +
-      admin +
-      (good && cand.why ? `<p class="sl-why">${esc(cand.why)}</p>` : '') +
-      tools;
+      (more
+        ? `<button type="button" class="ra sl-det" data-info="${esc(detailKey)}" aria-expanded="false"><span>Details</span>${name}</button>`
+        : '') +
+      `<button type="button" class="ra ra-ic" data-cmp="${esc(cand.key)}" aria-label="${esc(`Compare: ${cand.title}`)}" data-tip="Compare">${iconSvg('swap', 16)}</button>` +
+      `<button type="button" class="ra ra-ic" data-export="${esc(sheetKey)}" aria-label="${esc(`Data sheet: ${cand.title}`)}" data-tip="Data sheet">${iconSvg('sheet', 16)}</button>`;
     return (
       `<li class="sl${chosen ? ' is-chosen' : ''}" data-key="${esc(k)}">` +
-      `<article class="sl-card" aria-labelledby="${esc(tid)}">` +
+      `<article class="sl-card is-compact" aria-labelledby="${esc(tid)}">` +
       `<div class="sl-head"><h3 class="sl-t" id="${esc(tid)}">${esc(cand.title)}</h3>` +
-      (subtitleOf(cand) ? `<p class="sl-s">${esc(subtitleOf(cand))}</p>` : '') +
       (marks ? `<p class="sl-marks">${marks}</p>` : '') +
       `</div>` +
       costLine +
-      goodLine +
+      (facts ? `<ul class="sl-facts" role="list">${facts}</ul>` : '') +
       privacy +
-      license +
-      reqs +
-      `<div class="sl-acts">${choose}${site}</div>` +
-      more +
+      `<div class="sl-acts">${choose}${site}${tools}</div>` +
       `</article></li>`
     );
   }
@@ -1971,7 +1898,7 @@ export function createRail(
     const apart = rows && r.shortlist.length ? later : rows ? ' data-pg-cap="3"' : '';
     return (
       (r.shortlist.length
-        ? `<p class="rg-note" data-key="sl-note">A shortlist, sorted by cost at your use, then name. Not a ranking.</p>` +
+        ? `<p class="rg-note" data-key="sl-note">Sorted by cost at your use, then name; not a ranking.</p>` +
           // Simple mode: three one-line rows on its one page; Show all brings the rest (fit()).
           `<ul class="sl-list${detail < 3 ? ' is-rows' : ''}" role="list" data-key="sl-list" data-pg="sl-list" data-pg-kind="short"${detail < 3 ? ' data-pg-cap="3"' : ''} aria-label="Shortlist">${r.shortlist.map((cand) => cardHtml(cand, r, mixed, detail)).join('')}</ul>`
         : `<p class="rg-note is-warn" data-key="sl-none" role="status"><span aria-hidden="true">? </span>No option is confirmed to have everything you must have.</p>`) +
@@ -2839,8 +2766,9 @@ export function createRail(
       )
       .sort((a, b) => Number(b.matches(':has(.is-kept)')) - Number(a.matches(':has(.is-kept)')));
     let n = 0;
-    // Two lines of chips on a wide rail, one on a phone; the rest fold behind "+N".
-    const most = root.clientWidth < 520 ? 1 : 2;
+    // Two lines of chips; one on a phone (the viewport, not the rail: a desktop rail is narrow
+    // too); the rest fold behind "+N" only when they truly need a further line.
+    const most = phoneMedia.matches ? 1 : 2;
     if (rows() > most) {
       fold.hidden = false;
       if (!stepsOpen) while (rows() > most && n < foldable.length) foldable[n++].hidden = true;
@@ -2915,7 +2843,7 @@ export function createRail(
    * (one kind at a time when the list has kinds) and advanced mode page through the rest. The
    * question, "Keep …", the worded actions and the route pills stay on every page.
    */
-  function pageIn(g) {
+  function pageIn(g, tight = false) {
     // Rows hidden by an earlier fit come back first (template `hidden` stays as it is).
     for (const el of g.querySelectorAll('[data-pgh]')) {
       el.hidden = false;
@@ -2934,6 +2862,7 @@ export function createRail(
     const all = allOpen.get(key) ?? null;
     const one = !all && document.documentElement.dataset.mode !== 'advanced';
     g.classList.toggle('is-all', Boolean(all));
+    g.classList.toggle('is-tight', tight);
     const out = (el) => {
       if (el.hidden) return 0;
       el.hidden = true;
@@ -2976,7 +2905,8 @@ export function createRail(
     // is pinned stays on every page: the question, "Keep …" under it, the route pills, the kind
     // tabs and, in simple mode, the one worded action ("Not sure? Help me choose"). Advanced's
     // many worded actions (must-haves, other ways on) page like rows.
-    const pinned = `.rg-head, .rg-head + .rg-acts, .rg-pager, .rg-routes, .rg-tabs${one ? ', .rg-acts' : ''}`;
+    // The shortlist's note ("sorted by cost …, not a ranking") belongs to every page of it.
+    const pinned = `.rg-head, .rg-head + .rg-acts, .rg-pager, .rg-routes, .rg-tabs, [data-key="sl-note"]${one ? ', .rg-acts' : ''}`;
     const keep = (el) =>
       !el.matches(`${pinned}, .leaving, [hidden]`) && el.getClientRects().length > 0;
     const OPEN_ACTS = one ? '' : ', .rg-acts:not(.rg-head + .rg-acts)';
@@ -2989,20 +2919,25 @@ export function createRail(
       else units.push(el);
     };
     kids(g).forEach(walk);
-    if (units.length < 2) return;
+    if (!units.length) return;
     const excess = () => body.scrollHeight - body.clientHeight;
     const budget =
       units.at(-1).getBoundingClientRect().bottom -
       units[0].getBoundingClientRect().top -
       excess() -
       1;
-    // A unit taller than the room (a long card) pages by its own parts; a one-line shortlist row
-    // never does.
+    // A shortlist card taller than the room keeps its name, cost and actions (is-tight); its
+    // facts wait in Details. It is never paged in parts.
+    if (!tight && units.some((u) => u.matches('.sl') && u.getBoundingClientRect().height > budget))
+      return pageIn(g, true);
+    if (units.length < 2) return;
+    // A unit taller than the room (a long panel) pages by its own parts; a shortlist card or row
+    // never does (it is compact; the rest is in its Details).
     for (let depth = 0; depth < 4; depth++) {
       let opened = false;
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
-        if (u.getBoundingClientRect().height > budget && !u.matches('.sl-r') && kids(u).length) {
+        if (u.getBoundingClientRect().height > budget && !u.matches('.sl') && kids(u).length) {
           units.splice(i, 1, ...kids(u));
           opened = true;
         }

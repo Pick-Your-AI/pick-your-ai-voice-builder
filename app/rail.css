@@ -36,9 +36,14 @@
 .rail.is-fitting .leaving {
   display: none !important;
 }
+/* A container whose rows are all on other pages takes no room (its margin would). */
+.rail :is(.rg-acts, .sl-list, .sl-out, .rg-tiles, .rs):not(:has(> :not([hidden]))) {
+  display: none;
+}
 .rail-body {
   display: flex;
-  flex: 1 1 auto;
+  /* As tall as its content, at most the room left: the foot ("Next: …") sits right under it. */
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 24px;
   min-height: 0;
@@ -1503,6 +1508,54 @@
 }
 .sl-acts .ra[aria-current='true'] {
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.4);
+}
+/* The compact advanced card: one line per part (the full words are in Details and the DOM). */
+.sl-card.is-compact {
+  gap: 6px;
+  padding: 10px 12px 8px;
+}
+.sl-card.is-compact :is(.sl-sub, .sl-priv > span, .sl-facts .sl-v, .req-l) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sl-card.is-compact .sl-cost {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.sl-card.is-compact .sl-fig b {
+  font-size: 17px;
+}
+.sl-card.is-compact .sl-sub {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.sl-card.is-compact .sl-facts {
+  gap: 2px;
+  padding-top: 6px;
+}
+.sl-card.is-compact .sl-facts li {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto;
+}
+.sl-card.is-compact .sl-facts .sl-k {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sl-card.is-compact .sl-acts {
+  flex-wrap: nowrap;
+}
+.sl-card.is-compact .sl-acts .ra:not(.ra-ic) {
+  flex: none;
+  padding-inline: 10px;
+}
+.sl-acts .ra-ic + .ra-ic {
+  margin-left: 0;
+}
+/* A card taller than the room: name, cost and actions; its facts are in Details (rail.js). */
+.rg.is-tight .sl-card.is-compact :is(.sl-facts, .sl-priv) {
+  display: none;
 }
 .sl-link {
   padding-left: 12px !important;
