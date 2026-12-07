@@ -3242,14 +3242,36 @@ const FAMILIES = catalog.families.map((f) => {
   };
 });
 
+// The model and machine lists rate every entry for the build (placements, speeds), and a turn asks
+// for them many times while it is worked out and drawn: each list is made once per input. The rows
+// are shared, so frozen; every caller gets its own array.
+function remembered(keyOf, make, max = 32) {
+  const memo = new Map();
+  return (c) => {
+    const key = keyOf(c);
+    let rows = memo.get(key);
+    if (!rows) {
+      if (memo.size >= max) memo.delete(memo.keys().next().value);
+      rows = make(c).map(Object.freeze);
+      memo.set(key, rows);
+    }
+    return [...rows];
+  };
+}
+
 /** Named collections that slot options are built from ("options": { "from": … }). */
 export const COLLECTIONS = {
   families: () => FAMILIES,
   needs: () => catalog.needs ?? [],
   devices: () => catalog.devices ?? [],
-  models: (c) =>
-    catalog.models.map((m) => ({ ...withNames(m), fit: modelStatus(m, c.hw, c.opts) })),
-  hardware: (c) => hardwareForModel(c),
+  models: remembered(
+    (c) => JSON.stringify([c.hw, c.opts]),
+    (c) => catalog.models.map((m) => ({ ...withNames(m), fit: modelStatus(m, c.hw, c.opts) })),
+  ),
+  hardware: remembered(
+    (c) => JSON.stringify([c.values, c.opts, c.concurrency, c.hw?.id, c.model?.id]),
+    hardwareForModel,
+  ),
   // Phones and tablets (catalog `class: "phone"`), for "Which phone?" on the device step.
   phones: () => catalog.hardware.filter(isPhone),
   ram: () => catalog.ram,

@@ -3142,7 +3142,9 @@ export function createRail(
         el.style.setProperty('--i', String(Math.min(i, 8)));
         el.style.setProperty('--d0', `${d0}ms`);
       }
-      body.getBoundingClientRect(); // commit the start state so the transitions run
+      // Commit the start state so the transitions run: a style flush, not a layout (fit() lays out
+      // the rail once, after this).
+      if (leaves.length) void getComputedStyle(leaves[0]).opacity;
       requestAnimationFrame(() => {
         for (const el of leaves) el.classList.remove('enter');
       });

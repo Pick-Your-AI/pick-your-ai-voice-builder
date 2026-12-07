@@ -996,6 +996,20 @@ export function depthRates(model, p, hw) {
   };
 }
 
+// A turn asks for the same placements over and over (every machine for each option list, the step
+// pills, the bench, the gauges): each is worked out once per model, machine, options and artifact.
+// Models and machines are compared by content (a context's model is a fresh copy of the catalog's).
+// Shared between callers, so frozen.
+const PLACED = new Map(); // model JSON → machine and options JSON → WeakMap(artifact → placement)
+const PLACED_MAX = 50_000; // past this many machine-and-options keys, start again
+let placedKeys = 0;
+const modelKeys = new WeakMap();
+const modelKeyOf = (model) => {
+  let key = modelKeys.get(model);
+  if (key === undefined) modelKeys.set(model, (key = JSON.stringify(model)));
+  return key;
+};
+
 /**
  * Where one artifact would live on a machine, with `sessions` sessions of `contextTokens` each,
  * the KV cache at precision `kv` (kvOptionOf; null: 16-bit). Without the model's cache size
@@ -1005,7 +1019,31 @@ export function depthRates(model, p, hw) {
  * A copy per GPU (`hw.copies` > 1, data parallel) counts weights and overhead once per copy, and
  * fits only when the fullest copy (⌈sessions ÷ copies⌉ caches) fits its own GPU; it never spills.
  */
-export function placeArtifact(
+export function placeArtifact(model, artifact, hw, opts) {
+  const { reserve, contextTokens, sessions = 1, kv = null, speed = true } = opts;
+  const modelKey = modelKeyOf(model);
+  let byMachine = PLACED.get(modelKey);
+  if (!byMachine) PLACED.set(modelKey, (byMachine = new Map()));
+  const key = JSON.stringify([Boolean(reserve), contextTokens, sessions, Boolean(speed), kv, hw]);
+  let byArtifact = byMachine.get(key);
+  if (!byArtifact) {
+    if (++placedKeys > PLACED_MAX) {
+      PLACED.clear();
+      placedKeys = 1;
+      PLACED.set(modelKey, byMachine);
+      byMachine.clear();
+    }
+    byMachine.set(key, (byArtifact = new WeakMap()));
+  }
+  let placement = byArtifact.get(artifact);
+  if (!placement) {
+    placement = Object.freeze(placeNow(model, artifact, hw, opts));
+    byArtifact.set(artifact, placement);
+  }
+  return placement;
+}
+
+function placeNow(
   model,
   artifact,
   hw,

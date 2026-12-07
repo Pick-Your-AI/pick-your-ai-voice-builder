@@ -1,0 +1,11 @@
+/* The page's stylesheets in cascade order. app/server.mjs serves this file bundled into one
+   (app/bundle.mjs); any other static server follows the imports. */
+@import url('bench/bench.css');
+@import url('rail.css');
+@import url('orb.css');
+@import url('gauges.css');
+@import url('compare.css');
+@import url('tour.css');
+@import url('lab.css');
+@import url('pareto.css');
+@import url('cloud.css');
