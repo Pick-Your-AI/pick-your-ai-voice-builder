@@ -173,3 +173,23 @@
     box-shadow: none;
   }
 }
+/* Phones: the reply keeps to two lines; a tap (app.js) shows all of it. */
+@media (max-width: 600px) {
+  .orb:not(.is-open) .orb-reply {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .orb:not(.is-open) .orb-reply:empty {
+    display: none;
+  }
+  .orb .orb-text[tabindex] {
+    cursor: pointer;
+  }
+  .orb .orb-text:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}

@@ -280,8 +280,13 @@ const sentences = (parts) =>
     .join('. ');
 /** A name that starts with "Your" reads inside a sentence ("to your own server"). */
 const lcYour = (s) => String(s ?? '').replace(/^Your\b/, 'your');
-/** A pick in short form, for its step chip and "Keep …": without a "Kind: " lead-in. */
-const shortPick = (label) => String(label ?? '').replace(/^[^:]{1,16}:\s+/, '');
+/** A pick in short form, for its step chip and "Keep …": without a "Kind: " lead-in; a version
+ *  without its placement ("2-bit GGUF", the rest in the chip's tooltip). */
+const SHORT_FIRST = new Set(['recipe']);
+const shortPick = (label, slot = '') => {
+  const s = String(label ?? '').replace(/^[^:]{1,16}:\s+/, '');
+  return SHORT_FIRST.has(slot) ? s.split(' · ')[0] : s;
+};
 const cap = (s) => String(s ?? '').replace(/^./, (ch) => ch.toUpperCase());
 /** A step's short name ("Machine"): phrasebook step.name.<slot>, else its schema label. */
 const stepName = (slot) =>
@@ -473,6 +478,8 @@ export function createRail(
   root.replaceChildren(keysHint, keysOnly, steps, body, nextBar);
   // The rail never scrolls: a list shows the rows that fit and pages through the rest (fit()).
   new ResizeObserver(() => fit()).observe(root);
+  // Text measured before the fonts arrive runs a little shorter: measure again once they are in.
+  document.fonts?.ready.then(() => fit());
   addEventListener('vb:mode', () => fit());
   /** Page shown per paged list, by its key: { page, auto } (auto: the page with the current pick). */
   const pages = new Map();
@@ -777,16 +784,26 @@ export function createRail(
    */
   function factOf(item, bo, sub) {
     const parts = [];
+    const speed =
+      bo?.tps != null
+        ? `~${fmtTps(bo.tps)} tok/s est.`
+        : /tok\/s/.test(item.speed ?? '')
+          ? /\best\b/.test(item.speed)
+            ? item.speed
+            : `${item.speed} est.`
+          : '';
+    // One estimate marker per line: the speed's "est." stands for the fit's too.
+    const plain = (t) => (speed ? t.replace(/\s*·\s*(?:estimate|est\.?)\s*$/i, '') : t);
     if (item.status)
-      parts.push(`${shapeOf(item.status)} ${String(item.status[1]).replace(/^[✓◐✗?]\s*/, '')}`);
+      parts.push(
+        `${shapeOf(item.status)} ${plain(String(item.status[1]).replace(/^[✓◐✗?]\s*/, ''))}`,
+      );
     else if (bo?.blocked) parts.push('✗ blocked');
     else if (bo?.fit && FIT_BADGE[bo.fit])
       parts.push(
         `${FIT_BADGE[bo.fit][1]} ${(bo.beside && BESIDE_BADGE[bo.fit]) || FIT_BADGE[bo.fit][2]}`,
       );
-    if (bo?.tps != null) parts.push(`~${fmtTps(bo.tps)} tok/s est.`);
-    else if (/tok\/s/.test(item.speed ?? ''))
-      parts.push(/\best\b/.test(item.speed) ? item.speed : `${item.speed} est.`);
+    if (speed) parts.push(speed);
     if (!parts.length && sub) parts.push(String(sub).split(' · ')[0]);
     return parts.join(' · ');
   }
@@ -1260,7 +1277,7 @@ export function createRail(
       let attrs;
       if (p) {
         attrs = `class="${cls}" data-action="focus:${esc(id)}" title="${esc(p.label)}" aria-label="${esc(phrases.say('ui.steps.change', { name, pick: p.label }))}"`;
-        inner = `<span class="st-v">${esc(shortPick(p.label))}</span>`;
+        inner = `<span class="st-v">${esc(shortPick(p.label, id))}</span>`;
       } else if (needs.includes(id)) {
         attrs = `class="${cls} is-need" data-action="focus:${esc(id)}" aria-label="${esc(phrases.say('ui.steps.need_label', { name }))}"`;
         inner = `<span class="st-v"><span class="st-warn" aria-hidden="true">⚠</span>${esc(phrases.say('ui.steps.need'))}</span>`;
@@ -1358,7 +1375,8 @@ export function createRail(
           solid: a.solid,
           glyphId,
           pressed: toggle ? Boolean(a.hl) : null,
-          adv: a.adv,
+          // A toggle beside a question ("Keep 4 GB free for my apps") is an advanced tool.
+          adv: a.adv || toggle,
         }),
       );
     }
@@ -1422,7 +1440,7 @@ export function createRail(
         );
         if (!moreLine)
           add(
-            `<p class="rg-note${sec.cls === 'warn' ? ' is-warn' : ''}" data-key="n-${esc(k)}">${esc(sec.text)}</p>`,
+            `<p class="rg-note${sec.cls === 'warn' ? ' is-warn' : ''}" data-key="n-${esc(k)}"${sec.cls === 'detail' ? ' data-adv' : ''}>${esc(sec.text)}</p>`,
           );
       } else if (sec.type === 'summary') addPaged(summaryHtml({ ...sec, key: k }), false);
       else if (sec.type === 'table') add(tableHtml({ ...sec, key: k }), false);
@@ -2640,7 +2658,7 @@ export function createRail(
     );
     let n = 0;
     // Two lines of chips on a wide rail, one on a phone; earlier chips fold behind "+N".
-    const most = root.clientWidth < 520 ? 1 : 2;
+    const most = root.clientWidth < 520 || root.clientHeight < 480 ? 1 : 2;
     if (rows() > most) {
       fold.hidden = false;
       if (!stepsOpen) while (rows() > most && n < foldable.length - 1) foldable[n++].hidden = true;
@@ -2674,8 +2692,11 @@ export function createRail(
     // Simple mode: one question at a time; panels that are not questions keep a way to them.
     const adv = document.documentElement.dataset.mode === 'advanced';
     const linkable = (g) => adv || !g.hasAttribute('data-q') || g === groups[0];
+    // One way on at the foot: the next panel after the one in front, else back to the first.
     const foot = (list) => {
-      const html = list
+      const at = groups.indexOf(front);
+      const one = list.find((g) => groups.indexOf(g) > at) ?? list[0];
+      const html = (one ? [one] : [])
         .map((g) => {
           const title =
             g.dataset.title ||
@@ -2706,48 +2727,106 @@ export function createRail(
   }
 
   /**
-   * Page a panel's lists (or rows) together: as many whole rows as fit, the pager for the rest.
-   * Pages break between rows; a suggestion past the first page moves to the front of its list.
+   * Page a panel: its content opened up into rows (list items, a summary's rows, a card's parts
+   * when the card alone is taller than the room), as many whole rows as fit, the pager for the
+   * rest. A suggestion past the first page moves to the front of its list.
    */
   function pageIn(g) {
-    const lists = [...g.querySelectorAll('[data-pg]')].filter((l) => !l.closest('.leaving'));
-    if (!lists.length) return;
-    const key = lists[0].dataset.pg;
-    const pager = g.querySelector(`.rg-pager[data-pg-for="${CSS.escape(key)}"]`);
-    const items = lists.flatMap((l) =>
-      [...l.children].filter((el) => !el.classList.contains('leaving')),
-    );
-    for (const it of items) it.hidden = false;
-    if (pager) pager.hidden = true;
+    // Rows hidden by an earlier fit come back first (template `hidden` stays as it is).
+    for (const el of g.querySelectorAll('[data-pgh]')) {
+      el.hidden = false;
+      delete el.dataset.pgh;
+    }
+    let pager = g.querySelector('.rg-pager');
+    if (!pager) {
+      // A panel without a list of its own (evidence, capacity, legs) pages too.
+      g.insertAdjacentHTML('beforeend', pagerHtml(g.dataset.key ?? 'panel'));
+      pager = g.lastElementChild;
+    }
+    pager.hidden = true;
+    const key = pager.dataset.pgFor;
     let st = pages.get(key);
     if (!st) pages.set(key, (st = { page: 0, auto: true, count: 1 }));
-    if (!pager || items.length < 2 || !over()) {
+    if (!over()) {
       st.count = 1;
       st.page = 0;
       return;
     }
     pager.hidden = false;
-    // Items side by side (a grid of names) share a row.
-    const rows = [];
-    items.forEach((it, i) => {
-      const r = it.getBoundingClientRect();
-      const last = rows.at(-1);
-      if (last && Math.abs(r.top - last.top) < 2) last.bottom = Math.max(last.bottom, r.bottom);
-      else rows.push({ start: i, top: r.top, bottom: r.bottom });
-    });
-    const budget = rows.at(-1).bottom - rows[0].top - (body.scrollHeight - body.clientHeight) - 1;
-    const starts = [0];
-    let top = rows[0].top;
-    for (const row of rows.slice(1))
-      if (row.bottom - top > budget) {
-        starts.push(row.start);
-        top = row.top;
+    const lists = [...g.querySelectorAll('[data-pg]')].filter((l) => !l.closest('.leaving'));
+    // Only what is laid out counts (advanced-only parts are display: none in simple mode).
+    const keep = (el) =>
+      !el.matches('.rg-head, .rg-pager, .leaving, [hidden]') && el.getClientRects().length > 0;
+    const kids = (el) => [...el.children].filter(keep);
+    // Containers of rows open up; the question and its tools stay on every page.
+    const OPEN = '[data-pg], .rg-pin, .rs, .sl-list, .sl-out, ul, ol, .kx-pg';
+    const units = [];
+    const walk = (el) => {
+      if (el.matches(OPEN) && kids(el).length) kids(el).forEach(walk);
+      else units.push(el);
+    };
+    kids(g).forEach(walk);
+    if (units.length < 2) return;
+    const excess = () => body.scrollHeight - body.clientHeight;
+    let budget =
+      units.at(-1).getBoundingClientRect().bottom -
+      units[0].getBoundingClientRect().top -
+      excess() -
+      1;
+    // A unit taller than the room (a long card) pages by its own parts.
+    for (let depth = 0; depth < 4; depth++) {
+      let opened = false;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.getBoundingClientRect().height > budget && kids(u).length) {
+          units.splice(i, 1, ...kids(u));
+          opened = true;
+        }
       }
+      if (!opened) break;
+    }
+    const hideRows = (from, to) =>
+      units.forEach((u, i) => {
+        const out = i < from || i >= to;
+        u.hidden = out;
+        if (out) u.dataset.pgh = '';
+        else delete u.dataset.pgh;
+      });
+    // Rows as laid out with everything shown: units side by side (a grid) share one.
+    hideRows(0, units.length);
+    const rowStart = [];
+    let lastTop = null;
+    units.forEach((u, i) => {
+      const top = u.getBoundingClientRect().top;
+      rowStart.push(lastTop != null && Math.abs(top - lastTop) < 2 ? rowStart[i - 1] : i);
+      lastTop = top;
+    });
+    // Each page takes the longest run of whole rows that leaves the rail without overflow,
+    // measured (a binary search over where the page ends); a single row too tall still gets
+    // a page of its own.
+    const starts = [0];
+    for (let s = 0; s < units.length;) {
+      let lo = s + 1;
+      let hi = units.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        hideRows(s, mid);
+        if (excess() <= 1) lo = mid;
+        else hi = mid - 1;
+      }
+      let end = lo;
+      if (end < units.length && rowStart[end] !== end && rowStart[end] > s) end = rowStart[end];
+      if (end < units.length) starts.push(end);
+      s = end;
+    }
     const count = starts.length;
-    const room = starts[1] ?? items.length;
+    const room = starts[1] ?? units.length;
     for (const l of lists) {
       const own = [...l.children];
-      const first = own.filter((el) => items.indexOf(el) < room).length;
+      const first = own.filter((el) => {
+        const i = units.indexOf(el);
+        return i >= 0 && i < room;
+      }).length;
       if (l.dataset.pgKind === 'options') {
         const si = own.findIndex((it) => it.querySelector('.mk-sugg'));
         if (si >= first && firstPage.get(l.dataset.pg) !== first) promote = true;
@@ -2756,15 +2835,15 @@ export function createRail(
     }
     // Until the pages are turned by hand, the page with the current pick (or the one heard).
     if (st.auto) {
-      const cur = items.findIndex((it) => it.querySelector('.is-current'));
-      const at = cur >= 0 ? cur : items.findIndex((it) => it.querySelector('.is-hint'));
+      const cur = units.findIndex(
+        (u) => u.matches('.is-current') || u.querySelector('.is-current'),
+      );
+      const at = cur >= 0 ? cur : units.findIndex((u) => u.querySelector('.is-hint'));
       st.page = at >= 0 ? starts.findLastIndex((s) => s <= at) : 0;
     }
     st.count = count;
     st.page = Math.max(0, Math.min(count - 1, st.page));
-    const from = starts[st.page];
-    const to = starts[st.page + 1] ?? items.length;
-    items.forEach((it, i) => (it.hidden = i < from || i >= to));
+    hideRows(starts[st.page], starts[st.page + 1] ?? units.length);
     const kind = lists.some((l) => l.dataset.pgKind === 'options') ? 'options' : 'other';
     const n = st.page + 1;
     const prev = pager.querySelector('.pg-prev');
@@ -2910,7 +2989,10 @@ export function createRail(
       paint(() => railHtml(vm));
     } else return;
     // A list that left the screen starts again at the page with its current pick.
-    const live = new Set([...body.querySelectorAll('[data-pg]')].map((l) => l.dataset.pg));
+    const live = new Set([
+      ...[...body.querySelectorAll('[data-pg]')].map((l) => l.dataset.pg),
+      ...[...body.querySelectorAll('.rg')].map((g) => g.dataset.key),
+    ]);
     for (const k of pages.keys()) if (!live.has(k)) pages.delete(k);
     renderSteps();
     fit();

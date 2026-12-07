@@ -67,6 +67,9 @@ const PROFILE_KEY = 'voice-builder.profile';
 // that Jev reads moves the mode the same way. Remembered in localStorage `vb.mode`.
 const DETAIL = { simple: 1, advanced: 5 };
 let uiMode = document.documentElement.dataset.mode === 'advanced' ? 'advanced' : 'simple';
+/** The mode the engine's detail level stands for: the plainer half is simple. The switch, undo,
+ *  redo and "more detail" / "simpler" all move the level; the switch follows it. */
+const modeOf = (s) => ((s.detailOverride ?? DETAIL.simple) >= 3 ? 'advanced' : 'simple');
 let state = {
   ...initialState(),
   profile: { ...initialState().profile, ...JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') },
@@ -486,7 +489,15 @@ const band = document.querySelector('.bottom');
 function fitRail() {
   const rail = $('rail');
   const top = rail.getBoundingClientRect().top + scrollY;
-  const room = Math.round(innerHeight - band.offsetHeight - top - 8);
+  // What the stage shows under the rail (gauges, notes) shares the room, so the page need not scroll.
+  const railBottom = rail.getBoundingClientRect().bottom;
+  const below = Math.max(
+    0,
+    ...[...document.querySelectorAll('.stage > :is(.gauges, #notes-box, #pareto)')]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => el.getBoundingClientRect().bottom + 8 - railBottom),
+  );
+  const room = Math.round(innerHeight - band.offsetHeight - top - 8 - below);
   // At least room for a question and a few options: below that the page scrolls a little.
   rail.style.setProperty('--rail-room', `${Math.max(320, room)}px`);
 }
@@ -1010,6 +1021,32 @@ const orb = createOrb($('orb'), {
   micLevel: () => levelOf(micRaw),
   voiceLevel: () => voice.level(),
 });
+// Phones: the reply shows two lines (orb.css); a tap, Enter or Space shows all of it, and a new
+// reply folds it again (reply()).
+const replyBox = $('orb').querySelector('.orb-text');
+const phone = matchMedia('(max-width: 600px)');
+function syncReplyBox() {
+  if (phone.matches) {
+    replyBox.tabIndex = 0;
+    replyBox.setAttribute('aria-expanded', String($('orb').classList.contains('is-open')));
+  } else {
+    replyBox.removeAttribute('tabindex');
+    replyBox.removeAttribute('aria-expanded');
+  }
+}
+function toggleReply() {
+  if (!phone.matches) return;
+  $('orb').classList.toggle('is-open');
+  syncReplyBox();
+}
+replyBox.addEventListener('click', toggleReply);
+replyBox.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  toggleReply();
+});
+phone.addEventListener('change', syncReplyBox);
+syncReplyBox();
 
 // The opening cloud (cloud.js): behind the first question, in the band's mode. The first answer
 // that puts a part on the bench condenses it into the figure; starting over brings it back.
@@ -1092,8 +1129,8 @@ function syncAdvanced() {
  * action (a turn like any click, so it is recorded and undoable); the reply says so.
  */
 function setMode(next, input = null) {
-  uiMode = next === 'advanced' ? 'advanced' : 'simple';
-  const delta = DETAIL[uiMode] - vm.detail;
+  const want = next === 'advanced' ? 'advanced' : 'simple';
+  const delta = DETAIL[want] - vm.detail;
   if (delta) {
     const action = `detail:${delta}`;
     commit(input ?? { kind: 'click', action }, parseAction(state, action), null);
@@ -1130,6 +1167,7 @@ function runNav(nav, input) {
 }
 
 function render() {
+  uiMode = modeOf(state);
   vm = viewModel(state);
   const c = buildContext(state);
   // The model question as a chart in the stage (pareto.js) while it is the question on screen,
@@ -1147,6 +1185,10 @@ function render() {
   rail.update({ ...vm, note, routes: routeView(c), picker, needsPick: needsNow(), openStep });
   pareto.update({ c: context(state), show: picker === 'chart' });
   document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
+  // A question on screen: phones shrink the figure to a strip so the options get the room.
+  document
+    .querySelector('.stage')
+    .classList.toggle('is-asking', vm.displayed.length > 0 || Boolean(state.explain));
   if (overviewOpen) rail.showOverview(partDescriptions(c));
   bench.update(c, arrivals ? { from: arrivals } : undefined);
   syncCloud();
@@ -1192,6 +1234,8 @@ function syncVoiceButton() {
 }
 
 function reply(text, { quietTurn = false } = {}) {
+  $('orb').classList.remove('is-open');
+  syncReplyBox();
   orb.setReply(text);
   syncVoiceButton();
   if (!config.tts || !text || tourQuiet) return;
@@ -1219,9 +1263,6 @@ function commit(input, actions, jev, before = state) {
   needsPick = [
     ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
   ].filter((s) => state.values[s] == null);
-  // "More detail" or "simpler" said in a sentence (Jev's reading) moves the mode that way.
-  const detail = input.kind !== 'click' && events.findLast((e) => e.type === 'detail');
-  if (detail) uiMode = detail.delta > 0 ? 'advanced' : 'simple';
   if (correcting) {
     correcting.steps += 1;
     syncCorrection();

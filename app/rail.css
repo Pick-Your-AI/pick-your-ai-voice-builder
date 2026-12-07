@@ -1527,25 +1527,13 @@
   outline: 2px solid var(--r-fg, var(--ink));
   outline-offset: 2px;
 }
-/* Tablets and phones: the cards sit side by side in a strip that scrolls sideways (each a little
-   narrower than the screen, so the next one shows), and stay short; the page keeps its room for
-   the reply and the input row below. */
+/* Tablets and phones: the cards stack and stay short; the rail pages them (rail.js), never a
+   sideways scroll box. */
 @media not all and (min-width: 1200px) and (orientation: landscape) {
   .sl-list {
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     margin: 8px 0 0;
-    padding: 2px 12px 6px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: 12px;
-    scrollbar-width: thin;
-  }
-  .sl {
-    flex: 0 0 min(300px, 82vw);
-    scroll-snap-align: start;
+    padding: 2px 0 6px;
   }
   .sl-card {
     gap: 6px;
