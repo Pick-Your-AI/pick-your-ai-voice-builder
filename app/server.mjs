@@ -10,8 +10,8 @@ import { pipeline } from 'node:stream/promises';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { brotliCompress, constants as zlib, gzip, gzipSync } from 'node:zlib';
-import { createBundler } from './bundle.mjs';
+import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
+import { compressBest, createBundler, withPreloads } from './bundle.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
 
@@ -213,8 +213,6 @@ const isPrivate = (file) =>
 // Text goes out brotli- or gzip-compressed (the data files shrink about tenfold), with an ETag so a
 // reload only revalidates. Hashed bundle chunks never change under their name: cached for good.
 const brotli = promisify(brotliCompress);
-const gzipAsync = promisify(gzip);
-const BROTLI_BEST = { params: { [zlib.BROTLI_PARAM_QUALITY]: 11 } };
 const BROTLI_FAST = { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } };
 // Large bodies are answered at once at a fast setting while the best one is made for next time.
 const COMPRESS_NOW_MAX = 64 * 1024;
@@ -238,7 +236,7 @@ function compress(path, etag, body, encoding) {
   const key = `${encoding} ${path}`;
   let entry = compressed.get(key);
   if (entry?.etag !== etag) {
-    entry = { etag, best: encoding === 'br' ? brotli(body, BROTLI_BEST) : gzipAsync(body) };
+    entry = { etag, best: compressBest(body, encoding) };
     entry.best.then((buf) => (entry.done = buf));
     compressed.set(key, entry);
   }
@@ -278,13 +276,8 @@ const bundler = await createBundler(here, {
 });
 
 // index.html names the chunks app.js imports, so they load beside it rather than after it.
-function withPreloads(html) {
-  const links = bundler
-    .preloads()
-    .map((p) => `<link rel="modulepreload" href="${p}" />`)
-    .join('');
-  return Buffer.from(html.toString('utf8').replace('</head>', `${links}</head>`));
-}
+const pageWithPreloads = (html) =>
+  Buffer.from(withPreloads(html.toString('utf8'), bundler.preloads()));
 
 async function serveStatic(req, res, pathname) {
   const built = bundler.get(pathname);
@@ -315,7 +308,7 @@ async function serveStatic(req, res, pathname) {
   } catch {
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   }
-  if (extname(file) === '.html') body = withPreloads(body);
+  if (extname(file) === '.html') body = pageWithPreloads(body);
   return sendStatic(req, res, pathname, body, type);
 }
 
