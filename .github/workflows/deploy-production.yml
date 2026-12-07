@@ -1,0 +1,241 @@
+name: Deploy production
+
+# Push to main → CI (workflow_call) →
+#   1. Static bundle staged upload to GoDaddy (~/public_html/voicedemo.pickyour.ai) → validate →
+#      activate → verify https://voicedemo.pickyour.ai/version.json → restore on failure.
+#   2. Cloudflare Worker API proxy deploy (voicedemo.pickyour.ai/api/*) via `cf deploy`.
+#
+# Manual dispatch supports redeploying main or rolling back the GoDaddy static release with
+# `rollback_to=<40-char sha>` (gated by DEPLOY_DISPATCHERS repository variable).
+# Runbook: docs/DEPLOYMENT.md
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: 'Full 40-char commit SHA of a retained GoDaddy static release to re-activate (leave empty to deploy main)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    if: inputs.rollback_to == '' || inputs.rollback_to == null
+    uses: ./.github/workflows/ci.yml
+
+  deploy-static:
+    name: deploy static (GoDaddy)
+    needs: ci
+    if: needs.ci.result == 'success' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.triggering_actor == github.actor) || contains(format(',{0},', vars.DEPLOY_DISPATCHERS), format(',{0},', github.triggering_actor)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    concurrency:
+      group: voicedemo-production-static
+      cancel-in-progress: false
+    env:
+      SHA: ${{ github.sha }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      GODADDY_HOST: ${{ vars.GODADDY_HOST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the voicedemo-dist artifact built by CI for this commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: voicedemo-dist
+          path: dist/
+
+      - name: Check the artifact matches the exact commit
+        run: |
+          test -s dist/index.html && test -s dist/.htaccess && test -s dist/app.js
+          built="$(python3 -c 'import json; print(json.load(open("dist/version.json"))["commit"])')"
+          echo "artifact commit: $built"
+          test "$built" = "$SHA"
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.GODADDY_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.GODADDY_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.GODADDY_HOST }}
+          PORT: ${{ vars.GODADDY_PORT }}
+          USER_NAME: ${{ vars.GODADDY_USERNAME }}
+        run: bash scripts/deploy/setup-ssh.sh
+
+      - name: Upload release to ~/voicedemo-releases/<sha>
+        run: |
+          staging="$(ssh pyai-voicedemo 'bash -s' -- prepare "$SHA" < scripts/deploy/remote-release.sh | tail -n 1)"
+          [[ "$staging" == */voicedemo-releases/.incoming-"$SHA" ]]
+          rsync -rlptz --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e ssh dist/ "pyai-voicedemo:$staging/"
+          ssh pyai-voicedemo 'bash -s' -- finalize "$SHA" < scripts/deploy/remote-release.sh
+
+      - name: Validate release on host
+        run: ssh pyai-voicedemo 'bash -s' -- validate "$SHA" < scripts/deploy/remote-release.sh
+
+      - name: Activate
+        id: activate
+        run: ssh pyai-voicedemo 'bash -s' -- activate "$SHA" < scripts/deploy/remote-release.sh
+
+      - name: Verify live site
+        id: verify
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bash scripts/deploy/verify-live.sh "$SHA" "$PRODUCTION_URL"
+
+      - name: Restore previous release on failure
+        if: failure() && (steps.activate.outcome == 'success' || steps.activate.outcome == 'failure')
+        run: |
+          ssh pyai-voicedemo 'bash -s' -- restore < scripts/deploy/remote-release.sh
+          ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh
+
+      - name: Prune old releases (keep 5)
+        if: success()
+        run: ssh pyai-voicedemo 'bash -s' -- prune 5 < scripts/deploy/remote-release.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Voice Demo static deploy"
+            echo "- Commit: \`$SHA\`"
+            echo "- URL: $PRODUCTION_URL"
+            echo "- Activate: ${{ steps.activate.outcome }} · Verify: ${{ steps.verify.outcome }}"
+            echo '```'
+            ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/pyai_voicedemo_key
+
+  deploy-worker:
+    name: deploy API worker (Cloudflare)
+    needs: ci
+    if: needs.ci.result == 'success' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && github.triggering_actor == github.actor) || contains(format(',{0},', vars.DEPLOY_DISPATCHERS), format(',{0},', github.triggering_actor)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    concurrency:
+      group: voicedemo-production-worker
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - run: npm ci
+
+      - name: Deploy Worker via cf CLI
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not set in production environment — skipping Worker deploy"
+            exit 1
+          fi
+          umask 077
+          secrets_args=()
+          if [ -n "$ELEVENLABS_API_KEY" ] || [ -n "$TYPESAFE_API_KEY" ]; then
+            python3 - <<'PY' > /tmp/voicedemo-worker-secrets.json
+          import json, os
+          out = {}
+          for k in ("ELEVENLABS_API_KEY", "TYPESAFE_API_KEY"):
+              v = os.environ.get(k, "")
+              if v:
+                  out[k] = v
+          print(json.dumps(out))
+          PY
+            secrets_args=(--secrets-file /tmp/voicedemo-worker-secrets.json)
+          fi
+          npx cf deploy --force --message "Commit ${{ github.sha }}" "${secrets_args[@]}"
+
+      - name: Remove temporary secrets file
+        if: always()
+        run: rm -f /tmp/voicedemo-worker-secrets.json
+
+  rollback-static:
+    name: rollback static (GoDaddy)
+    if: github.event_name == 'workflow_dispatch' && inputs.rollback_to != '' && github.ref == 'refs/heads/main' && contains(format(',{0},', vars.DEPLOY_DISPATCHERS), format(',{0},', github.triggering_actor))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    concurrency:
+      group: voicedemo-production-static
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ inputs.rollback_to }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      GODADDY_HOST: ${{ vars.GODADDY_HOST }}
+    steps:
+      - name: Check input
+        run: |
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "rollback_to must be a full 40-char lowercase sha"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.GODADDY_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.GODADDY_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.GODADDY_HOST }}
+          PORT: ${{ vars.GODADDY_PORT }}
+          USER_NAME: ${{ vars.GODADDY_USERNAME }}
+        run: bash scripts/deploy/setup-ssh.sh
+
+      - name: Validate retained release
+        run: |
+          ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh
+          ssh pyai-voicedemo 'bash -s' -- validate "$TARGET" < scripts/deploy/remote-release.sh
+
+      - name: Activate rollback target
+        id: activate
+        run: ssh pyai-voicedemo 'bash -s' -- activate "$TARGET" < scripts/deploy/remote-release.sh
+
+      - name: Verify live site
+        id: verify
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bash scripts/deploy/verify-live.sh "$TARGET" "$PRODUCTION_URL"
+
+      - name: Restore on failure
+        if: failure() && (steps.activate.outcome == 'success' || steps.activate.outcome == 'failure')
+        run: ssh pyai-voicedemo 'bash -s' -- restore < scripts/deploy/remote-release.sh
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/pyai_voicedemo_key

@@ -1,4 +1,12 @@
 node_modules/
+dist/
+.cloudflare/
+worker/node_modules/
+worker/dist/
+worker/.cloudflare/
+worker/package-lock.json
 package-lock.json
 # Vendored verbatim from pick-your-ai-research; must stay byte-identical (npm run contracts:verify).
 contracts/v1/
+# Managed by Pullfrog ("DO NOT EDIT EXCEPT WHERE INDICATED").
+.github/workflows/pullfrog.yml

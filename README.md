@@ -22,21 +22,23 @@ npm start              # http://127.0.0.1:5180 (VOICE_DEMO_PORT to change)
 
 Open the page in Chrome or Edge and allow the microphone, or click and type. **Take the tour** (or `?tour=1`) runs the scripted demo; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/CONCEPT.md §13](docs/CONCEPT.md#13-local-live-demo).
 
-| Script                      | What it does                                                                                               |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `npm start`                 | Local server on 127.0.0.1 (`npm run voice` is the same). Keys stay server-side.                            |
-| `npm run eval`              | Replays recorded turns through the hearing layer, engine and Jev (**paid**; see Evals below).              |
-| `npm run prices`            | Refreshes the keyless live price snapshots in `app/offers/` (`-- --dry-run` writes nothing).               |
-| `npm run prices:models-dev` | Rebuilds `app/offers/models-dev.json`, the labelled models.dev community data (MIT) the vendor files lack. |
-| `npm run prices:diff`       | Writes `app/offers/models-dev-diff.md`: our prices vs models.dev and AICostBudget; edits no vendor price.  |
-| `npm run prices:history`    | Rebuilds `app/offers/price-history.json` from LiteLLM's git history (MIT); see DATA_SOURCES §9.            |
-| `npm run catalog:refresh`   | Hub metadata for catalog repos from hub-stats (Apache-2.0), Hub API fallback; changes no catalog value.    |
-| `npm run hardware:epoch`    | Fills catalog GPU gaps from Epoch AI hardware data (CC BY 4.0), labelled; never overwrites vendor values.  |
-| `npm run timings`           | p50/p90/max per stage of spoken turns from local recordings.                                               |
-| `npm run check`             | Runs every offline check script (`app/*.check.mjs`); fails if any fails. No keys, no network.              |
-| `npm run lint`              | ESLint, zero warnings.                                                                                     |
-| `npm run format:check`      | Prettier.                                                                                                  |
-| `npm run contracts:verify`  | Checks `contracts/v1` against `contracts/PROVENANCE.json` (`-- --upstream` also compares with upstream).   |
+| Script                      | What it does                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm start`                 | Local server on 127.0.0.1 (`npm run voice` is the same). Keys stay server-side.                                |
+| `npm run eval`              | Replays recorded turns through the hearing layer, engine and Jev (**paid**; see Evals below).                  |
+| `npm run prices`            | Refreshes the keyless live price snapshots in `app/offers/` (`-- --dry-run` writes nothing).                   |
+| `npm run prices:models-dev` | Rebuilds `app/offers/models-dev.json`, the labelled models.dev community data (MIT) the vendor files lack.     |
+| `npm run prices:diff`       | Writes `app/offers/models-dev-diff.md`: our prices vs models.dev and AICostBudget; edits no vendor price.      |
+| `npm run prices:history`    | Rebuilds `app/offers/price-history.json` from LiteLLM's git history (MIT); see DATA_SOURCES §9.                |
+| `npm run catalog:refresh`   | Hub metadata for catalog repos from hub-stats (Apache-2.0), Hub API fallback; changes no catalog value.        |
+| `npm run hardware:epoch`    | Fills catalog GPU gaps from Epoch AI hardware data (CC BY 4.0), labelled; never overwrites vendor values.      |
+| `npm run timings`           | p50/p90/max per stage of spoken turns from local recordings.                                                   |
+| `npm run check`             | Runs every offline check script (`app/*.check.mjs`); fails if any fails. No keys, no network.                  |
+| `npm run check:worker`      | Runs offline tests for the Cloudflare Worker API proxy and Access JWT validation (`scripts/worker.check.mjs`). |
+| `npm run build:dist`        | Builds the static GoDaddy web bundle (`dist/`) with `.htaccess`, `version.json`, and contract baseline.        |
+| `npm run lint`              | ESLint, zero warnings.                                                                                         |
+| `npm run format:check`      | Prettier.                                                                                                      |
+| `npm run contracts:verify`  | Checks `contracts/v1` against `contracts/PROVENANCE.json` (`-- --upstream` also compares with upstream).       |
 
 ## Layout
 
@@ -64,3 +66,4 @@ Every turn, clicked or spoken, is recorded as text to `app/sessions/<id>.jsonl`;
 - Catalog data from this prototype is being brought into the shared contract in [internal-discussion#44](https://github.com/Pick-Your-AI/internal-discussion/issues/44) and draft [#2](https://github.com/Pick-Your-AI/pick-your-ai-voice-builder/pull/2) here.
 - Shared data contracts: [pick-your-ai-research](https://github.com/Pick-Your-AI/pick-your-ai-research) (`contracts/v1`).
 - The website: [pick-your-ai-website](https://github.com/Pick-Your-AI/pick-your-ai-website).
+- Production deployment (`voicedemo.pickyour.ai`, GoDaddy + Cloudflare Worker + Access): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

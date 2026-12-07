@@ -268,10 +268,15 @@ export function createVoice({ onState, onError = () => {} }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text }),
         signal: ctl.signal,
+        redirect: 'manual',
       });
       const firstByte = performance.now() - t0;
-      if (!res.ok)
-        throw new Error((await res.json()).error ?? `Text to speech failed (${res.status})`);
+      if (res.type === 'opaqueredirect' || res.status === 401)
+        throw new Error('Session expired — reload the page to sign in again.');
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}));
+        throw new Error(detail.error ?? `Text to speech failed (${res.status})`);
+      }
       let body = res.body;
       if (STREAMING && body) {
         const [live, spare] = body.tee(); // `spare` keeps every byte for the fallback

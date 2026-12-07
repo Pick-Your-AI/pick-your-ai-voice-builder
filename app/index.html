@@ -3,17 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Pick Your AI · voice builder (local demo)</title>
+    <title>Pick Your AI · Voice Builder</title>
     <!-- Theme before first paint: the stored choice, else the system's preference (app.js #theme). -->
-    <script>
-      try {
-        document.documentElement.dataset.theme =
-          localStorage.getItem('vb.theme') ||
-          (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-      } catch {
-        document.documentElement.dataset.theme = 'dark';
-      }
-    </script>
+    <script src="theme-init.js"></script>
     <!-- One playground: the build figure (bench.js) in the middle, the option rail (rail.js)
          floating at the right, the voice band (orb.js) with the conversation at the bottom and a
          slim input row under it. Diagnostics live in a drawer. Dark by default, a light paper
@@ -822,11 +814,11 @@
                     <pre id="jev-log"></pre>
                   </details>
                   <p class="note">
-                    Local demo. Model facts and file sizes from the Hugging Face API (checked
-                    2026-12-01). Fit, memory and speed are formula estimates (file size + KV cache +
-                    1 GB engine overhead; 8 GB RAM for the OS; Mac GPU share 75% is an assumption)
-                    and stay "estimate, not verified". Speech: ElevenLabs Scribe realtime.
-                    Decisions: TypeSafe Jev.
+                    Voice builder demo. Model facts and file sizes from the Hugging Face API
+                    (checked 2026-12-01). Fit, memory and speed are formula estimates (file size +
+                    KV cache + 1 GB engine overhead; 8 GB RAM for the OS; Mac GPU share 75% is an
+                    assumption) and stay "estimate, not verified". Speech: ElevenLabs Scribe
+                    realtime. Decisions: TypeSafe Jev.
                   </p>
                 </div>
               </details>
