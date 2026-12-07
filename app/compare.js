@@ -2346,7 +2346,8 @@ export function createCompare(
       fit();
       const zoom = Number(grid.style.zoom) || 1;
       const pad = parseFloat(getComputedStyle(grid).paddingBottom) * zoom;
-      const at = pageInto(table, scroller.getBoundingClientRect().bottom - pad, rowPage);
+      // A little slack for the cells' borders and the zoom's rounding.
+      const at = pageInto(table, scroller.getBoundingClientRect().bottom - pad - 8, rowPage);
       rowPage = at.page;
       setPager(rowNav, at);
     }
@@ -2356,10 +2357,13 @@ export function createCompare(
     if (addBox.scrollHeight <= addBox.clientHeight + 1) return;
     addNav.hidden = false;
     const cs = getComputedStyle(addBox);
+    // The pager is pinned with the column's flex gap above it.
     const bottom =
       addBox.getBoundingClientRect().bottom -
       parseFloat(cs.paddingBottom) -
-      parseFloat(cs.borderBottomWidth);
+      parseFloat(cs.borderBottomWidth) -
+      (parseFloat(cs.rowGap) || 0) -
+      12;
     const at = pageInto(addBox, bottom, addPage);
     addPage = at.page;
     setPager(addNav, at);

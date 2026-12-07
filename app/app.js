@@ -391,8 +391,12 @@ function renderGauges(s = preview?.state ?? state) {
   const { c, base, current, mix, result, label } = gaugeOf(s);
   speedo.update(result, { label, concurrency: mix ? null : current.concurrency, ttft: c.ttft });
   $('speedo').hidden = !base;
-  // Run it (and, in advanced mode, the map, the physics and the what-if) need a build to work on.
+  // The map, the physics and the what-if need a build to work on; Run it also needs an engine,
+  // the last thing a command is made of. Until then the column shows the speed and the fit.
   $('lab-tools').hidden = !base;
+  document.querySelector('#lab-tools .lab-run').hidden = !(base && c.values.engine);
+  // A question still open: phones show the speed and the fit on one line (gauges.css).
+  $('speedo').dataset.question = String(!vm?.complete);
   // A what-if is on the gauge: say so beside it, never let it pass for the build.
   $('speedo').dataset.preview = String(Boolean(preview));
   $('whatif-badge').hidden = !preview;
@@ -468,9 +472,9 @@ addEventListener('scroll', fitRail, { passive: true });
 function syncMapToggle() {
   const open = !$('capmap').hidden;
   $('capmap-toggle').setAttribute('aria-expanded', String(open));
-  $('capmap-toggle').querySelector('span').textContent = open
-    ? 'Hide capacity map'
-    : 'What can it handle?';
+  $('capmap-toggle').dataset.tip = open
+    ? 'Hide the capacity map'
+    : 'What can it handle? The capacity map';
 }
 $('capmap-toggle').addEventListener('click', () => {
   $('capmap').hidden = !$('capmap').hidden;

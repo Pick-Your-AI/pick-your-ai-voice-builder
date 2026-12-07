@@ -522,8 +522,15 @@
   }
   /* The chart takes what the panel leaves: the panel never scrolls. */
   .pp-plot {
-    flex: 1 1 200px;
-    min-height: 200px;
+    flex: 1 1 160px;
+    min-height: 160px;
+  }
+  /* Short screens: the strip of models not plotted gives its room to the chart; the table and
+     search still reach every model, and the subtitle says how many are plotted. */
+  @media (max-height: 820px) {
+    .pp-strip {
+      display: none;
+    }
   }
   /* The chart is the stage while it is open: the figure and the gauges step out of sight (and
      out of the keyboard order) under it. */

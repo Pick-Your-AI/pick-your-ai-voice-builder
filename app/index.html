@@ -729,10 +729,10 @@
               What-if preview: not applied
             </p>
             <div id="speedo"></div>
-            <!-- Advanced: the capacity map, how the speed is worked out and the what-if sliders
-                 (vb-adv: shown in advanced mode only). Simple keeps one action: Run it. -->
             <!-- The lab (lab.js): launch commands, how the speed is worked out, what-if sliders.
-                 Each opens one panel beside the speedometer; Share opens from the dock's More menu. -->
+                 Each opens one panel beside the speedometer; Share opens from the dock's More menu.
+                 Simple keeps one action, Run it, once the build can give a command (an engine is
+                 chosen). Advanced adds one compact row: the capacity map, the formula, what if. -->
             <div id="lab-tools" class="lab-tools" role="group" aria-label="Your build" hidden>
               <button
                 type="button"
@@ -740,37 +740,39 @@
                 data-lab="launch"
                 aria-controls="lab"
                 aria-expanded="false"
+                hidden
               >
                 Run it
               </button>
-              <button
-                id="capmap-toggle"
-                class="vb-adv"
-                type="button"
-                aria-expanded="false"
-                aria-controls="capmap"
-                data-icon="map"
-              >
-                <span>What can it handle?</span>
-              </button>
-              <button
-                type="button"
-                class="vb-adv"
-                data-lab="physics"
-                aria-controls="lab"
-                aria-expanded="false"
-              >
-                How is this calculated?
-              </button>
-              <button
-                type="button"
-                class="vb-adv"
-                data-lab="whatif"
-                aria-controls="lab"
-                aria-expanded="false"
-              >
-                What if…
-              </button>
+              <div class="lab-seg vb-adv" role="group" aria-label="Look closer">
+                <button
+                  id="capmap-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="capmap"
+                  data-tip="What can it handle? The capacity map"
+                >
+                  Capacity
+                </button>
+                <button
+                  type="button"
+                  data-lab="physics"
+                  aria-controls="lab"
+                  aria-expanded="false"
+                  data-tip="How is this calculated?"
+                >
+                  Formula
+                </button>
+                <button
+                  type="button"
+                  data-lab="whatif"
+                  aria-controls="lab"
+                  aria-expanded="false"
+                  data-tip="What if… (try other settings)"
+                >
+                  What if…
+                </button>
+              </div>
             </div>
           </div>
           <section id="capmap" aria-label="Capacity map" hidden></section>
