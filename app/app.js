@@ -45,8 +45,7 @@ import { createTour } from './tour.js';
 import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
 import { gpuChoiceOf } from './providers.js';
-import { partsLines } from './parts.js';
-import { qualityLines } from './quality.js';
+import { popoverLines } from './popover-facts.js';
 
 const $ = (id) => document.getElementById(id);
 // Icon buttons draw their icons from icons.js; one tooltip serves all of them.
@@ -211,6 +210,18 @@ function record(entry) {
 // to the next render.
 let arrivals = null;
 let optionCache = { state: null, lists: new Map() };
+// An option's own fields (speed, fit, measured run) for the rail's per-row badges and the details
+// popovers: each step's options listed once per state, as the rail asks for every row.
+function optionItemOf(slotId, value) {
+  if (optionCache.state !== state) optionCache = { state, lists: new Map() };
+  let list = optionCache.lists.get(slotId);
+  if (!list) {
+    const slot = SLOT(slotId);
+    list = slot?.kind === 'choice' ? slot.options(context(state)) : [];
+    optionCache.lists.set(slotId, list);
+  }
+  return list.find((o) => String(o.value) === String(value))?.item ?? null;
+}
 const rail = createRail($('rail'), {
   onAction: (action, fromRect) => onClick(action, fromRect),
   // Overview: one tile per decided part; selecting one moves the figure to that part.
@@ -223,30 +234,10 @@ const rail = createRail($('rail'), {
     bench.focusPart(null);
   },
   onFocusPart: (slot) => bench.focusPart(slot),
-  tipLines: (tip) => {
-    const [slotId, value] = tip.split(':');
-    const slot = SLOT(slotId);
-    if (!slot?.facts) return null;
-    const lines = slot
-      .facts(context(state), value)
-      .map(([k, v], i) => (i === 0 ? v : `${k}: ${v}`));
-    // A model's measured quality (quality.js: benchmark scores with their sources, or none found);
-    // a GPU's typical board-partner cards and host parts (parts.js: non-commercial data, optional).
-    if (slotId === 'model') return [...lines, ...qualityLines(value)];
-    return slotId === 'hw' ? [...lines, ...partsLines(value)] : lines;
-  },
-  // An option's own fields (speed, fit, measured run) for the rail's per-row badges: each step's
-  // options listed once per state, as the rail asks for every row.
-  optionItem: (slotId, value) => {
-    if (optionCache.state !== state) optionCache = { state, lists: new Map() };
-    let list = optionCache.lists.get(slotId);
-    if (!list) {
-      const slot = SLOT(slotId);
-      list = slot?.kind === 'choice' ? slot.options(context(state)) : [];
-      optionCache.lists.set(slotId, list);
-    }
-    return list.find((o) => String(o.value) === String(value))?.item ?? null;
-  },
+  // Details popovers (popover-facts.js): memory, speed (est.), price and fit first; the full
+  // sheet (catalog facts, quality scores, BuildCores parts) as advanced lines.
+  tipLines: (tip) => popoverLines(tip, context(state), optionItemOf),
+  optionItem: optionItemOf,
 });
 const bench = createBench($('bench'), { onAction: (action) => onClick(action) });
 
@@ -413,10 +404,9 @@ function renderGauges(s = preview?.state ?? state) {
   // The model in view: with several on the machine, the one the conversation is about.
   const { c, base, current, mix, result, label } = gaugeOf(s);
   speedo.update(result, { label, concurrency: mix ? null : current.concurrency, ttft: c.ttft });
-  $('capmap-toggle').hidden = !base;
   $('speedo').hidden = !base;
-  $('lab-tools').hidden = !c.values.model && !Object.keys(state.values ?? {}).length;
-  for (const b of document.querySelectorAll('#lab-tools [data-need-build]')) b.hidden = !base;
+  // Run it (and, in advanced mode, the map, the physics and the what-if) need a build to work on.
+  $('lab-tools').hidden = !base;
   // A what-if is on the gauge: say so beside it, never let it pass for the build.
   $('speedo').dataset.preview = String(Boolean(preview));
   $('whatif-badge').hidden = !preview;
@@ -500,10 +490,10 @@ addEventListener('resize', fitRail, { passive: true });
 addEventListener('scroll', fitRail, { passive: true });
 function syncMapToggle() {
   const open = !$('capmap').hidden;
-  const label = open ? 'Hide capacity map' : 'What can it handle?';
   $('capmap-toggle').setAttribute('aria-expanded', String(open));
-  $('capmap-toggle').setAttribute('aria-label', label);
-  $('capmap-toggle').dataset.tip = label;
+  $('capmap-toggle').querySelector('span').textContent = open
+    ? 'Hide capacity map'
+    : 'What can it handle?';
 }
 $('capmap-toggle').addEventListener('click', () => {
   $('capmap').hidden = !$('capmap').hidden;
@@ -902,9 +892,22 @@ $('lab-tools').addEventListener('click', (e) => {
   const b = e.target.closest('[data-lab]');
   if (b) openLab(b.dataset.lab);
 });
-// The dial itself opens the physics too (the button under it is the keyboard's way).
+// Advanced: the dial itself opens the physics too (the button under it is the keyboard's way).
 $('speedo').addEventListener('click', (e) => {
+  if (document.documentElement.dataset.mode !== 'advanced') return;
   if (!e.target.closest('a, button') && e.target.closest('.spd')) openLab('physics');
+});
+// The dock's More menu opens Share (and any other lab panel) by event.
+addEventListener('vb:lab', (e) => openLab(e.detail.mode));
+// Back to simple mode: the capacity map and the advanced-only panels close.
+addEventListener('vb:mode', (e) => {
+  if (e.detail.mode === 'advanced') return;
+  if (lab.mode === 'physics' || lab.mode === 'whatif') lab.close();
+  if (!$('capmap').hidden) {
+    $('capmap').hidden = true;
+    syncMapToggle();
+    syncAvoid();
+  }
 });
 
 // Peak load on the bench: teams and several users, at the stated peak and with one node down.

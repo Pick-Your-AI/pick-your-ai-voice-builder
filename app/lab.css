@@ -1,26 +1,46 @@
-/* The lab beside the speedometer (lab.js): physics, what if, run it, share; the what-if badge;
-   the peak-load card on the bench. Colours from the page palette (index.html :root). */
+/* The lab beside the speedometer (lab.js): run it, share, how it is calculated, what if; the
+   what-if badge; the peak-load card on the bench. Colours from the page palette (index.html :root). */
+
+/* Advanced mode only (the dock's Advanced switch sets :root[data-mode]): simple mode shows the
+   dial, its verdict and one action. */
+:root:not([data-mode='advanced']) .vb-adv {
+  display: none !important;
+}
 
 /* ---------- tools under the speedometer ---------- */
 .lab-tools {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: var(--spd-w, 232px);
+  width: clamp(176px, 15vw, 232px);
+  margin-top: 4px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .lab-tools {
+    width: clamp(220px, calc(100vw - 72px), 320px);
+  }
 }
 .lab-tools[hidden] {
   display: none;
 }
 .lab-tools button {
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface);
   color: var(--ink);
   font:
-    600 12px/1.3 system-ui,
+    600 12.5px/1.3 system-ui,
     sans-serif;
   cursor: pointer;
+}
+.lab-tools button .ic {
+  width: 16px;
+  height: 16px;
 }
 .lab-tools button[hidden] {
   display: none;
@@ -30,6 +50,24 @@
   border-color: var(--accent);
   background: rgb(var(--accent-rgb) / 0.12);
 }
+/* The one primary action: a full-width solid button under the dial. */
+.lab-tools .lab-run {
+  flex: 1 0 100%;
+  justify-content: center;
+  min-height: 40px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+}
+.lab-tools .lab-run:hover {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.85);
+}
+.lab-tools .lab-run[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--ink);
+}
 .lab-tools button:focus-visible,
 .lab button:focus-visible,
 .lab input:focus-visible,
@@ -38,8 +76,8 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-/* The dial opens the physics with a click (the button is the keyboard's way). */
-#speedo .spd {
+/* Advanced: the dial opens the physics with a click (the button is the keyboard's way). */
+:root[data-mode='advanced'] #speedo .spd {
   cursor: pointer;
 }
 .whatif-badge {
@@ -65,12 +103,13 @@
 #lab[hidden] {
   display: none;
 }
+/* The panel never scrolls inside the page: lab.js pages a body longer than max-height. */
 .lab {
   box-sizing: border-box;
   width: 100%;
   max-height: min(78vh, 760px);
-  overflow: auto;
-  padding: 12px 16px 16px;
+  overflow: hidden;
+  padding: 12px 16px 14px;
   border-radius: 14px;
   background: rgb(var(--bg-rgb) / 0.97);
   box-shadow:
@@ -80,7 +119,73 @@
   font:
     13px/1.45 system-ui,
     sans-serif;
-  overscroll-behavior: contain;
+}
+/* A block on another page (pager.js). */
+.pg-off {
+  display: none !important;
+}
+:root[data-mode='advanced'] .vb-simple {
+  display: none !important;
+}
+.lab-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.lab-pager[hidden] {
+  display: none;
+}
+.lab-pager .lab-btn {
+  min-height: 32px;
+}
+.lab-pg-n {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lab-h3 {
+  margin: 14px 0 6px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+/* A derivation or comparison as rows (one pageable block each): label, value, how. */
+.lab-dl {
+  margin: 0;
+}
+.lab-r {
+  display: grid;
+  grid-template-columns: minmax(0, 26%) minmax(0, 18%) minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.lab-r dt {
+  color: var(--ink);
+  font-weight: 600;
+}
+.lab-r dd {
+  margin: 0;
+}
+.lab-r.is-cur {
+  background: rgb(var(--accent-rgb) / 0.08);
+}
+.lab-r .lab-v {
+  width: auto;
+  white-space: normal;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .lab-r {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lab-r .lab-how {
+    grid-column: 1 / -1;
+    color: var(--muted);
+  }
 }
 @media (min-width: 1200px) and (orientation: landscape) {
   .gauges #lab {
@@ -165,37 +270,9 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.lab-t {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-.lab-t th,
-.lab-t td {
-  padding: 6px 6px 6px 0;
-  border-top: 1px solid var(--border);
-  text-align: left;
-  vertical-align: top;
-}
-.lab-t th[scope='row'] {
-  width: 26%;
-  color: var(--ink);
-  font-weight: 600;
-}
-.lab-t thead th {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-.lab-t tr.is-cur th,
-.lab-t tr.is-cur td {
-  background: rgb(var(--accent-rgb) / 0.08);
-}
 .lab-v {
-  width: 18%;
   color: var(--ink);
   font-family: ui-monospace, monospace;
-  white-space: nowrap;
 }
 .lab-s {
   display: block;
@@ -265,14 +342,6 @@
   border-left: 3px solid var(--accent);
   background: rgb(var(--accent-rgb) / 0.06);
 }
-.lab-more {
-  margin-top: 10px;
-}
-.lab-more summary {
-  color: var(--ink);
-  font-weight: 600;
-  cursor: pointer;
-}
 .lab-list {
   margin: 6px 0;
   padding-left: 18px;
@@ -281,32 +350,25 @@
   color: var(--ink);
   font-weight: 600;
 }
-.lab-cmd {
-  margin: 14px 0 0;
-}
-.lab-cmd h3 {
-  margin: 0 0 6px;
-  color: var(--ink);
-  font-size: 13.5px;
-}
 .lab-code {
   display: flex;
   align-items: flex-start;
   gap: 8px;
 }
-.lab-code pre,
-.lab-pre {
+/* Commands wrap rather than scroll sideways. */
+.lab-code pre {
   flex: 1;
   min-width: 0;
   margin: 0;
   padding: 8px 10px;
-  overflow-x: auto;
   border-radius: 8px;
   background: var(--well);
   color: var(--ink);
   font:
     12px/1.5 ui-monospace,
     monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .lab-url {
   flex: 1;
@@ -466,12 +528,6 @@
     position: static;
     width: auto;
     margin: 8px 12px 0;
-  }
-  .lab-t th[scope='row'] {
-    width: 34%;
-  }
-  .lab-t td:last-child {
-    min-width: 40%;
   }
 }
 

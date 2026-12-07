@@ -24,6 +24,7 @@ import {
   placeArtifact,
 } from './estimator.js';
 import { BOUND_LABEL, fmtGb, fmtTokens, fmtTps, measuredHtml } from './gauge.js';
+import { pageInto, unpage } from './pager.js';
 
 /**
  * The decode step's parts for a capacityOf() result, from the estimator's own functions with the
@@ -125,9 +126,10 @@ export function physicsHtml(v) {
   const kv = engine ? kvOptionOf(engine, values.kv ?? null) : null;
   const cal = engine ? classCalibrationOf(engine, base?.speedClass) : null;
   const rows = [];
+  // One block per term (a dl row), so a long derivation pages instead of scrolling.
   const row = (label, value, how, src = '') =>
     rows.push(
-      `<tr><th scope="row">${esc(label)}</th><td class="lab-v">${value}</td><td>${how}${src ? `<span class="lab-s">${src}</span>` : ''}</td></tr>`,
+      `<div class="lab-r"><dt>${esc(label)}</dt><dd class="lab-v">${value}</dd><dd class="lab-how">${how}${src ? `<span class="lab-s">${src}</span>` : ''}</dd></div>`,
     );
 
   if (!r.fits || r.perStreamTps == null)
@@ -250,7 +252,7 @@ export function physicsHtml(v) {
   return (
     `<p class="lab-lead">${fmtTps(r.perStreamTps)} tok/s per stream at the start of a conversation, worked out step by step. Every number is an estimate (est.) unless marked measured.</p>` +
     bar +
-    `<table class="lab-t"><caption class="rail-sr">How the speed is worked out</caption><tbody>${rows.join('')}</tbody></table>` +
+    `<dl class="lab-dl" data-split aria-label="How the speed is worked out">${rows.join('')}</dl>` +
     (t
       ? ''
       : `<p class="lab-note">The term-by-term split is not available for this build yet.</p>`) +
@@ -291,7 +293,7 @@ function assumptionsHtml(r) {
       return `<li><span class="lab-k">${esc(keyWords(k))}</span> ${esc(text)}</li>`;
     })
     .join('');
-  return `<details class="lab-more"><summary>Assumptions used (${keys.length})</summary><ul class="lab-list">${items}</ul></details>`;
+  return `<h3 class="lab-h3" data-keep-next>Assumptions used (${keys.length})</h3><ul class="lab-list" data-split>${items}</ul>`;
 }
 
 // ---------- launch commands ----------
@@ -455,23 +457,36 @@ export function launchCommands(r, values) {
     .filter(Boolean);
 }
 
-function launchHtml(v) {
+/**
+ * One job: start this build. Simple shows the chosen engine's command with Copy and one docs
+ * link; advanced adds its notes, every docs link and the other engines that run the version.
+ */
+export function launchHtml(v) {
   const cmds = v.r ? launchCommands(v.r, v.values) : [];
   if (!cmds.length)
     return `<p class="lab-note">Commands need a model, a machine and a version that runs on it.</p>`;
+  const docs = (c) => c.docs.map((u) => link(u, null, hostPath(u))).join(' · ');
+  const cmd = (c, i) =>
+    `<h3 class="lab-h3${i ? ' vb-adv' : ''}" id="lab-cmd-${i}" data-keep-next>${esc(c.title)}${c.chosen ? ' <span class="lab-chosen">your engine</span>' : ''}</h3>` +
+    `<div class="lab-code${i ? ' vb-adv' : ''}"><pre aria-labelledby="lab-cmd-${i}"><code>${esc(c.code)}</code></pre><button type="button" class="lab-btn${i ? '' : ' is-solid'}" data-copy="${i}">Copy<span class="rail-sr"> the ${esc(c.title)} command</span></button></div>` +
+    (c.notes.length
+      ? `<ul class="lab-list vb-adv">${c.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
+      : '') +
+    (c.docs.length
+      ? i
+        ? `<p class="lab-docs vb-adv">Docs: ${docs(c)}</p>`
+        : `<p class="lab-docs vb-adv">Docs: ${docs(c)}</p><p class="lab-docs vb-simple">Check the flags in ${link(c.docs[0], null, `the ${c.title} docs`)}.</p>`
+      : '');
   return (
-    `<p class="lab-lead">Start this build yourself. <span class="lab-flag">Untested command</span> Generated from your choices and each engine's documented flags; check them against the docs before you rely on them.</p>` +
-    cmds
-      .map(
-        (c, i) =>
-          `<section class="lab-cmd" aria-labelledby="lab-cmd-${i}"><h3 id="lab-cmd-${i}">${esc(c.title)}${c.chosen ? ' <span class="lab-chosen">your engine</span>' : ''}</h3>` +
-          `<div class="lab-code"><pre><code>${esc(c.code)}</code></pre><button type="button" class="lab-btn" data-copy="${i}">Copy<span class="rail-sr"> the ${esc(c.title)} command</span></button></div>` +
-          (c.notes.length
-            ? `<ul class="lab-list">${c.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`
-            : '') +
-          `<p class="lab-docs">Docs: ${c.docs.map((u) => link(u, null, hostPath(u))).join(' · ')}</p></section>`,
-      )
-      .join('')
+    `<p class="lab-lead">Paste this into a terminal on your ${esc(HARDWARE.get(v.r.hwId)?.short ?? 'machine')}. <span class="lab-flag">Untested</span></p>` +
+    cmd(cmds[0], 0) +
+    (cmds.length > 1
+      ? `<p class="lab-note vb-adv" data-keep-next>Other engines that run this version:</p>` +
+        cmds
+          .slice(1)
+          .map((c, i) => cmd(c, i + 1))
+          .join('')
+      : '')
   );
 }
 
@@ -501,39 +516,40 @@ function whatifHtml(v) {
       );
     })
     .join('');
+  // The preview's effect and Apply stay on every page (data-pin); the sliders page.
   const effect = w.effect
-    ? `<p class="lab-eff" role="status">${esc(w.effect)}</p>`
-    : `<p class="lab-eff" role="status">Move a slider: the speedometer and the capacity map follow; nothing is decided until you apply.</p>`;
+    ? `<p class="lab-eff" role="status" data-pin>${esc(w.effect)}</p>`
+    : `<p class="lab-eff" role="status" data-pin>Move a slider: the speedometer and the capacity map follow; nothing is decided until you apply.</p>`;
   const multi = w.multi
-    ? `<fieldset class="lab-multi"><legend>${esc(w.multi.title)}</legend>` +
-      `<table class="lab-t"><thead><tr><th scope="col">Setup</th><th scope="col">Per stream</th><th scope="col">Why</th></tr></thead><tbody>` +
+    ? `<h3 class="lab-h3" data-keep-next>${esc(w.multi.title)}</h3>` +
+      `<dl class="lab-dl" data-split aria-label="${esc(w.multi.title)}">` +
       w.multi.rows
         .map(
           (m) =>
-            `<tr${m.current ? ' class="is-cur"' : ''}><th scope="row">${esc(m.label)}${m.current ? ' <span class="lab-chosen">now</span>' : ''}</th><td class="lab-v">${m.tps != null ? `${fmtTps(m.tps)} tok/s` : '—'}</td><td>${esc(m.why ?? '')}${m.source ? ` <span class="lab-s">${link(m.source)}</span>` : ''}</td></tr>`,
+            `<div class="lab-r${m.current ? ' is-cur' : ''}"><dt>${esc(m.label)}${m.current ? ' <span class="lab-chosen">now</span>' : ''}</dt><dd class="lab-v">${m.tps != null ? `${fmtTps(m.tps)} tok/s` : '—'}</dd><dd class="lab-how">${esc(m.why ?? '')}${m.source ? ` <span class="lab-s">${link(m.source)}</span>` : ''}</dd></div>`,
         )
         .join('') +
-      `</tbody></table>${w.multi.note ? `<p class="lab-note">${esc(w.multi.note)}</p>` : ''}</fieldset>`
+      `</dl>${w.multi.note ? `<p class="lab-note">${esc(w.multi.note)}</p>` : ''}`
     : '';
   return (
     controls +
+    multi +
     effect +
-    `<div class="lab-acts"><button type="button" class="lab-btn is-solid" data-wapply${w.moved ? '' : ' disabled'}>Apply</button><button type="button" class="lab-btn" data-wreset${w.moved ? '' : ' disabled'}>Back to my build</button></div>` +
-    multi
+    `<div class="lab-acts" data-pin><button type="button" class="lab-btn is-solid" data-wapply${w.moved ? '' : ' disabled'}>Apply</button><button type="button" class="lab-btn" data-wreset${w.moved ? '' : ' disabled'}>Back to my build</button></div>`
   );
 }
 
 // ---------- share ----------
 
-function shareHtml(v) {
+/** One job: a link to this build with Copy. Advanced adds the build as JSON. */
+export function shareHtml(v) {
   const s = v.share;
   if (!s) return `<p class="lab-note">Nothing decided yet, so there is nothing to share.</p>`;
   return (
-    `<p class="lab-lead">A link to this build: it holds only the answers you chose (${s.count} step${s.count === 1 ? '' : 's'}), never what you said or typed.</p>` +
-    `<div class="lab-code"><input class="lab-url" type="text" readonly value="${esc(s.url)}" aria-label="Link to this build"><button type="button" class="lab-btn" data-copyurl>Copy link</button></div>` +
-    `<p class="lab-lead">The build as JSON (decided values, the estimate and its labels), for a ticket or a slide.</p>` +
-    `<div class="lab-acts"><button type="button" class="lab-btn" data-json="download">Download JSON</button><button type="button" class="lab-btn" data-json="copy">Copy JSON</button></div>` +
-    `<details class="lab-more"><summary>Preview</summary><pre class="lab-pre"><code>${esc(s.json)}</code></pre></details>`
+    `<p class="lab-lead">Anyone with this link sees your build. It holds only the answers you chose (${s.count} step${s.count === 1 ? '' : 's'}), never what you said or typed.</p>` +
+    `<div class="lab-code"><input class="lab-url" type="text" readonly value="${esc(s.url)}" aria-label="Link to this build"><button type="button" class="lab-btn is-solid" data-copyurl>Copy link</button></div>` +
+    `<p class="lab-lead vb-adv">The build as JSON (decided values, the estimate and its labels), for a ticket or a slide.</p>` +
+    `<div class="lab-acts vb-adv"><button type="button" class="lab-btn" data-json="download">Download JSON</button><button type="button" class="lab-btn" data-json="copy">Copy JSON</button></div>`
   );
 }
 
@@ -549,6 +565,7 @@ const TITLES = {
 /**
  * Mount the lab in `host` (a section beside the speedometer). `onPreview(key, index)` moves a
  * slider, `onApply()` and `onReset()` end a what-if, `onClose()` after it closes; `onJson(how)`.
+ * A panel longer than its room pages (Previous / Next, "n of m") instead of scrolling.
  */
 export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }) {
   host.classList.add('lab');
@@ -556,11 +573,13 @@ export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }
   let mode = null;
   let view = null;
   let commands = [];
+  let page = 0;
   function render() {
     if (!mode || !view) return;
     commands = mode === 'launch' && view.r ? launchCommands(view.r, view.values) : [];
     const focused = document.activeElement;
     const keep = host.contains(focused) ? focused.dataset.w : null;
+    const keepPg = host.contains(focused) ? focused.dataset.pg : null;
     const body =
       mode === 'physics'
         ? physicsHtml(view)
@@ -571,11 +590,52 @@ export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }
             : shareHtml(view);
     host.innerHTML =
       `<div class="lab-head"><h2 id="lab-title">${esc(TITLES[mode])}</h2>` +
-      `<span class="lab-label">${esc(view.label ?? '')}</span>` +
+      `<span class="lab-label vb-adv">${esc(view.label ?? '')}</span>` +
       `<button type="button" class="lab-x" data-close aria-label="Close: ${esc(TITLES[mode])}">×</button></div>` +
-      `<div class="lab-body">${body}</div>`;
+      `<div class="lab-body">${body}</div>` +
+      `<nav class="lab-pager" aria-label="Pages of this panel" hidden><button type="button" class="lab-btn" data-pg="-1">Previous</button><span class="lab-pg-n" aria-live="polite"></span><button type="button" class="lab-btn" data-pg="1">Next</button></nav>`;
+    paginate();
     if (keep) host.querySelector(`[data-w="${CSS.escape(keep)}"]`)?.focus();
+    else if (keepPg) host.querySelector(`[data-pg="${CSS.escape(keepPg)}"]`)?.focus();
   }
+  /** Show one page of the body (pager.js): blocks off the page are hidden; pinned ones stay. */
+  function paginate() {
+    const body = host.querySelector('.lab-body');
+    const nav = host.querySelector('.lab-pager');
+    if (!body || !nav || host.hidden) return;
+    unpage(body);
+    nav.hidden = true;
+    const max = parseFloat(getComputedStyle(host).maxHeight);
+    if (!Number.isFinite(max) || host.scrollHeight <= max + 1) return;
+    nav.hidden = false;
+    const cs = getComputedStyle(nav);
+    const navH =
+      nav.getBoundingClientRect().height + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
+    const bottom =
+      host.getBoundingClientRect().top +
+      max -
+      parseFloat(getComputedStyle(host).paddingBottom) -
+      navH;
+    const at = pageInto(body, bottom, page);
+    page = at.page;
+    nav.querySelector('.lab-pg-n').textContent = `${page + 1} of ${at.count}`;
+    nav.querySelector('[data-pg="-1"]').disabled = page === 0;
+    nav.querySelector('[data-pg="1"]').disabled = page === at.count - 1;
+  }
+  let resizing = 0;
+  addEventListener(
+    'resize',
+    () => {
+      if (!mode || resizing) return;
+      resizing = requestAnimationFrame(() => {
+        resizing = 0;
+        paginate();
+      });
+    },
+    { passive: true },
+  );
+  // Simple and advanced show different rows: lay the open panel out again.
+  addEventListener('vb:mode', () => render());
   async function copy(text, button) {
     try {
       await navigator.clipboard.writeText(text);
@@ -596,6 +656,13 @@ export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }
     const b = e.target.closest('button');
     if (!b) return;
     if (b.hasAttribute('data-close')) return close();
+    if (b.dataset.pg) {
+      page += Number(b.dataset.pg);
+      paginate();
+      // At either end the pressed button is disabled: the focus moves to the other one.
+      if (b.disabled) host.querySelector(`[data-pg="${-Number(b.dataset.pg)}"]`)?.focus();
+      return;
+    }
     if (b.hasAttribute('data-wapply')) return onApply();
     if (b.hasAttribute('data-wreset')) return onReset();
     if (b.dataset.copy != null) return copy(commands[Number(b.dataset.copy)]?.code ?? '', b);
@@ -617,6 +684,7 @@ export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }
     view = v;
     host.hidden = false;
     host.dataset.mode = next;
+    page = 0;
     render();
     host.returnFocus = from;
     host.querySelector('.lab-x')?.focus({ preventScroll: true });
