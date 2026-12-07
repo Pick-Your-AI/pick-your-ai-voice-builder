@@ -2973,13 +2973,16 @@ export function createRail(
     }
     showPager(true, !one);
     // Only what is laid out counts (advanced-only parts are display: none in simple mode); what
-    // is pinned stays on every page.
+    // is pinned stays on every page: the question, "Keep …" under it, the route pills, the kind
+    // tabs and, in simple mode, the one worded action ("Not sure? Help me choose"). Advanced's
+    // many worded actions (must-haves, other ways on) page like rows.
+    const pinned = `.rg-head, .rg-head + .rg-acts, .rg-pager, .rg-routes, .rg-tabs${one ? ', .rg-acts' : ''}`;
     const keep = (el) =>
-      !el.matches('.rg-head, .rg-pager, .rg-acts, .rg-routes, .rg-tabs, .leaving, [hidden]') &&
-      el.getClientRects().length > 0;
+      !el.matches(`${pinned}, .leaving, [hidden]`) && el.getClientRects().length > 0;
+    const OPEN_ACTS = one ? '' : ', .rg-acts:not(.rg-head + .rg-acts)';
     const kids = (el) => [...el.children].filter(keep);
     // Containers of rows open up; the question and its tools stay on every page.
-    const OPEN = '[data-pg], .rg-pin, .rs, .sl-list, .sl-out, ul, ol, .kx-pg';
+    const OPEN = `[data-pg], .rg-pin, .rs, .sl-list, .sl-out, ul, ol, .kx-pg${OPEN_ACTS}`;
     const units = [];
     const walk = (el) => {
       if (el.matches(OPEN) && kids(el).length) kids(el).forEach(walk);
