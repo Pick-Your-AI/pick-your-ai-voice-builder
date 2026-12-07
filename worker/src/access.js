@@ -71,10 +71,8 @@ async function verifyRs256(jwk, signingInput, signatureBytes) {
 /**
  * Verify a Cloudflare Access request.
  * - When `requireAccess` is false: allows request (for local dev only).
- * - When `teamDomain` and `aud` are configured: performs full RS256 JWKS signature and claims
- *   verification on `Cf-Access-Jwt-Assertion`.
- * - When `requireAccess` is true without `teamDomain`/`aud`: fails closed unless
- *   `Cf-Access-Jwt-Assertion` is present (and notes that AUD/team domain should be configured).
+ * - When `requireAccess` is true: fails closed unless `teamDomain` and `aud` are configured and
+ *   `Cf-Access-Jwt-Assertion` passes full RS256 JWKS signature and claims verification.
  */
 export async function verifyAccessRequest(
   request,
@@ -89,22 +87,23 @@ export async function verifyAccessRequest(
 ) {
   if (!requireAccess) return { ok: true, mode: 'disabled', email: null };
 
+  const normalizedIssuer = normalizeTeamDomain(teamDomain);
+  const expectedAud = String(aud || '').trim();
+  if (!normalizedIssuer || !expectedAud) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Cloudflare Access verification is not configured (ACCESS_TEAM_DOMAIN / ACCESS_AUD missing)',
+    };
+  }
+
   const token = request.headers.get('cf-access-jwt-assertion')?.trim() || '';
   if (!token) {
     return {
       ok: false,
       status: 401,
       error: 'Cloudflare Access authentication required',
-    };
-  }
-
-  const normalizedIssuer = normalizeTeamDomain(teamDomain);
-  const expectedAud = String(aud || '').trim();
-  if (!normalizedIssuer || !expectedAud) {
-    return {
-      ok: true,
-      mode: 'header-only',
-      email: request.headers.get('cf-access-authenticated-user-email') || null,
     };
   }
 

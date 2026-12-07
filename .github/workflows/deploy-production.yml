@@ -159,7 +159,13 @@ jobs:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN is not set in production environment — skipping Worker deploy"
+            echo "CLOUDFLARE_API_TOKEN is not set in production environment — skipping Worker deploy (static GoDaddy deploy still runs)."
+            echo "### API Worker deploy" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Skipped: \`CLOUDFLARE_API_TOKEN\` is not yet configured in the \`production\` environment (see #5)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -z "$ACCESS_TEAM_DOMAIN" ] || [ -z "$ACCESS_AUD" ]; then
+            echo "Refusing to deploy API Worker without ACCESS_TEAM_DOMAIN and ACCESS_AUD configured." >&2
             exit 1
           fi
           umask 077

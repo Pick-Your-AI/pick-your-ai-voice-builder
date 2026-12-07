@@ -60,3 +60,23 @@ jobs:
           cache-dependency-path: worker/package-lock.json
       - run: npm ci
       - run: npm run deploy:dry-run
+
+  ci-required:
+    name: ci-required
+    if: always()
+    needs: [checks, worker-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All required jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const needs = JSON.parse(process.env.RESULTS);
+            const bad = Object.entries(needs).filter(([, n]) => n.result !== "success");
+            if (bad.length) {
+              console.error("Failed or cancelled: " + bad.map(([j, n]) => j + "=" + n.result).join(", "));
+              process.exit(1);
+            }
+          '

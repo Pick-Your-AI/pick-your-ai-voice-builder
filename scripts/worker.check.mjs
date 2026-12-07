@@ -200,8 +200,18 @@ console.log('ok   cross-origin POST refused');
     env,
   );
   assert.equal(audRes.status, 403);
+
+  // Missing ACCESS_TEAM_DOMAIN or ACCESS_AUD must fail closed with 503 even with a JWT header.
+  const unconfigured = await worker.fetch(
+    new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+      method: 'POST',
+      headers: { origin: 'https://voicedemo.pickyour.ai', 'cf-access-jwt-assertion': validJwt },
+    }),
+    { ...env, ACCESS_AUD: '' },
+  );
+  assert.equal(unconfigured.status, 503);
 }
-console.log('ok   missing, expired, and wrong-audience Access JWTs rejected');
+console.log('ok   missing, expired, wrong-audience, and unconfigured Access JWTs rejected');
 
 // 5. Valid Access JWT unlocks /api/stt-token, /api/decide (gzip), and /api/tts (streamed mp3).
 {
