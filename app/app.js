@@ -940,8 +940,8 @@ function renderPeak(c) {
   peakEl.innerHTML = p ? peakHtml(p) : '';
   syncAvoid();
 }
-// Calm mode hides the typing box and tool buttons; remembered across reloads. It also stills the
-// opening cloud, since the Pause motion button is among the tools it hides.
+// Calm mode hides the typing box and most tool buttons; remembered across reloads. Pause motion
+// stays visible in calm mode (WCAG 2.2.2), so hiding the controls never stops the cloud by itself.
 function setCalm(on, moveFocus) {
   document.querySelector('.shell').classList.toggle('calm', on);
   localStorage.setItem('vb.calm', on ? '1' : '');
@@ -1012,7 +1012,7 @@ function syncMotion() {
   motionButton.dataset.tip = paused ? 'Motion paused' : 'Pause motion';
   setIcon(motionButton, paused ? 'play' : 'pause');
   orb.setPaused(paused);
-  cloud.setPaused(paused || document.querySelector('.shell').classList.contains('calm'));
+  cloud.setPaused(paused);
 }
 motionButton.addEventListener('click', () => {
   const paused = motionButton.getAttribute('aria-pressed') === 'true';
