@@ -604,6 +604,8 @@
               "key": "apps",
               "icon": "phone",
               "label": "{@chip.apps_only}",
+              "short": "{@chip.apps_only_short}",
+              "route": true,
               "action": "set:route:assistant_app",
               "w": 200
             },
@@ -611,6 +613,8 @@
               "key": "code",
               "icon": "code",
               "label": "{@chip.from_code}",
+              "short": "{@chip.from_code_short}",
+              "route": true,
               "action": "set:fromCode:true",
               "w": 240
             },
@@ -631,6 +635,8 @@
               "key": "team",
               "icon": "server",
               "label": "{@chip.team}",
+              "short": "{@chip.team_short}",
+              "route": true,
               "action": "focus:org",
               "w": 240
             }
@@ -786,19 +792,28 @@
         }
       },
       "render": [
-        { "type": "heading", "text": "{@heading.device}" },
         {
-          "type": "cards",
-          "w": 190,
-          "from": "options",
-          "item": {
-            "icon": "{item.icon}",
-            "l1": "{item.label}",
-            "l2": "{item.sub}"
-          }
+          "type": "heading",
+          "text": [
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "answer", "slot": "device" } },
+                    "right": { "literal": "phone" }
+                  },
+                  { "op": "not", "arg": "@hostedRoute" }
+                ]
+              },
+              "text": "{@heading.device.phone}"
+            },
+            { "text": "{@heading.device}" }
+          ]
         },
         {
-          "about": "A phone with no app route (offline, private): which phone, so the AI can be sized for it. The laptop and Mac cards above stay for someone who also has a computer.",
+          "about": "A phone with no app route (offline, private): which phone, so the AI can be sized for it. The phones come first, as the question asks; the laptop and Mac cards after them stay for someone who also has a computer.",
           "when": {
             "op": "all",
             "args": [
@@ -817,7 +832,19 @@
             "icon": "{each.icon}",
             "l1": "{each.label}",
             "l2": "{each.sub}",
+            "kind": "{each.word}",
+            "shape": "{each.drawing}",
             "action": "set:hw:{each.id}"
+          }
+        },
+        {
+          "type": "cards",
+          "w": 190,
+          "from": "options",
+          "item": {
+            "icon": "{item.icon}",
+            "l1": "{item.label}",
+            "l2": "{item.sub}"
           }
         }
       ]
@@ -2298,6 +2325,8 @@
               "key": "apps",
               "icon": "phone",
               "label": "{@chip.apps_only}",
+              "short": "{@chip.apps_only_short}",
+              "route": true,
               "action": "set:route:assistant_app",
               "w": 200
             },
@@ -2306,6 +2335,8 @@
               "key": "code",
               "icon": "code",
               "label": "{@chip.from_code}",
+              "short": "{@chip.from_code_short}",
+              "route": true,
               "action": "set:fromCode:true",
               "w": 240
             },
@@ -2327,6 +2358,8 @@
               "key": "team",
               "icon": "server",
               "label": "{@chip.team}",
+              "short": "{@chip.team_short}",
+              "route": true,
               "action": "focus:org",
               "w": 240
             },
@@ -3552,6 +3585,8 @@
             "icon": "{item.icon}",
             "l1": "{item.label}",
             "l2": "{item.sub}",
+            "kind": "{item.word}",
+            "shape": "{item.drawing}",
             "tag": "{option.recommended|phrase:tag.suggested}"
           }
         }
