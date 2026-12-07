@@ -1,0 +1,768 @@
+{
+  "snapshot": "2026-12-04",
+  "source": {
+    "name": "LiteLLM",
+    "repo": "https://github.com/BerriAI/litellm",
+    "file": "model_prices_and_context_window.json",
+    "licence": "MIT",
+    "licenceUrl": "https://github.com/BerriAI/litellm/blob/main/LICENSE",
+    "credit": "LiteLLM (github.com/BerriAI/litellm), model_prices_and_context_window.json, MIT licence, © 2023 Berri AI",
+    "commit": "f64eb17afdedda9e999f083dd94d27c28e443647",
+    "committed": "2026-12-05T00:43:11.000Z"
+  },
+  "rights": "Community-maintained prices from LiteLLM (github.com/BerriAI/litellm), model_prices_and_context_window.json, MIT licence, © 2023 Berri AI; not checked against the vendors. Each series is [date the price landed on LiteLLM's main branch, USD per 1M tokens, LiteLLM commit], oldest first, ending at the price we show; a field is kept only where LiteLLM's current price equals ours. Vendor-sourced values in api.json and endpoints.json stay primary.",
+  "counts": { "shown": 1004, "matched": 269, "agreeing": 240, "kept": 48 },
+  "records": {
+    "anthropic:claude-sonnet-5": {
+      "key": "claude-sonnet-5",
+      "provider": "anthropic",
+      "kind": "api",
+      "since": "2026-06-30",
+      "input": [
+        ["2026-06-30", 3, "88e03e5487"],
+        ["2026-07-03", 2, "badc1414d3"]
+      ],
+      "cachedInput": [
+        ["2026-06-30", 0.3, "88e03e5487"],
+        ["2026-07-03", 0.2, "badc1414d3"]
+      ],
+      "output": [
+        ["2026-06-30", 15, "88e03e5487"],
+        ["2026-07-03", 10, "badc1414d3"]
+      ]
+    },
+    "anthropic:claude-sonnet-5-5": {
+      "key": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "kind": "api",
+      "since": "2026-09-28",
+      "cachedInput": [
+        ["2026-09-28", 0.2, "0f96d09588"],
+        ["2026-10-07", 0.1, "2121322983"]
+      ]
+    },
+    "cerebras:gptoss120": {
+      "key": "cerebras/gpt-oss-120b",
+      "provider": "cerebras",
+      "kind": "endpoint",
+      "since": "2025-11-21",
+      "input": [
+        ["2025-11-21", 0.25, "1812ebae70"],
+        ["2026-02-02", 0.35, "7773a92069"]
+      ],
+      "output": [
+        ["2025-11-21", 0.69, "1812ebae70"],
+        ["2026-02-02", 0.75, "7773a92069"]
+      ]
+    },
+    "deepinfra:deepseek-r1-0528:hf": {
+      "key": "deepinfra/deepseek-ai/DeepSeek-R1-0528",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "cachedInput": [
+        ["2025-09-10", 0.4, "e57a05b2dc"],
+        ["2026-11-03", 0.35, "083961731c"]
+      ]
+    },
+    "deepinfra:deepseek-v3:hf": {
+      "key": "deepinfra/deepseek-ai/DeepSeek-V3",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.38, "c103a02d28"],
+        ["2026-08-28", 0.32, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:deepseek-v3.1:hf": {
+      "key": "deepinfra/deepseek-ai/DeepSeek-V3.1",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.32, "c103a02d28"],
+        ["2025-08-27", 0.3, "201d96b2d2"],
+        ["2025-09-10", 0.27, "e57a05b2dc"],
+        ["2026-08-28", 0.25, "e55dbaf347"]
+      ],
+      "cachedInput": [
+        ["2025-09-10", 0.216, "e57a05b2dc"],
+        ["2026-11-03", 0.13, "083961731c"]
+      ],
+      "output": [
+        ["2025-08-22", 1.15, "c103a02d28"],
+        ["2025-08-27", 1, "201d96b2d2"],
+        ["2026-08-28", 0.95, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:deepseek-v4-flash-0731:hf": {
+      "key": "deepinfra/deepseek-ai/DeepSeek-V4-Flash-0731",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2026-08-28",
+      "input": [
+        ["2026-08-28", 0.08, "e55dbaf347"],
+        ["2026-11-03", 0.06, "083961731c"]
+      ],
+      "cachedInput": [
+        ["2026-08-28", 0.016, "e55dbaf347"],
+        ["2026-11-03", 0.015, "083961731c"]
+      ]
+    },
+    "deepinfra:gemma-3-12b-it:hf": {
+      "key": "deepinfra/google/gemma-3-12b-it",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "output": [
+        ["2025-08-22", 0.1, "c103a02d28"],
+        ["2026-08-28", 0.15, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:gemma-3-27b-it": {
+      "key": "deepinfra/google/gemma-3-27b-it",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.09, "c103a02d28"],
+        ["2026-08-28", 0.08, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.17, "c103a02d28"],
+        ["2025-10-04", 0.16, "c83a3ac9b4"]
+      ]
+    },
+    "deepinfra:gemma-3-4b-it:hf": {
+      "key": "deepinfra/google/gemma-3-4b-it",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.02, "c103a02d28"],
+        ["2025-09-10", 0.04, "e57a05b2dc"],
+        ["2026-08-28", 0.05, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.04, "c103a02d28"],
+        ["2025-09-10", 0.08, "e57a05b2dc"],
+        ["2026-08-28", 0.1, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:gemma31": {
+      "key": "deepinfra/google/gemma-4-31B-it",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2026-08-28",
+      "input": [
+        ["2026-08-28", 0.13, "e55dbaf347"],
+        ["2026-11-03", 0.2, "083961731c"]
+      ],
+      "output": [
+        ["2026-08-28", 0.38, "e55dbaf347"],
+        ["2026-11-03", 0.4, "083961731c"]
+      ]
+    },
+    "deepinfra:gptoss120:hf": {
+      "key": "deepinfra/openai/gpt-oss-120b",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.09, "c103a02d28"],
+        ["2025-10-04", 0.05, "c83a3ac9b4"],
+        ["2026-08-28", 0.037, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.45, "c103a02d28"],
+        ["2026-08-28", 0.17, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:gptoss20:hf": {
+      "key": "deepinfra/openai/gpt-oss-20b",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.04, "c103a02d28"],
+        ["2026-08-28", 0.03, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.16, "c103a02d28"],
+        ["2025-10-04", 0.15, "c83a3ac9b4"],
+        ["2026-08-28", 0.14, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:mistral24": {
+      "key": "deepinfra/mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.05, "c103a02d28"],
+        ["2025-10-04", 0.075, "c83a3ac9b4"]
+      ],
+      "output": [
+        ["2025-08-22", 0.1, "c103a02d28"],
+        ["2025-10-04", 0.2, "c83a3ac9b4"]
+      ]
+    },
+    "deepinfra:qnext:hf": {
+      "key": "deepinfra/Qwen/Qwen3-Next-80B-A3B-Instruct",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-10-04",
+      "input": [
+        ["2025-10-04", 0.14, "c83a3ac9b4"],
+        ["2026-08-28", 0.09, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-10-04", 1.4, "c83a3ac9b4"],
+        ["2026-08-28", 1.1, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:qwen2.5-72b-instruct:hf": {
+      "key": "deepinfra/Qwen/Qwen2.5-72B-Instruct",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.12, "c103a02d28"],
+        ["2026-08-28", 0.36, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.39, "c103a02d28"],
+        ["2026-08-28", 0.4, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:qwen3-235b-a22b-instruct-2507:hf": {
+      "key": "deepinfra/Qwen/Qwen3-235B-A22B-Instruct-2507",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.13, "c103a02d28"],
+        ["2025-10-04", 0.09, "c83a3ac9b4"]
+      ],
+      "output": [
+        ["2025-08-22", 0.6, "c103a02d28"],
+        ["2026-08-28", 0.55, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:qwen3-30b-a3b:hf": {
+      "key": "deepinfra/Qwen/Qwen3-30B-A3B",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.08, "c103a02d28"],
+        ["2026-08-28", 0.12, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.29, "c103a02d28"],
+        ["2026-08-28", 0.5, "e55dbaf347"]
+      ]
+    },
+    "deepinfra:qwen3-32b:hf": {
+      "key": "deepinfra/Qwen/Qwen3-32B",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.1, "c103a02d28"],
+        ["2026-08-28", 0.08, "e55dbaf347"]
+      ],
+      "output": [
+        ["2025-08-22", 0.3, "c103a02d28"],
+        ["2025-10-04", 0.28, "c83a3ac9b4"]
+      ]
+    },
+    "deepinfra:scout": {
+      "key": "deepinfra/meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "provider": "deepinfra",
+      "kind": "endpoint",
+      "since": "2025-08-22",
+      "input": [
+        ["2025-08-22", 0.08, "c103a02d28"],
+        ["2026-08-28", 0.1, "e55dbaf347"]
+      ]
+    },
+    "deepseek:deepseek-v4-pro": {
+      "key": "deepseek-v4-pro",
+      "provider": "deepseek",
+      "kind": "api",
+      "since": "2026-06-21",
+      "input": [
+        ["2026-06-21", 0.435, "dcf1b445e6"],
+        ["2026-08-21", 1.32, "418c7c6012"]
+      ],
+      "cachedInput": [
+        ["2026-06-21", 0.003625, "dcf1b445e6"],
+        ["2026-08-21", 0.044, "418c7c6012"]
+      ],
+      "output": [
+        ["2026-06-21", 0.87, "dcf1b445e6"],
+        ["2026-08-21", 3.96, "418c7c6012"]
+      ]
+    },
+    "empiriolabs:dsflash:models.dev": {
+      "key": "empiriolabs/deepseek-v4-1-flash-1017",
+      "provider": "empiriolabs",
+      "kind": "endpoint",
+      "since": "2026-11-04",
+      "input": [
+        ["2026-11-04", 0.3, "e69da69891"],
+        ["2026-11-06", 0.2, "8013d5b8c1"]
+      ],
+      "output": [
+        ["2026-11-04", 1.2, "e69da69891"],
+        ["2026-11-06", 0.8, "8013d5b8c1"]
+      ]
+    },
+    "google:gemini-2.5-flash-lite": {
+      "key": "gemini/gemini-2.5-flash-lite",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2025-07-24",
+      "cachedInput": [
+        ["2025-07-24", 0.025, "29475ab4b0"],
+        ["2026-01-21", 0.01, "b0499841b0"]
+      ]
+    },
+    "google:gemini-3.6-flash": {
+      "key": "gemini/gemini-3.6-flash",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2026-07-22",
+      "input": [
+        ["2026-07-22", 1.5, "f2479cc704"],
+        ["2026-08-19", 0.75, "007bd43cfb"]
+      ],
+      "cachedInput": [
+        ["2026-07-22", 0.15, "f2479cc704"],
+        ["2026-08-19", 0.075, "007bd43cfb"]
+      ],
+      "output": [
+        ["2026-07-22", 7.5, "f2479cc704"],
+        ["2026-08-19", 3.75, "007bd43cfb"]
+      ]
+    },
+    "google:gemini-4-argon": {
+      "key": "gemini/gemini-4-argon",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2026-10-13",
+      "input": [
+        ["2026-10-13", 2, "9dc6d9a3ee"],
+        ["2026-12-01", 4, "33ed295bd6"]
+      ],
+      "cachedInput": [
+        ["2026-10-13", 0.1, "9dc6d9a3ee"],
+        ["2026-12-01", 0.2, "33ed295bd6"]
+      ],
+      "output": [
+        ["2026-10-13", 10, "9dc6d9a3ee"],
+        ["2026-12-01", 20, "33ed295bd6"]
+      ]
+    },
+    "google:gemini-4-carbon": {
+      "key": "gemini/gemini-4-carbon",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2026-11-10",
+      "input": [
+        ["2026-11-10", 2, "a6b61a2c3b"],
+        ["2026-12-01", 4, "33ed295bd6"]
+      ],
+      "cachedInput": [
+        ["2026-11-10", 0.1, "a6b61a2c3b"],
+        ["2026-12-01", 0.2, "33ed295bd6"]
+      ],
+      "output": [
+        ["2026-11-10", 10, "a6b61a2c3b"],
+        ["2026-12-01", 20, "33ed295bd6"]
+      ]
+    },
+    "google:gemini-flash-latest": {
+      "key": "gemini-flash-latest",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2025-09-26",
+      "input": [
+        ["2025-09-26", 0.3, "360befa216"],
+        ["2026-09-16", 0.75, "6edb549dbd"]
+      ],
+      "cachedInput": [
+        ["2025-09-26", 0.075, "360befa216"],
+        ["2026-02-13", 0.03, "0829000fca"],
+        ["2026-09-16", 0.075, "6edb549dbd"]
+      ],
+      "output": [
+        ["2025-09-26", 2.5, "360befa216"],
+        ["2026-09-16", 3.75, "6edb549dbd"]
+      ]
+    },
+    "google:gemini-flash-lite-latest": {
+      "key": "gemini-flash-lite-latest",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2025-09-26",
+      "input": [
+        ["2025-09-26", 0.1, "360befa216"],
+        ["2026-09-16", 0.3, "6edb549dbd"]
+      ],
+      "cachedInput": [
+        ["2025-09-26", 0.025, "360befa216"],
+        ["2026-02-13", 0.01, "0829000fca"],
+        ["2026-09-16", 0.03, "6edb549dbd"]
+      ],
+      "output": [
+        ["2025-09-26", 0.4, "360befa216"],
+        ["2026-09-16", 2.5, "6edb549dbd"]
+      ]
+    },
+    "google:gemini-pro-latest": {
+      "key": "gemini-pro-latest",
+      "provider": "gemini",
+      "kind": "api",
+      "since": "2026-02-13",
+      "input": [
+        ["2026-02-13", 1.25, "0829000fca"],
+        ["2026-09-16", 2, "6edb549dbd"]
+      ],
+      "cachedInput": [
+        ["2026-02-13", 0.125, "0829000fca"],
+        ["2026-09-16", 0.2, "6edb549dbd"]
+      ],
+      "output": [
+        ["2026-02-13", 10, "0829000fca"],
+        ["2026-09-16", 12, "6edb549dbd"]
+      ]
+    },
+    "groq:gpt-oss-safeguard-20b:hf": {
+      "key": "groq/openai/gpt-oss-safeguard-20b",
+      "provider": "groq",
+      "kind": "endpoint",
+      "since": "2026-02-24",
+      "input": [
+        ["2026-02-24", 0.075, "b8dddab311"],
+        ["2026-12-04", 0.17, "37d94e9876"]
+      ],
+      "cachedInput": [
+        ["2026-02-24", 0.037, "b8dddab311"],
+        ["2026-11-16", 0.0375, "9a1e3bde94"],
+        ["2026-12-04", 0.09, "37d94e9876"]
+      ],
+      "output": [
+        ["2026-02-24", 0.3, "b8dddab311"],
+        ["2026-12-04", 0.36, "37d94e9876"]
+      ]
+    },
+    "groq:gptoss120": {
+      "key": "groq/openai/gpt-oss-120b",
+      "provider": "groq",
+      "kind": "endpoint",
+      "since": "2025-08-07",
+      "input": [
+        ["2025-08-07", 0.15, "9c5e9d7362"],
+        ["2026-12-02", 0.33, "17f7c40848"]
+      ],
+      "output": [
+        ["2025-08-07", 0.75, "9c5e9d7362"],
+        ["2026-01-19", 0.6, "2ba7d2e821"],
+        ["2026-12-02", 0.71, "17f7c40848"]
+      ]
+    },
+    "groq:gptoss20": {
+      "key": "groq/openai/gpt-oss-20b",
+      "provider": "groq",
+      "kind": "endpoint",
+      "since": "2025-08-07",
+      "input": [
+        ["2025-08-07", 0.1, "9c5e9d7362"],
+        ["2026-01-19", 0.075, "2ba7d2e821"],
+        ["2026-12-04", 0.17, "37d94e9876"]
+      ],
+      "output": [
+        ["2025-08-07", 0.5, "9c5e9d7362"],
+        ["2026-01-19", 0.3, "2ba7d2e821"],
+        ["2026-12-04", 0.36, "37d94e9876"]
+      ]
+    },
+    "minimax:MiniMax-M3": {
+      "key": "minimax/MiniMax-M3",
+      "provider": "minimax",
+      "kind": "api",
+      "since": "2026-06-06",
+      "input": [
+        ["2026-06-06", 0.6, "fc7538ffd9"],
+        ["2026-06-21", 0.3, "dcf1b445e6"]
+      ],
+      "cachedInput": [
+        ["2026-06-06", 0.12, "fc7538ffd9"],
+        ["2026-06-21", 0.06, "dcf1b445e6"]
+      ],
+      "output": [
+        ["2026-06-06", 2.4, "fc7538ffd9"],
+        ["2026-06-21", 1.2, "dcf1b445e6"]
+      ]
+    },
+    "mistral:mistral-large-4-0": {
+      "key": "mistral/mistral-large-4-0",
+      "provider": "mistral",
+      "kind": "api",
+      "since": "2026-10-07",
+      "input": [
+        ["2026-10-07", 0.68, "5dd3ff1714"],
+        ["2026-10-28", 1.36, "086daf4653"],
+        ["2026-11-03", 0.7, "0d697017b5"]
+      ],
+      "cachedInput": [
+        ["2026-10-07", 0.068, "5dd3ff1714"],
+        ["2026-10-28", 0.14, "086daf4653"],
+        ["2026-11-03", 0.07, "0d697017b5"]
+      ],
+      "output": [
+        ["2026-10-07", 2.09, "5dd3ff1714"],
+        ["2026-10-28", 4.18, "086daf4653"],
+        ["2026-11-03", 2.1, "0d697017b5"]
+      ]
+    },
+    "mistral:mistral-large-latest": {
+      "key": "mistral/mistral-large-latest",
+      "provider": "mistral",
+      "kind": "api",
+      "since": "2024-02-26",
+      "input": [
+        ["2024-02-26", 8, "da4832d5a2"],
+        ["2024-05-31", 4, "923f99530c"],
+        ["2024-07-25", 3, "5cb58fc3c9"],
+        ["2025-01-07", 2, "b397dc1497"],
+        ["2026-03-02", 0.5, "229eb5234d"],
+        ["2026-11-18", 0.7, "d483f0b00a"]
+      ],
+      "cachedInput": [
+        ["2026-08-30", 0.05, "10631eb834"],
+        ["2026-11-18", 0.07, "d483f0b00a"]
+      ],
+      "output": [
+        ["2024-02-26", 24, "da4832d5a2"],
+        ["2024-05-31", 12, "923f99530c"],
+        ["2024-07-25", 9, "5cb58fc3c9"],
+        ["2025-01-07", 6, "b397dc1497"],
+        ["2026-03-02", 1.5, "229eb5234d"],
+        ["2026-11-18", 2.1, "d483f0b00a"]
+      ]
+    },
+    "mistral:mistral-small-latest": {
+      "key": "mistral/mistral-small-latest",
+      "provider": "mistral",
+      "kind": "api",
+      "since": "2024-03-19",
+      "input": [
+        ["2024-03-19", 2, "25e0d9ac3a"],
+        ["2024-05-31", 1, "923f99530c"],
+        ["2025-03-10", 0.1, "398020a750"],
+        ["2026-03-02", 0.06, "229eb5234d"],
+        ["2026-08-21", 0.15, "418c7c6012"]
+      ],
+      "output": [
+        ["2024-03-19", 6, "25e0d9ac3a"],
+        ["2024-05-31", 3, "923f99530c"],
+        ["2025-03-10", 0.3, "398020a750"],
+        ["2026-03-02", 0.18, "229eb5234d"],
+        ["2026-08-21", 0.6, "418c7c6012"]
+      ]
+    },
+    "mistral:voxtral-small-2507": {
+      "key": "mistral/voxtral-small-2507",
+      "provider": "mistral",
+      "kind": "api",
+      "since": "2026-08-28",
+      "output": [
+        ["2026-08-28", 0.4, "e55dbaf347"],
+        ["2026-12-01", 0.3, "91683fb1fb"]
+      ]
+    },
+    "nebius:gemma-3-27b-it:hf": {
+      "key": "nebius/google/gemma-3-27b-it",
+      "provider": "nebius",
+      "kind": "endpoint",
+      "since": "2026-03-03",
+      "input": [
+        ["2026-03-03", 0.06, "86d5b4c632"],
+        ["2026-09-05", 0.1, "e56b26c255"]
+      ],
+      "output": [
+        ["2026-03-03", 0.2, "86d5b4c632"],
+        ["2026-09-05", 0.3, "e56b26c255"]
+      ]
+    },
+    "openai:gpt-5.5-pro": {
+      "key": "gpt-5.5-pro",
+      "provider": "openai",
+      "kind": "api",
+      "since": "2026-04-24",
+      "input": [
+        ["2026-04-24", 60, "d21e90f683"],
+        ["2026-04-29", 30, "3e1479c052"]
+      ],
+      "output": [
+        ["2026-04-24", 360, "d21e90f683"],
+        ["2026-04-29", 180, "3e1479c052"]
+      ]
+    },
+    "openai:gpt-5.6": {
+      "key": "gpt-5.6",
+      "provider": "openai",
+      "kind": "api",
+      "since": "2026-07-09",
+      "input": [
+        ["2026-07-09", 5, "f824783601"],
+        ["2026-08-22", 4, "947dbbf029"],
+        ["2026-12-01", 5, "5b59e4d801"]
+      ],
+      "cachedInput": [
+        ["2026-07-09", 0.5, "f824783601"],
+        ["2026-08-22", 0.4, "947dbbf029"],
+        ["2026-12-01", 0.5, "5b59e4d801"]
+      ],
+      "output": [
+        ["2026-07-09", 30, "f824783601"],
+        ["2026-08-22", 20, "947dbbf029"],
+        ["2026-12-01", 30, "5b59e4d801"]
+      ]
+    },
+    "openai:gpt-5.6-luna": {
+      "key": "gpt-5.6-luna",
+      "provider": "openai",
+      "kind": "api",
+      "since": "2026-07-09",
+      "input": [
+        ["2026-07-09", 1, "f824783601"],
+        ["2026-07-31", 0.2, "de706a35a6"]
+      ],
+      "cachedInput": [
+        ["2026-07-09", 0.1, "f824783601"],
+        ["2026-07-31", 0.02, "de706a35a6"]
+      ],
+      "output": [
+        ["2026-07-09", 6, "f824783601"],
+        ["2026-07-31", 1.2, "de706a35a6"]
+      ]
+    },
+    "openai:gpt-5.6-sol": {
+      "key": "gpt-5.6-sol",
+      "provider": "openai",
+      "kind": "api",
+      "since": "2026-07-09",
+      "input": [
+        ["2026-07-09", 5, "f824783601"],
+        ["2026-08-22", 4, "947dbbf029"],
+        ["2026-12-01", 5, "5b59e4d801"]
+      ],
+      "cachedInput": [
+        ["2026-07-09", 0.5, "f824783601"],
+        ["2026-08-22", 0.4, "947dbbf029"],
+        ["2026-12-01", 0.5, "5b59e4d801"]
+      ],
+      "output": [
+        ["2026-07-09", 30, "f824783601"],
+        ["2026-08-22", 20, "947dbbf029"],
+        ["2026-12-01", 30, "5b59e4d801"]
+      ]
+    },
+    "openai:gpt-5.6-terra": {
+      "key": "gpt-5.6-terra",
+      "provider": "openai",
+      "kind": "api",
+      "since": "2026-07-09",
+      "input": [
+        ["2026-07-09", 2.5, "f824783601"],
+        ["2026-07-31", 2, "de706a35a6"]
+      ],
+      "cachedInput": [
+        ["2026-07-09", 0.25, "f824783601"],
+        ["2026-07-31", 0.2, "de706a35a6"]
+      ],
+      "output": [
+        ["2026-07-09", 15, "f824783601"],
+        ["2026-07-31", 12, "de706a35a6"]
+      ]
+    },
+    "together:kimi-k3": {
+      "key": "together_ai/moonshotai/Kimi-K3",
+      "provider": "together_ai",
+      "kind": "endpoint",
+      "since": "2026-08-26",
+      "input": [
+        ["2026-08-26", 3, "6e569ee0c7"],
+        ["2026-10-06", 2.7, "bd23e6fc3d"],
+        ["2026-10-13", 3, "948b88bfeb"]
+      ],
+      "cachedInput": [
+        ["2026-08-28", 0.3, "e55dbaf347"],
+        ["2026-10-06", 0.27, "bd23e6fc3d"],
+        ["2026-10-13", 0.3, "948b88bfeb"]
+      ],
+      "output": [
+        ["2026-08-26", 15, "6e569ee0c7"],
+        ["2026-10-06", 13.5, "bd23e6fc3d"],
+        ["2026-10-13", 15, "948b88bfeb"]
+      ]
+    },
+    "watsonx:gptoss120:models.dev": {
+      "key": "watsonx/openai/gpt-oss-120b",
+      "provider": "watsonx",
+      "kind": "endpoint",
+      "since": "2025-10-06",
+      "input": [
+        ["2025-10-17", 0.15, "9bbf1e0c96"],
+        ["2026-09-05", 0.159, "e56b26c255"]
+      ],
+      "output": [
+        ["2025-10-17", 0.6, "9bbf1e0c96"],
+        ["2026-09-05", 0.636, "e56b26c255"]
+      ]
+    },
+    "watsonx:llama70:models.dev": {
+      "key": "watsonx/meta-llama/llama-3-3-70b-instruct",
+      "provider": "watsonx",
+      "kind": "endpoint",
+      "since": "2025-10-06",
+      "input": [
+        ["2025-10-17", 0.71, "9bbf1e0c96"],
+        ["2026-09-05", 0.7526, "e56b26c255"]
+      ],
+      "output": [
+        ["2025-10-17", 0.71, "9bbf1e0c96"],
+        ["2026-09-05", 0.7526, "e56b26c255"]
+      ]
+    },
+    "xai:grok-4.20-0309-reasoning": {
+      "key": "xai/grok-4.20-0309-reasoning",
+      "provider": "xai",
+      "kind": "api",
+      "since": "2026-04-19",
+      "input": [
+        ["2026-04-19", 2, "26fcbc93e5"],
+        ["2026-08-12", 1.25, "0e9cd9893e"]
+      ],
+      "output": [
+        ["2026-04-19", 6, "26fcbc93e5"],
+        ["2026-08-12", 2.5, "0e9cd9893e"]
+      ]
+    },
+    "xai:grok-4.5": {
+      "key": "xai/grok-4.5",
+      "provider": "xai",
+      "kind": "api",
+      "since": "2026-07-09",
+      "cachedInput": [
+        ["2026-07-09", 0.5, "f824783601"],
+        ["2026-08-12", 0.3, "0e9cd9893e"]
+      ]
+    }
+  }
+}

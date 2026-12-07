@@ -1,0 +1,448 @@
+{
+  "about": "The rows of Epoch AI's Machine Learning Hardware data that catalog.json maps to (app/epoch.js), in catalog units: GB, GB/s, dense FP16/BF16 tensor TFLOPS, TDP W, release price USD. Unknown or zero is null. Written by app/epoch-import.mjs; epoch-report.md lists what was filled, where Epoch disagrees with our vendor values and what was not filled.",
+  "source": "https://epoch.ai/data/machine-learning-hardware",
+  "download": "https://epoch.ai/data/ml_hardware.csv",
+  "licence": "CC BY 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "Epoch AI (CC BY)",
+  "citation": "Epoch AI, 'Data on machine learning hardware'. Published online at epoch.ai. Retrieved from 'https://epoch.ai/data/machine-learning-hardware' [online resource].",
+  "checked": "2026-12-04",
+  "rowsInFile": 183,
+  "rows": [
+    {
+      "name": "NVIDIA VR200 (Vera Rubin)",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2026-09-30",
+      "memoryGb": 288,
+      "bandwidthGBs": 19200,
+      "tflopsFp16": 4000,
+      "tdpW": 2300,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2026-11-19"
+    },
+    {
+      "name": "NVIDIA B300 (Blackwell Ultra)",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2025-08-22",
+      "memoryGb": 288,
+      "bandwidthGBs": 7750,
+      "tflopsFp16": 2250,
+      "tdpW": 1100,
+      "releaseUsd": null,
+      "priceSource": "https://epoch.ai/data/ai-chip-sales-documentation/methodology#nvidia",
+      "lastModified": "2026-10-21"
+    },
+    {
+      "name": "AMD Instinct MI355X",
+      "manufacturer": "AMD",
+      "type": "GPU",
+      "released": "2025-06-12",
+      "memoryGb": 288,
+      "bandwidthGBs": 8000,
+      "tflopsFp16": 2516.6,
+      "tdpW": 1400,
+      "releaseUsd": 30000,
+      "priceSource": "https://seekingalpha.com/news/4472735-amd-jumps-after-report-of-plans-to-raise-price-of-instinct-mi350-ai-chips",
+      "lastModified": "2026-10-21"
+    },
+    {
+      "name": "AMD Instinct MI350X",
+      "manufacturer": "AMD",
+      "type": "GPU",
+      "released": "2025-06-12",
+      "memoryGb": 288,
+      "bandwidthGBs": 8000,
+      "tflopsFp16": 2309.6,
+      "tdpW": 1000,
+      "releaseUsd": 25000,
+      "priceSource": "https://seekingalpha.com/news/4472735-amd-jumps-after-report-of-plans-to-raise-price-of-instinct-mi350-ai-chips",
+      "lastModified": "2026-06-25"
+    },
+    {
+      "name": "NVIDIA RTX Pro 6000 Blackwell",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2025-03-18",
+      "memoryGb": 96,
+      "bandwidthGBs": 1792,
+      "tflopsFp16": 503.8,
+      "tdpW": 600,
+      "releaseUsd": 13250,
+      "priceSource": "https://www.tomshardware.com/pc-components/gpus/nvidia-raises-rtx-pro-6000-blackwell-gpu-pricing-to-usd13-250-55-percent-increase-over-msrp-in-a-years-time",
+      "lastModified": "2026-06-25"
+    },
+    {
+      "name": "NVIDIA GB200",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2025-02-15",
+      "memoryGb": 186,
+      "bandwidthGBs": 8000,
+      "tflopsFp16": 2500,
+      "tdpW": 1200,
+      "releaseUsd": 37000,
+      "priceSource": null,
+      "lastModified": "2026-10-29"
+    },
+    {
+      "name": "NVIDIA H200 SXM",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2024-11-18",
+      "memoryGb": 141,
+      "bandwidthGBs": 4800,
+      "tflopsFp16": 989.5,
+      "tdpW": 700,
+      "releaseUsd": 30000,
+      "priceSource": null,
+      "lastModified": "2026-10-21"
+    },
+    {
+      "name": "NVIDIA B200",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2024-11-15",
+      "memoryGb": 180,
+      "bandwidthGBs": 7700,
+      "tflopsFp16": 2250,
+      "tdpW": 1000,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2026-10-21"
+    },
+    {
+      "name": "NVIDIA H100 NVL",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2024-03-14",
+      "memoryGb": 94,
+      "bandwidthGBs": 3938,
+      "tflopsFp16": null,
+      "tdpW": 400,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "AMD Instinct MI300X",
+      "manufacturer": "AMD",
+      "type": "GPU",
+      "released": "2023-12-06",
+      "memoryGb": 192,
+      "bandwidthGBs": 5300,
+      "tflopsFp16": 1307.4,
+      "tdpW": 750,
+      "releaseUsd": 15000,
+      "priceSource": "https://www.tomshardware.com/tech-industry/artificial-intelligence/nvidias-h100-ai-gpus-cost-up-to-four-times-more-than-amds-competing-mi300x-amds-chips-cost-dollar10-to-dollar15k-apiece-nvidias-h100-has-peaked-beyond-dollar40000",
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA L4",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2023-03-21",
+      "memoryGb": 24,
+      "bandwidthGBs": 300.1,
+      "tflopsFp16": 121,
+      "tdpW": 72,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2025-07-21"
+    },
+    {
+      "name": "NVIDIA L40",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2022-10-13",
+      "memoryGb": 48,
+      "bandwidthGBs": 864,
+      "tflopsFp16": 181,
+      "tdpW": 300,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2025-07-21"
+    },
+    {
+      "name": "NVIDIA H100 PCIe",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2022-09-20",
+      "memoryGb": 80,
+      "bandwidthGBs": 2040,
+      "tflopsFp16": 756,
+      "tdpW": 350,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA GeForce RTX 4090",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2022-09-20",
+      "memoryGb": 24,
+      "bandwidthGBs": 1008,
+      "tflopsFp16": 330,
+      "tdpW": 450,
+      "releaseUsd": 1599,
+      "priceSource": "https://www.pcgamesn.com/nvidia/rtx-4090-release-date-price-spec-and-benchmarks",
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA H100 SXM5 80GB",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2022-09-20",
+      "memoryGb": 80,
+      "bandwidthGBs": 3350,
+      "tflopsFp16": 989.5,
+      "tdpW": 700,
+      "releaseUsd": 33600,
+      "priceSource": "https://web.archive.org/web/20230529125834/https://www.semianalysis.com/p/ai-server-cost-analysis-memory-is",
+      "lastModified": "2026-11-06"
+    },
+    {
+      "name": "NVIDIA A10 PCIe",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2021-04-12",
+      "memoryGb": 24,
+      "bandwidthGBs": 600.2,
+      "tflopsFp16": null,
+      "tdpW": 150,
+      "releaseUsd": 2800,
+      "priceSource": "https://www.nextplatform.com/2021/04/15/nvidia-rounds-out-ampere-lineup-with-two-new-accelerators/",
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA RTX A6000",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2020-10-05",
+      "memoryGb": 48,
+      "bandwidthGBs": 768,
+      "tflopsFp16": null,
+      "tdpW": 300,
+      "releaseUsd": 4649,
+      "priceSource": "https://wccftech.com/nvidia-rtx-a6000-48-gb-workstation-graphics-card-full-ga102-gpu-4650-us/",
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA GeForce RTX 3090",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2020-09-01",
+      "memoryGb": 24,
+      "bandwidthGBs": 936,
+      "tflopsFp16": null,
+      "tdpW": 350,
+      "releaseUsd": 1499,
+      "priceSource": "https://www.tomsguide.com/news/nvidia-geforce-rtx-3090",
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA A100 PCIe",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2020-06-22",
+      "memoryGb": 40,
+      "bandwidthGBs": 1940,
+      "tflopsFp16": 312,
+      "tdpW": 300,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2026-03-18"
+    },
+    {
+      "name": "NVIDIA A100 SXM4 40 GB",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2020-05-14",
+      "memoryGb": 40,
+      "bandwidthGBs": 1555,
+      "tflopsFp16": 312,
+      "tdpW": 400,
+      "releaseUsd": 15000,
+      "priceSource": "https://www.nextplatform.com/2022/05/09/how-much-of-a-premium-will-nvidia-charge-for-hopper-gpus/",
+      "lastModified": "2026-10-21"
+    },
+    {
+      "name": "NVIDIA Tesla V100 SXM2 16 GB",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2017-06-21",
+      "memoryGb": null,
+      "bandwidthGBs": 897,
+      "tflopsFp16": 125,
+      "tdpW": 300,
+      "releaseUsd": null,
+      "priceSource": null,
+      "lastModified": "2025-10-29"
+    },
+    {
+      "name": "NVIDIA Tesla V100 PCIe 16 GB",
+      "manufacturer": "NVIDIA",
+      "type": "GPU",
+      "released": "2017-06-21",
+      "memoryGb": 16,
+      "bandwidthGBs": 897,
+      "tflopsFp16": 112,
+      "tdpW": 250,
+      "releaseUsd": 10664,
+      "priceSource": "https://www.microway.com/hpc-tech-tips/nvidia-tesla-v100-price-analysis/",
+      "lastModified": "2026-03-18"
+    }
+  ],
+  "candidates": [
+    {
+      "name": "AMD Instinct MI455X",
+      "memoryGb": 432,
+      "bandwidthGBs": 23300,
+      "tflopsFp16": 5000,
+      "released": "2026-07-23"
+    },
+    {
+      "name": "NVIDIA GB300 (Blackwell Ultra)",
+      "memoryGb": 288,
+      "bandwidthGBs": 8000,
+      "tflopsFp16": 2500,
+      "released": "2025-08-22"
+    },
+    {
+      "name": "AMD Instinct MI325X",
+      "memoryGb": 256,
+      "bandwidthGBs": 6000,
+      "tflopsFp16": 1307.4,
+      "released": "2024-10-10"
+    },
+    {
+      "name": "Intel Habana Gaudi3",
+      "memoryGb": 128,
+      "bandwidthGBs": 3700,
+      "tflopsFp16": 1678,
+      "released": "2024-09-24"
+    },
+    {
+      "name": "AMD Radeon Instinct MI308X",
+      "memoryGb": 192,
+      "bandwidthGBs": 10300,
+      "tflopsFp16": 653.7,
+      "released": "2023-12-06"
+    },
+    {
+      "name": "NVIDIA HGX H20",
+      "memoryGb": 96,
+      "bandwidthGBs": 4000,
+      "tflopsFp16": 148,
+      "released": "2023-11-09"
+    },
+    {
+      "name": "NVIDIA L2 PCle",
+      "memoryGb": 24,
+      "bandwidthGBs": 300,
+      "tflopsFp16": 96.5,
+      "released": "2023-11-09"
+    },
+    {
+      "name": "NVIDIA L20 PCle",
+      "memoryGb": 48,
+      "bandwidthGBs": 864,
+      "tflopsFp16": 119.5,
+      "released": "2023-09-16"
+    },
+    {
+      "name": "NVIDIA H800 SXM5",
+      "memoryGb": 80,
+      "bandwidthGBs": 3360,
+      "tflopsFp16": 989,
+      "released": "2023-03-21"
+    },
+    {
+      "name": "Intel Data Center GPU Max 1100",
+      "memoryGb": 48,
+      "bandwidthGBs": 1230,
+      "tflopsFp16": null,
+      "released": "2023-01-10"
+    },
+    {
+      "name": "Intel Data Center GPU Max 1350",
+      "memoryGb": 96,
+      "bandwidthGBs": 2460,
+      "tflopsFp16": null,
+      "released": "2023-01-10"
+    },
+    {
+      "name": "Intel Data Center GPU Max 1550",
+      "memoryGb": 128,
+      "bandwidthGBs": 3280,
+      "tflopsFp16": null,
+      "released": "2023-01-10"
+    },
+    {
+      "name": "AMD Radeon Instinct MI300",
+      "memoryGb": 128,
+      "bandwidthGBs": 6550,
+      "tflopsFp16": null,
+      "released": "2023-01-04"
+    },
+    {
+      "name": "AMD Instinct MI300A",
+      "memoryGb": 128,
+      "bandwidthGBs": 5300,
+      "tflopsFp16": 980.6,
+      "released": "2023-01-04"
+    },
+    {
+      "name": "NVIDIA A800 PCIe 40 GB",
+      "memoryGb": null,
+      "bandwidthGBs": 1560,
+      "tflopsFp16": 311.8,
+      "released": "2022-11-08"
+    },
+    {
+      "name": "NVIDIA A800 PCIe 80 GB",
+      "memoryGb": null,
+      "bandwidthGBs": 1940,
+      "tflopsFp16": 312,
+      "released": "2022-11-03"
+    },
+    {
+      "name": "NVIDIA A800 SXM",
+      "memoryGb": 80,
+      "bandwidthGBs": 2040,
+      "tflopsFp16": 311.8,
+      "released": "2022-08-11"
+    },
+    {
+      "name": "Intel Habana Gaudi2",
+      "memoryGb": 96,
+      "bandwidthGBs": 2450,
+      "tflopsFp16": 450,
+      "released": "2022-05-10"
+    },
+    {
+      "name": "AMD Radeon Instinct MI250X",
+      "memoryGb": 128,
+      "bandwidthGBs": 3280,
+      "tflopsFp16": 383,
+      "released": "2021-11-08"
+    },
+    {
+      "name": "NVIDIA A10G",
+      "memoryGb": 24,
+      "bandwidthGBs": 600.2,
+      "tflopsFp16": null,
+      "released": "2021-04-12"
+    },
+    {
+      "name": "NVIDIA A40 PCIe",
+      "memoryGb": 48,
+      "bandwidthGBs": 695.8,
+      "tflopsFp16": 149.7,
+      "released": "2020-10-05"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "keyterms": [
+    "Qwen",
+    "AgentWorld",
+    "Coder Next",
+    "RTX 5090",
+    "M5 Max",
+    "MacBook Pro",
+    "llama.cpp",
+    "quantization",
+    "4-bit",
+    "8-bit",
+    "VRAM",
+    "unified memory",
+    "context",
+    "headroom",
+    "256K",
+    "32K",
+    "128K",
+    "ChatGPT",
+    "Claude",
+    "Gemini",
+    "Copilot",
+    "API",
+    "GPU"
+  ],
+  "replacements": [
+    { "heard": ["quen", "kwen", "coin", "queen", "quinn", "qwin", "quan"], "meant": "Qwen" },
+    { "heard": ["recoder"], "meant": "Coder" },
+    { "heard": ["vlm", "v l l m", "v-l-l-m"], "meant": "vLLM" },
+    { "heard": ["chat gpt", "chad gpt", "chat g p t"], "meant": "ChatGPT" }
+  ]
+}

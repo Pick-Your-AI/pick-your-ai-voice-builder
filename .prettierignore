@@ -1,0 +1,4 @@
+node_modules/
+package-lock.json
+# Vendored verbatim from pick-your-ai-research; must stay byte-identical (npm run contracts:verify).
+contracts/v1/

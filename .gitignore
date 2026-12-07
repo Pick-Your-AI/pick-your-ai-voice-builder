@@ -1,0 +1,15 @@
+node_modules/
+*.log
+.DS_Store
+
+# Keys stay on this machine; .env.example lists the names.
+.env
+.env.*
+!.env.example
+
+# Local session recordings and eval reports (transcripts of real speech; app/eval.mjs writes
+# app/sessions/eval-*.json). Shareable labelled sessions go to a private evals dir (VOICE_EVALS_DIR).
+app/sessions/
+# Speech corrections learned on this machine (may contain personal speech); the reviewed seed is
+# app/dictionary.json
+app/dictionary.local.json
