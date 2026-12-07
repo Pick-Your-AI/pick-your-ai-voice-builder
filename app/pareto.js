@@ -19,6 +19,10 @@ import { CATALOG, COLLECTIONS } from './providers.js';
 import { SNAPSHOT, apiModels, endpointsFor, openModels } from './offers.js';
 import { QUALITY_CHECKED, qualityFor } from './quality.js';
 import { FITS, enginesFor, placeArtifact } from './estimator.js';
+import { pageInto, unpage } from './pager.js';
+
+/** Models shown per reason in the "Not on the chart" strip (the rest: search or the table). */
+const STRIP_MAX = 6;
 
 // ---------- data: what is plotted ----------
 
@@ -573,6 +577,7 @@ export function createPareto(root, { onPick }) {
     bits: saved.bits === 4 ? 4 : 8,
     groups: new Set(),
     search: '',
+    table: false,
   };
   const remember = () =>
     localStorage.setItem(
@@ -593,7 +598,7 @@ export function createPareto(root, { onPick }) {
   root.innerHTML =
     `<div class="pp-bar"><h2 class="pp-h" id="${uid}-h"></h2>` +
     `<p class="pp-sub" id="${uid}-sub"></p>` +
-    `<div class="pp-ctl">` +
+    `<div class="pp-ctl vb-adv">` +
     `<label class="pp-f"><span>Score</span><select data-pp="quality">` +
     Object.values(QUALITY)
       .map((q) => `<option value="${q.id}">${esc(q.label)}</option>`)
@@ -606,14 +611,18 @@ export function createPareto(root, { onPick }) {
     `<label class="pp-f" data-only="memory speed"><span>Precision</span><select data-pp="bits">` +
     `<option value="8">8-bit or more</option><option value="4">4-bit allowed</option></select></label>` +
     `<label class="pp-f pp-find"><span>Search</span><input type="search" data-pp="search" placeholder="Model name" autocomplete="off" spellcheck="false"/></label>` +
+    `<button type="button" class="pp-tview" aria-pressed="false" aria-controls="${uid}-table">Table of every model</button>` +
     `</div></div>` +
-    `<div class="pp-chips" role="group" aria-label="Show families"></div>` +
+    `<div class="pp-chips vb-adv" role="group" aria-label="Show families"></div>` +
     `<div class="pp-plot"><svg class="pp-svg" role="group" aria-labelledby="${uid}-h" aria-describedby="${uid}-keys"></svg>` +
     `<span class="pp-sr" id="${uid}-keys">Arrow keys move between models, Enter picks one, Escape closes the details.</span>` +
     `<div class="pp-card" role="group" hidden></div></div>` +
     `<p class="pp-status" role="status" aria-live="polite"></p>` +
-    `<section class="pp-strip" aria-labelledby="${uid}-strip"></section>` +
-    `<details class="pp-table"><summary>Table of every model</summary><div class="pp-tw"></div></details>` +
+    `<section class="pp-strip vb-adv" aria-labelledby="${uid}-strip"></section>` +
+    // Advanced: every model as a table in the chart's place, paged by rows (pager.js).
+    `<div class="pp-table" id="${uid}-table" hidden><div class="pp-tw"></div>` +
+    `<nav class="pp-pg" aria-label="Rows of the table" hidden><button type="button" data-rows="-1">Previous rows</button>` +
+    `<span class="pp-pg-n" aria-live="polite"></span><button type="button" data-rows="1">Next rows</button></nav></div>` +
     `<p class="pp-credit"></p>`;
   const $ = (sel) => root.querySelector(sel);
   const heading = $('.pp-h');
@@ -955,14 +964,18 @@ export function createPareto(root, { onPick }) {
     let s = `<h3 class="pp-sh" id="${uid}-strip">Not on the chart: ${n} model${n === 1 ? '' : 's'} without a score or ${esc(data.axis.id === 'price' ? 'a price' : data.axis.id === 'memory' ? 'a size' : 'a speed')} (never drawn at 0)</h3>`;
     for (const [label, ps] of groups) {
       s += `<div class="pp-sg"><span class="pp-sgh">${esc(label)} (${ps.length})</span><ul role="list">`;
-      for (const p of ps)
+      // Summarised, never a scroll box: the first few of each reason; search or the table finds
+      // the rest.
+      for (const p of ps.slice(0, STRIP_MAX))
         s += `<li><button type="button" class="pp-sb${isChosen(p) ? ' is-chosen' : ''}${view.search && !matches(p) ? ' is-miss' : ''}" data-id="${esc(p.id)}" aria-label="${esc(`${pointName(p)}. ${label}. Pick it.`)}"${isChosen(p) ? ' aria-current="true"' : ''}>${chipGlyph(p.glyph)}<span>${esc(p.name)}</span></button></li>`;
+      if (ps.length > STRIP_MAX)
+        s += `<li class="pp-smore">+${ps.length - STRIP_MAX} more: search, or open the table</li>`;
       s += `</ul></div>`;
     }
     put(strip, s);
   }
   function drawTable() {
-    if (!table.open) return;
+    if (!view.table) return;
     const ax = data.axis;
     const q = data.quality;
     const rows = [...data.points].sort(
@@ -994,6 +1007,7 @@ export function createPareto(root, { onPick }) {
           .join('') +
         `</tbody></table>`,
     );
+    pageRows();
   }
 
   function drawHead() {
@@ -1230,7 +1244,47 @@ export function createPareto(root, { onPick }) {
     const hit = data?.plotted.find(matches);
     if (hit) focusPoint(hit.id);
   });
-  table.addEventListener('toggle', () => drawTable());
+  // The table takes the chart's place (advanced mode); back to simple brings the chart back.
+  let rowPage = 0;
+  const tview = $('.pp-tview');
+  function setTable(on) {
+    view.table = on;
+    rowPage = 0;
+    root.dataset.view = on ? 'table' : 'chart';
+    table.hidden = !on;
+    tview.setAttribute('aria-pressed', String(on));
+    if (on) drawTable();
+    else drawPlot();
+  }
+  tview.addEventListener('click', () => setTable(!view.table));
+  table.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rows]');
+    if (!b) return;
+    rowPage += Number(b.dataset.rows);
+    pageRows();
+    if (b.disabled) b.parentElement.querySelector('button:not(:disabled)')?.focus();
+  });
+  addEventListener('vb:mode', (e) => {
+    if (e.detail.mode !== 'advanced' && view.table) setTable(false);
+  });
+  /** One page of table rows in the chart's place: never a scroll box. */
+  function pageRows() {
+    const tw = $('.pp-tw');
+    const nav = $('.pp-pg');
+    const t = tw.querySelector('table');
+    if (!t || table.hidden) return;
+    unpage(t);
+    nav.hidden = true;
+    if (tw.scrollHeight <= tw.clientHeight + 1) return;
+    nav.hidden = false;
+    for (const el of [t.caption, t.tHead]) el?.setAttribute('data-pin', '');
+    t.tBodies[0]?.setAttribute('data-split', '');
+    const at = pageInto(t, tw.getBoundingClientRect().bottom, rowPage);
+    rowPage = at.page;
+    nav.querySelector('.pp-pg-n').textContent = `${at.page + 1} of ${at.count}`;
+    nav.querySelector('[data-rows="-1"]').disabled = at.page === 0;
+    nav.querySelector('[data-rows="1"]').disabled = at.page === at.count - 1;
+  }
   new ResizeObserver(() => {
     if (!root.hidden && data) {
       drawPlot();

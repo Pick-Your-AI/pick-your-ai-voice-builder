@@ -563,24 +563,34 @@
               What-if preview: not applied
             </p>
             <div id="speedo"></div>
-            <button
-              id="capmap-toggle"
-              class="ib"
-              type="button"
-              aria-expanded="false"
-              aria-controls="capmap"
-              aria-label="What can it handle?"
-              data-tip="What can it handle?"
-              data-icon="map"
-              hidden
-            ></button>
-            <!-- The lab (lab.js): how the speed is worked out, what-if sliders, launch commands,
-                 a link and JSON of the build. Each opens one panel beside the speedometer. -->
-            <div id="lab-tools" class="lab-tools" role="group" aria-label="Look closer" hidden>
+            <!-- Advanced: the capacity map, how the speed is worked out and the what-if sliders
+                 (vb-adv: shown in advanced mode only). Simple keeps one action: Run it. -->
+            <!-- The lab (lab.js): launch commands, how the speed is worked out, what-if sliders.
+                 Each opens one panel beside the speedometer; Share opens from the dock's More menu. -->
+            <div id="lab-tools" class="lab-tools" role="group" aria-label="Your build" hidden>
               <button
                 type="button"
+                class="lab-run"
+                data-lab="launch"
+                aria-controls="lab"
+                aria-expanded="false"
+              >
+                Run it
+              </button>
+              <button
+                id="capmap-toggle"
+                class="vb-adv"
+                type="button"
+                aria-expanded="false"
+                aria-controls="capmap"
+                data-icon="map"
+              >
+                <span>What can it handle?</span>
+              </button>
+              <button
+                type="button"
+                class="vb-adv"
                 data-lab="physics"
-                data-need-build
                 aria-controls="lab"
                 aria-expanded="false"
               >
@@ -588,24 +598,12 @@
               </button>
               <button
                 type="button"
+                class="vb-adv"
                 data-lab="whatif"
-                data-need-build
                 aria-controls="lab"
                 aria-expanded="false"
               >
                 What if…
-              </button>
-              <button
-                type="button"
-                data-lab="launch"
-                data-need-build
-                aria-controls="lab"
-                aria-expanded="false"
-              >
-                Run it
-              </button>
-              <button type="button" data-lab="share" aria-controls="lab" aria-expanded="false">
-                Share
               </button>
             </div>
           </div>
