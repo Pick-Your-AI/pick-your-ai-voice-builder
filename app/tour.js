@@ -27,8 +27,10 @@ const settle = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r
  * @param {(quiet: boolean) => void} hooks.quiet keep the voice silent for tour replies
  * @param {() => boolean} hooks.voice whether the demo has a voice at all
  * @param {() => object} hooks.values the decided values (for the data-sheet preview)
+ * @param {(mode?: string) => string|boolean} hooks.mode with a mode ('simple' | 'advanced'),
+ *   switch to it; without, the mode in use
  */
-export function createTour({ act, quiet, voice, values }) {
+export function createTour({ act, quiet, voice, values, mode = () => 'simple' }) {
   const button = document.getElementById('tour-start');
   let bar = null;
   let sheet = null;
@@ -40,6 +42,7 @@ export function createTour({ act, quiet, voice, values }) {
   let voiceOptIn = false;
   let spots = [];
   let skipped = [];
+  let modeBefore = null; // the visitor's mode, put back when the tour ends
 
   // ---------- timing ----------
   /**
@@ -107,6 +110,11 @@ export function createTour({ act, quiet, voice, values }) {
     const wait = fast ? 600 : 1500;
     // `read`: reading time inside a step (stops while paused, ends at once on Next).
     if (op.wait != null) return fast ? settle() : sleep(op.wait, id, { hold: Boolean(op.read) });
+    // `mode`: a step that shows advanced tools (capacity map, how it is calculated) switches first.
+    if (op.mode) {
+      if (mode() !== op.mode) mode(op.mode);
+      return settle();
+    }
     if (op.undo) {
       for (let i = 0; i < op.undo; i++) {
         const undo = document.getElementById('undo');
@@ -454,6 +462,7 @@ export function createTour({ act, quiet, voice, values }) {
   function start() {
     if (bar) return jump(0);
     paused = false;
+    modeBefore = mode();
     quiet(!voiceOptIn);
     build();
     ro.observe(bar);
@@ -479,6 +488,9 @@ export function createTour({ act, quiet, voice, values }) {
     bar = null;
     at = -1;
     quiet(false);
+    // The visitor's own mode comes back.
+    if (modeBefore && mode() !== modeBefore) mode(modeBefore);
+    modeBefore = null;
     document.documentElement.classList.remove('touring');
     document.documentElement.style.removeProperty('--tour-h');
     document.documentElement.style.removeProperty('--tour-dock');
@@ -486,7 +498,9 @@ export function createTour({ act, quiet, voice, values }) {
     removeEventListener('keydown', onKey, true);
     removeEventListener('keyup', onKeyUp, true);
     button?.setAttribute('aria-expanded', 'false');
-    button?.focus({ preventScroll: true });
+    // The tour button sits in the More menu: focus goes back to the menu's button.
+    const back = button?.offsetParent ? button : document.getElementById('more-tools');
+    back?.focus({ preventScroll: true });
   }
 
   button?.addEventListener('click', start);

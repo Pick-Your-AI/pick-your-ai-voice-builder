@@ -9,7 +9,7 @@
         "The first question, which model, floats over a mint cloud of points; the first answer that puts a part on the bench condenses the cloud into the build figure, and starting over brings it back. The options float on the right (below on a phone); 'Compare on a chart' shows the models as quality against price.",
         "Space pauses, → skips ahead, ← goes back, Esc ends the tour."
       ],
-      "do": [{ "click": "#reset" }],
+      "do": [{ "mode": "simple" }, { "click": "#reset" }],
       "hold": 8
     },
     {
@@ -129,6 +129,7 @@
         "Rows above your build read “doesn't fit” here because MLX with a quantized KV cache serves a single session at a time; each cell says why. Every cell is an estimate."
       ],
       "do": [
+        { "mode": "advanced" },
         { "click": "#capmap-toggle" },
         { "wait": 1800 },
         {
@@ -312,7 +313,7 @@
       "do": [
         { "action": "set:requirements:baa" },
         { "wait": 1200 },
-        { "scroll": "#rail .rg-ev", "block": "start", "optional": true }
+        { "click": ".rail-next [data-lead='p3-evidence']", "optional": true }
       ],
       "spot": ["#rail .rg-ev", "#rail"],
       "hold": 12
@@ -337,7 +338,7 @@
         { "wait": 800 },
         { "action": "set:nodesSpare:1" },
         { "wait": 1200 },
-        { "scroll": "#rail .rg-cap", "block": "start", "optional": true }
+        { "click": ".rail-next [data-lead='p3-capacity']", "optional": true }
       ],
       "spot": ["#rail .rg-cap", "#rail"],
       "hold": 12
@@ -358,7 +359,7 @@
         { "wait": 900 },
         { "action": "set:legs:own_server.restricted.30+assistant_app.public.70" },
         { "wait": 1100 },
-        { "scroll": "#rail .rg-lg", "block": "start", "optional": true }
+        { "click": ".rail-next [data-lead='p3-legs']", "optional": true }
       ],
       "spot": ["#rail .rg-lg", "#rail"],
       "hold": 11
