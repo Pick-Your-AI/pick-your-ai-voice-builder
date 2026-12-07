@@ -620,8 +620,8 @@
   }
 }
 
-/* Phones while a question is open (app.js .stage.is-asking): the figure is a compact strip, so
-   the options below get the room. */
+/* Phones while a question is open (app.js .stage.is-asking): the figure is a compact strip and
+   the peak-load card waits until the answer, so the options below get the room. */
 @media (max-width: 600px) {
   .stage.is-asking .bench {
     margin-bottom: 6px;
@@ -630,7 +630,8 @@
     margin: 0;
     padding: 6px 8px;
   }
-  .stage.is-asking .bench-corner {
+  .stage.is-asking .bench-corner,
+  .stage.is-asking .bench-peak {
     display: none;
   }
   .stage.is-asking .bench-plate .iso-svg {

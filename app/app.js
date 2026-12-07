@@ -2,7 +2,7 @@
 // engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. Every turn is
 // recorded (raw and cleaned transcript, Jev answers, what the UI did) so wrong turns can be corrected
 // by demonstration and replayed by eval.mjs.
-import { SLOT, hearingTerms, phrases } from './domain.js';
+import { SLOT, SLOTS, hearingTerms, phrases } from './domain.js';
 import { CATALOG, coverage } from './providers.js';
 import { capacityOf } from './capacity.js';
 import {
@@ -469,8 +469,8 @@ function fitRail() {
       .map((el) => el.getBoundingClientRect().bottom + 8 - railBottom),
   );
   const room = Math.round(innerHeight - band.offsetHeight - top - 8 - below);
-  // At least room for a question and a few options: below that the page scrolls a little.
-  rail.style.setProperty('--rail-room', `${Math.max(320, room)}px`);
+  // The page never scrolls: the rail takes the room there is and shows one page in it.
+  rail.style.setProperty('--rail-room', `${Math.max(0, room)}px`);
 }
 const railRoom = new ResizeObserver(fitRail);
 railRoom.observe(band);
@@ -1116,6 +1116,22 @@ const needsNow = () => {
   const c = context(state);
   return needsPick.filter((s) => state.values[s] == null && SLOT(s)?.relevant(c));
 };
+/**
+ * Picks the engine keeps while their step does not apply for now (an earlier step is being
+ * answered again): the step bar shows them dimmed as "kept". Another route's answers are parked,
+ * not kept.
+ */
+const keptNow = (c) =>
+  SLOTS.filter(
+    (s) =>
+      state.values[s.id] != null &&
+      state.values[s.id] !== false &&
+      s.inRoute(c) &&
+      !s.relevant(c) &&
+      !vm.left.some((p) => p.key === s.id),
+  )
+    .map((s) => ({ key: s.id, label: s.pill(c)?.label }))
+    .filter((p) => p.label);
 /** The step bar's slots in order: the decisions so far, then the question on screen. */
 const stepIds = () => {
   const ids = vm.left.map((p) => p.key);
@@ -1154,7 +1170,15 @@ function render() {
   syncAdvanced();
   // The question to come back to while an earlier step is reopened (the step bar's "Up next").
   const openStep = frontier(context(state))[0]?.id ?? null;
-  rail.update({ ...vm, note, routes: routeView(c), picker, needsPick: needsNow(), openStep });
+  rail.update({
+    ...vm,
+    note,
+    routes: routeView(c),
+    picker,
+    needsPick: needsNow(),
+    kept: keptNow(c),
+    openStep,
+  });
   pareto.update({ c: context(state), show: picker === 'chart' });
   document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
   // A question on screen: phones shrink the figure to a strip so the options get the room.
