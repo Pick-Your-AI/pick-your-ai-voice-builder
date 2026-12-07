@@ -4930,6 +4930,7 @@
         },
         {
           "type": "text",
+          "cls": "detail",
           "text": [
             {
               "when": {
