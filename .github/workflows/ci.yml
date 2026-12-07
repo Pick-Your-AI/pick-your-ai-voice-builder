@@ -4,13 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   checks:
-    name: lint · format · contracts · checks
+    name: lint · format · contracts · checks · build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,3 +29,54 @@ jobs:
         run: npm run contracts:verify -- --upstream
       # Offline: no keys, no network, no paid services.
       - run: npm run check
+      - run: npm run check:worker
+      - name: Build static GoDaddy dist bundle
+        env:
+          PYAI_COMMIT_SHA: ${{ github.sha }}
+        run: npm run build:dist
+      - name: Upload voicedemo-dist artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: voicedemo-dist
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+
+  worker-build:
+    name: worker build check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - run: npm run deploy:dry-run
+
+  ci-required:
+    name: ci-required
+    if: always()
+    needs: [checks, worker-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All required jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const needs = JSON.parse(process.env.RESULTS);
+            const bad = Object.entries(needs).filter(([, n]) => n.result !== "success");
+            if (bad.length) {
+              console.error("Failed or cancelled: " + bad.map(([j, n]) => j + "=" + n.result).join(", "));
+              process.exit(1);
+            }
+          '

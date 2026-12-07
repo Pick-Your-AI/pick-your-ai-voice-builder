@@ -79,7 +79,9 @@ export async function startStt({
         autoGainControl: true,
       },
     });
-    const tokenRes = await fetch('/api/stt-token', { method: 'POST' });
+    const tokenRes = await fetch('/api/stt-token', { method: 'POST', redirect: 'manual' });
+    if (tokenRes.type === 'opaqueredirect' || tokenRes.status === 401)
+      throw new Error('Session expired — reload the page to sign in again.');
     const token = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !token.token)
       throw new Error(token.error || `Token request failed (${tokenRes.status})`);

@@ -1,0 +1,62 @@
+# PickYour.AI Voice Builder — Apache config for voicedemo.pickyour.ai.
+# Served from the GoDaddy cPanel subdomain docroot public_html/voicedemo.pickyour.ai behind
+# Cloudflare (Full strict) + Cloudflare Access + Worker route voicedemo.pickyour.ai/api/*.
+# Requires mod_rewrite, mod_headers, mod_expires, mod_deflate (verified present on host).
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+AddDefaultCharset utf-8
+AddType text/javascript .js
+AddType application/json .json
+AddType image/svg+xml .svg
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # cPanel/AutoSSL domain validation and cgi-bin are never redirected or rewritten.
+  RewriteRule ^(\.well-known|cgi-bin)(/|$) - [L]
+
+  # Block other dotfiles (e.g. .htaccess, .git, .env) outright.
+  RewriteRule (^|/)\. - [F,L]
+
+  # Canonical host: www.voicedemo.pickyour.ai → voicedemo.pickyour.ai.
+  RewriteCond %{HTTP_HOST} ^www\.voicedemo\.pickyour\.ai$ [NC]
+  RewriteRule ^ https://voicedemo.pickyour.ai%{REQUEST_URI} [R=301,L,NE]
+
+  # HTTPS only. Cloudflare enforces Always Use HTTPS at the edge; this covers direct-to-origin
+  # plain HTTP while X-Forwarded-Proto prevents redirect loops behind Cloudflare.
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
+</IfModule>
+
+# Un-hashed static ES modules and JSON data files must revalidate on every load so a GoDaddy
+# deploy is visible immediately without mixed JS/JSON versions across releases.
+<IfModule mod_expires.c>
+  ExpiresActive Off
+</IfModule>
+<IfModule mod_headers.c>
+  Header always set Cache-Control "no-cache, must-revalidate"
+
+  # Security headers tailored for the voice builder:
+  # - script-src 'self' keeps inline scripts blocked (including GoDaddy's injected traffic script);
+  #   theme initialization lives in external theme-init.js.
+  # - style-src includes 'unsafe-inline' for the page style block and dynamic SVG/bar styles.
+  # - img-src/media-src allow blob: for datasheet/tour SVG previews and streamed TTS audio.
+  # - connect-src allows same-origin /api/*, ElevenLabs realtime STT WebSocket, and keyless live
+  #   GPU/colocation pricing feeds (United Compute, Watt & Rack, Coloprice).
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' wss://api.elevenlabs.io https://unitedcompute.ai https://wattandrack.com https://coloprice.com; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "accelerometer=(), autoplay=(self), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(self), midi=(), payment=(), usb=(), browsing-topics=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Cross-Origin-Resource-Policy "same-origin"
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header unset X-Powered-By
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain text/javascript application/javascript application/json image/svg+xml
+</IfModule>

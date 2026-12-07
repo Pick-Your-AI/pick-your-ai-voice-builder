@@ -30,7 +30,7 @@ import {
   viewModel,
   visibleOptions,
 } from './engine.js';
-import { clean, keyterms } from './hearing.js';
+import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
 import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
 import { createBench, partDescriptions } from './bench.js';
@@ -87,8 +87,33 @@ let revision = 0;
 let lastTurn = null; // { turn, before }
 let lastReply = '';
 let correcting = null; // { turn } while the user demonstrates what should have happened
-let config = { stt: false, tts: false, jev: false };
+const LOCAL_DICTIONARY_KEY = 'voice-builder.dictionary.v1';
+let config = {
+  mode: 'hosted',
+  recording: false,
+  dictionaryWritable: false,
+  stt: false,
+  tts: false,
+  jev: false,
+};
+let seedDictionary = { keyterms: [], replacements: [] };
 let dictionary = { keyterms: [], replacements: [] };
+
+function readLocalDictionary() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_DICTIONARY_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDictionary(local) {
+  try {
+    localStorage.setItem(LOCAL_DICTIONARY_KEY, JSON.stringify(local));
+  } catch {
+    // Storage unavailable (private mode or quota): keep the in-memory dictionary for this tab.
+  }
+}
 // A reply (or the rest of one) not spoken because the assistant was told to be quiet; "go on" says it.
 let unheard = '';
 // While the guided tour plays, its replies are shown but not spoken unless the visitor opted in.
@@ -171,6 +196,7 @@ const snap = (s) => ({
 
 /** Append one record to the session file; resolves true once the server stored it. */
 function record(entry) {
+  if (!config.recording) return Promise.resolve(false);
   return postJson('/api/trace', { session, at: new Date().toISOString(), ...entry }).then(
     () => true,
     (error) => {
@@ -1201,11 +1227,14 @@ async function decide(body) {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    redirect: 'manual',
   });
-  const data = await res.json();
+  if (res.type === 'opaqueredirect' || res.status === 401)
+    throw new Error('Session expired — reload the page to sign in again.');
+  const data = await res.json().catch(() => ({}));
   if (!res.ok)
     throw new Error(
-      `${data.error}${data.detail ? `: ${JSON.stringify(data.detail).slice(0, 300)}` : ''}`,
+      `${data.error || `Request failed (${res.status})`}${data.detail ? `: ${JSON.stringify(data.detail).slice(0, 300)}` : ''}`,
     );
   return data;
 }
@@ -1356,7 +1385,9 @@ function onFinal(raw, kind) {
   finalQueue = finalQueue.then(async () => {
     if (!config.jev)
       return showError(
-        'Jev is disabled: add TYPESAFE_API_KEY to .env and restart the demo server.',
+        config.mode === 'hosted'
+          ? 'Voice interpretation is currently unavailable (clicks and the guided tour still work).'
+          : 'Jev is disabled: add TYPESAFE_API_KEY to .env and restart the demo server.',
       );
     try {
       t.start = performance.now();
@@ -1450,7 +1481,7 @@ function syncCorrection() {
 async function endCorrection(save, { shown = null } = {}) {
   const current = correcting;
   if (!current || current.saving) return;
-  if (save) {
+  if (save && config.recording) {
     const button = $('correction-save');
     button.disabled = true;
     current.saving = true;
@@ -1468,6 +1499,10 @@ async function endCorrection(save, { shown = null } = {}) {
     const thanks = phrases.say('reply.correction_saved');
     if (shown == null) reply(thanks);
     else orb.setReply(shown ? `${shown} ${thanks}` : thanks);
+  } else if (save) {
+    const applied = 'Updated your build. Recordings are off on the hosted demo.';
+    if (shown == null) reply(applied);
+    else orb.setReply(shown ? `${shown} ${applied}` : applied);
   }
   correcting = null;
   $('correction-note').value = '';
@@ -1494,6 +1529,25 @@ $('dictionary-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const heard = $('dictionary-heard').value;
   const meant = $('dictionary-meant').value;
+  if (!config.dictionaryWritable) {
+    const h = heard.trim().toLowerCase();
+    const m = meant.trim();
+    if (!m || m.length > 40 || h.length > 40)
+      return showError('Expected { meant, heard? } of at most 40 characters');
+    const local = learnCorrection(readLocalDictionary() ?? { keyterms: [], replacements: [] }, {
+      heard: h,
+      meant: m,
+    });
+    writeLocalDictionary(local);
+    dictionary = mergeDictionaries(seedDictionary, local);
+    $('dictionary-heard').value = '';
+    $('dictionary-meant').value = '';
+    renderDictionary();
+    showHeard(
+      'Saved in this browser. Corrections apply now; recognizer hints apply the next time you press Start talking.',
+    );
+    return;
+  }
   let data;
   try {
     data = await postJson('/api/dictionary', { heard, meant });
@@ -1646,20 +1700,49 @@ $('flag').addEventListener('click', () => startCorrection('button'));
 $('correction-save').addEventListener('click', () => endCorrection(true));
 $('correction-cancel').addEventListener('click', () => endCorrection(false));
 
-[config, dictionary] = await Promise.all([
-  fetch('/api/config').then((r) => r.json()),
-  fetch('/api/dictionary').then((r) => r.json()),
+async function loadJsonOrNull(url) {
+  try {
+    const res = await fetch(url, { redirect: 'manual' });
+    if (res.type === 'opaqueredirect' || !res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+const [loadedConfig, loadedDictionary] = await Promise.all([
+  loadJsonOrNull('/api/config'),
+  loadJsonOrNull('/api/dictionary').then((d) => d ?? loadJsonOrNull('./dictionary.json')),
 ]);
+config = {
+  ...config,
+  ...(loadedConfig ?? {}),
+  // Older local servers without capability flags default to local recording & dictionary writes.
+  recording: loadedConfig ? (loadedConfig.recording ?? true) : false,
+  dictionaryWritable: loadedConfig ? (loadedConfig.dictionaryWritable ?? true) : false,
+  mode: loadedConfig ? (loadedConfig.mode ?? 'local') : 'hosted',
+};
+seedDictionary = loadedDictionary ?? { keyterms: [], replacements: [] };
+dictionary = config.dictionaryWritable
+  ? seedDictionary
+  : mergeDictionaries(seedDictionary, readLocalDictionary());
 renderDictionary();
 if (!config.stt) {
   micBtn.disabled = true;
-  $('mic-status').textContent = 'Mic disabled: add ELEVENLABS_API_KEY to .env and restart';
+  $('mic-status').textContent =
+    config.mode === 'hosted'
+      ? 'Mic unavailable (clicks and tour still work)'
+      : 'Mic disabled: add ELEVENLABS_API_KEY to .env and restart';
 }
 $('jev-status').textContent = config.jev
   ? `Jev ready (${config.jevModel})`
-  : 'Jev disabled: add TYPESAFE_API_KEY to .env and restart (clicks still work)';
+  : config.mode === 'hosted'
+    ? 'Voice interpretation unavailable (clicks and tour still work)'
+    : 'Jev disabled: add TYPESAFE_API_KEY to .env and restart (clicks still work)';
 function showSession() {
-  $('session').textContent = `Recording this conversation to app/sessions/${session}.jsonl`;
+  $('session').textContent = config.recording
+    ? `Recording this conversation to app/sessions/${session}.jsonl`
+    : 'Hosted demo: conversations are not recorded on the server.';
 }
 showSession();
 $('coverage').textContent = phrases.say('ui.coverage', coverage());

@@ -230,6 +230,9 @@ createServer(async (req, res) => {
       return send(res, 200, await readDictionary());
     if (req.method === 'GET' && pathname === '/api/config') {
       return send(res, 200, {
+        mode: 'local',
+        recording: true,
+        dictionaryWritable: true,
         stt: Boolean(ELEVENLABS_API_KEY),
         tts: Boolean(ELEVENLABS_API_KEY),
         jev: Boolean(TYPESAFE_API_KEY),

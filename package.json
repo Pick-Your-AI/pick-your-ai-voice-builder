@@ -20,6 +20,8 @@
     "hardware:epoch": "node app/epoch-import.mjs",
     "timings": "node app/timings.mjs",
     "check": "node scripts/check.mjs",
+    "check:worker": "node scripts/worker.check.mjs",
+    "build:dist": "node scripts/build-dist.mjs",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

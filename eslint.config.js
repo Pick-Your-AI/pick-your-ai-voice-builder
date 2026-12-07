@@ -3,7 +3,16 @@ import globals from 'globals';
 
 // Same rules as pick-your-ai-website applies to its JavaScript and to demo/** (now app/**).
 export default [
-  { ignores: ['contracts/v1'] },
+  {
+    ignores: [
+      'contracts/v1',
+      'dist',
+      '.cloudflare',
+      'worker/node_modules',
+      'worker/dist',
+      'worker/.cloudflare',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['**/*.{js,mjs}'],
@@ -22,5 +31,9 @@ export default [
   {
     files: ['app/**/mic-worklet.js'],
     languageOptions: { globals: { ...globals.audioWorklet } },
+  },
+  {
+    files: ['worker/src/**/*.js'],
+    languageOptions: { ecmaVersion: 2025, globals: { ...globals.serviceworker } },
   },
 ];

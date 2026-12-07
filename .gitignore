@@ -1,4 +1,9 @@
 node_modules/
+dist/
+.cloudflare/
+worker/node_modules/
+worker/dist/
+worker/.cloudflare/
 *.log
 .DS_Store
 
