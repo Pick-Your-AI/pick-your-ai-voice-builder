@@ -605,8 +605,10 @@ export function createLab(host, { onPreview, onApply, onReset, onClose, onJson }
     if (!body || !nav || host.hidden) return;
     unpage(body);
     nav.hidden = true;
-    const max = parseFloat(getComputedStyle(host).maxHeight);
-    if (!Number.isFinite(max) || host.scrollHeight <= max + 1) return;
+    // Its max-height, or (a phone's sheet, sized by top and bottom) its own height.
+    const cap = parseFloat(getComputedStyle(host).maxHeight);
+    const max = Number.isFinite(cap) ? cap : host.clientHeight;
+    if (host.scrollHeight <= max + 1) return;
     nav.hidden = false;
     const cs = getComputedStyle(nav);
     const navH =

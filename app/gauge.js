@@ -476,10 +476,15 @@ export function createSpeedometer(host) {
     `<span class="spd-mem-text"></span></div>` +
     `<div class="spd-foot vb-adv" aria-hidden="true"></div>`;
   host.append(root);
+  // Phones while a question is open (gauges.css): the dial gives way to one line, the speed and
+  // the verdict side by side.
+  const mini = document.createElement('p');
+  mini.className = 'spd-mini';
+  root.after(mini);
   // The plain verdict (fits / tight / doesn't fit), outside the meter so it is read as text.
   const verdict = document.createElement('p');
   verdict.className = 'spd-verdict';
-  root.after(verdict);
+  mini.after(verdict);
   // The measured speed of the same build, with its source link, outside the meter (a meter's
   // children are presentational, and the link must stay reachable).
   const meas = document.createElement('p');
@@ -678,6 +683,12 @@ export function createSpeedometer(host) {
     verdict.hidden = !r;
     verdict.dataset.fit = v.key;
     verdict.innerHTML = `<span class="spd-v-ic" aria-hidden="true">${v.icon}</span><span>${v.text}</span><span class="rail-sr"> (estimate)</span>`;
+    mini.innerHTML =
+      per != null
+        ? `<b>${fmtTps(per)}</b>${NB}tok/s <span class="spd-est">est.</span>`
+        : state === 'none'
+          ? ''
+          : 'speed unknown';
 
     // Text alternative: one sentence with everything the dial shows.
     const say = [];
