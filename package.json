@@ -26,12 +26,16 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "contracts:verify": "node scripts/contracts.mjs verify",
-    "contracts:update": "node scripts/contracts.mjs update"
+    "contracts:update": "node scripts/contracts.mjs update",
+    "perf": "node scripts/perf.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "eslint": "9.39.5",
     "globals": "17.14.0",
     "prettier": "3.9.10"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
   }
 }

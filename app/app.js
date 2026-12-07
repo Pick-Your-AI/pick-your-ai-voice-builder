@@ -221,6 +221,9 @@ function record(entry) {
 // A part picked in the rail flies from its tile into the figure: `arrivals` carries the tile's rect
 // to the next render.
 let arrivals = null;
+// The views render() leaves to the next frame (renderSide): the context they draw, the frame asked.
+let sideContext = null;
+let sideFrame = null;
 let optionCache = { state: null, lists: new Map() };
 // An option's own fields (speed, fit, measured run) for the rail's per-row badges and the details
 // popovers: each step's options listed once per state, as the rail asks for every row.
@@ -1218,18 +1221,25 @@ function render() {
   });
   pareto.update({ c: context(state), show: picker === 'chart' });
   if (overviewOpen) rail.showOverview(partDescriptions(c));
-  bench.update(c, arrivals ? { from: arrivals } : undefined);
-  syncCloud();
-  arrivals = null;
-  renderGauges();
-  compare.update();
-  renderPeak(c);
+  // The figure, the gauges, the comparison and the peak card follow once the rail's frame is on
+  // screen, so the next question shows first; several renders before then draw them once.
+  sideContext = c;
+  sideFrame ??= requestAnimationFrame(() => setTimeout(renderSide));
   $('notes').replaceChildren(
     ...(state.notes ?? []).map((n) =>
       Object.assign(document.createElement('li'), { textContent: n }),
     ),
   );
   $('notes-box').hidden = !state.notes?.length;
+}
+function renderSide() {
+  sideFrame = null;
+  bench.update(sideContext, arrivals ? { from: arrivals } : undefined);
+  syncCloud();
+  arrivals = null;
+  renderGauges();
+  compare.update();
+  renderPeak(sideContext);
 }
 
 function showError(message) {
@@ -1891,9 +1901,13 @@ const drawer = $('diagnostics');
 $('diag-toggle').addEventListener('click', () => {
   drawer.open = !drawer.open;
 });
-drawer.addEventListener('toggle', () =>
-  $('diag-toggle').setAttribute('aria-expanded', String(drawer.open)),
-);
+// The coverage line walks every build the catalog describes (about a second of work): counted the
+// first time the drawer opens, not at load.
+drawer.addEventListener('toggle', () => {
+  $('diag-toggle').setAttribute('aria-expanded', String(drawer.open));
+  const line = $('coverage');
+  if (drawer.open && !line.textContent) line.textContent = phrases.say('ui.coverage', coverage());
+});
 $('flag').addEventListener('click', () => startCorrection('button'));
 $('correction-save').addEventListener('click', () => endCorrection(true));
 $('correction-cancel').addEventListener('click', () => endCorrection(false));
@@ -1943,7 +1957,6 @@ function showSession() {
     : 'Hosted demo: conversations are not recorded on the server.';
 }
 showSession();
-$('coverage').textContent = phrases.say('ui.coverage', coverage());
 // A shared build link (#b=…): its decided values become the first frame of the history.
 const shared = openShared();
 render();
