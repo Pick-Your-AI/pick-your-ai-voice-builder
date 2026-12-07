@@ -1018,10 +1018,10 @@ const orb = createOrb($('orb'), {
   micLevel: () => levelOf(micRaw),
   voiceLevel: () => voice.level(),
 });
-// Phones: the reply shows two lines (orb.css); a tap, Enter or Space shows all of it, and a new
-// reply folds it again (reply()).
+// Phones and short screens: the reply shows two lines (orb.css); a tap, Enter or Space shows all
+// of it, and a new reply folds it again (reply()).
 const replyBox = $('orb').querySelector('.orb-text');
-const phone = matchMedia('(max-width: 600px)');
+const phone = matchMedia('(max-width: 600px), (max-height: 760px)');
 function syncReplyBox() {
   if (phone.matches) {
     replyBox.tabIndex = 0;
@@ -1196,21 +1196,27 @@ function render() {
   syncAdvanced();
   // The question to come back to while an earlier step is reopened (the step bar's "Up next").
   const openStep = frontier(context(state))[0]?.id ?? null;
+  const routes = routeView(c);
+  // A question or a shortlist on screen: phones shrink the figure to a strip so the options get
+  // the room. Set before the rail draws, so it fits the room it will have.
+  document
+    .querySelector('.stage')
+    .classList.toggle(
+      'is-asking',
+      vm.displayed.length > 0 || Boolean(state.explain) || Boolean(routes?.shortlist?.length),
+    );
+  document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
+  fitRail();
   rail.update({
     ...vm,
     note,
-    routes: routeView(c),
+    routes,
     picker,
     needsPick: needsNow(),
     kept: keptNow(c),
     openStep,
   });
   pareto.update({ c: context(state), show: picker === 'chart' });
-  document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
-  // A question on screen: phones shrink the figure to a strip so the options get the room.
-  document
-    .querySelector('.stage')
-    .classList.toggle('is-asking', vm.displayed.length > 0 || Boolean(state.explain));
   if (overviewOpen) rail.showOverview(partDescriptions(c));
   bench.update(c, arrivals ? { from: arrivals } : undefined);
   syncCloud();

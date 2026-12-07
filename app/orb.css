@@ -173,8 +173,14 @@
     box-shadow: none;
   }
 }
-/* Phones: the reply keeps to two lines; a tap (app.js) shows all of it. */
-@media (max-width: 600px) {
+/* Phones and short screens: the reply keeps to two lines; a tap (app.js) shows all of it, and the
+   band stays low, so the options above keep their room. */
+@media (max-width: 600px), (max-height: 760px) {
+  .orb {
+    min-height: 0;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
   .orb:not(.is-open) .orb-reply {
     display: -webkit-box;
     overflow: hidden;
