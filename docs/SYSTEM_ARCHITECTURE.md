@@ -56,6 +56,7 @@ Partial transcripts run steps 3–6 as a preview only: matching options are high
 | `lab.js`                                         | Beside the speedometer: how the speed is worked out (term by term, with sources and the measured run), what-if sliders that preview on the gauge and map until applied, untested launch commands, a link and JSON of the build; the peak-load card on the bench          |
 | `datasheet.js`                                   | Printable build data sheet (A4, Letter, square): views, specifications marked est./source, block diagram, key features, sources and assumptions                                                                                                                          |
 | `tts.js`                                         | Plays replies, stops on barge-in, remembers what was cut off for "go on"                                                                                                                                                                                                 |
+| `loudness.js`, `limiter-worklet.js`              | The voice's output chain: steady loudness, the volume control, and a brick-wall limiter that keeps every peak under -1 dBFS                                                                                                                                              |
 | `schema.json`, `phrasebook.json`, `catalog.json` | The domain as data: steps and rules, all wording, the catalog with sources                                                                                                                                                                                               |
 
 The engine is generic: changing the domain means editing the JSON files, not the code.
@@ -138,6 +139,8 @@ Measured on 2026-12-02 (local PC, home connection, Chrome). Speech to text: five
 | **Spoken: end of speech → voice** (sum) | **≈ 1.6–2.0 s** | final transcript + Jev + local + streamed speech                                     |
 
 Playback streams through MediaSource where it takes mp3 (Chrome, Edge, Firefox). Safari and iOS, or a stream that fails or stays silent for 2.5 s before the sound starts, fall back to downloading the whole mp3 (a copy of the stream is kept for that). The largest remaining wait is the recognizer's silence wait: a shorter `vad_silence_threshold_secs` answers sooner but cuts people off mid-pause.
+
+Every reply plays through one Web Audio chain, streamed or not: level gain → compressor (−18 dB, 3:1, 12 dB knee, 3 ms attack, 150 ms release) → makeup gain → lookahead peak limiter (an AudioWorklet: −1 dBFS ceiling including inter-sample peaks, 5 ms lookahead, 80 ms release) → volume trim → speakers, with the voice band's analyser after the limiter. After each phrase the limiter's reports move the level gain toward about −16 dBFS RMS (≈ −16 LUFS short-term), at most 1 dB down or 0.5 dB up, and down whenever the limiter worked hard. The volume control (More → Volume, remembered in the browser) turns the voice down after the limiter; above its default (70%) it makes the voice louder by compressing harder with makeup gain, never by clipping. The page can only guarantee the signal it hands to the system: the operating system's volume, its effects and the speakers come after it.
 
 ## 10. Known limits
 

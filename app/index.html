@@ -687,6 +687,24 @@
       .mi.ptt::after {
         content: none !important;
       }
+      /* Voice volume: a slider in its row, the value in words at the row's end. */
+      .mi.vol {
+        cursor: default;
+      }
+      .mi.vol input {
+        flex: 1;
+        min-width: 80px;
+        height: 24px;
+        margin: 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .mi.vol .mi-s {
+        min-width: 4ch;
+        padding-left: 0;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
     </style>
     <link rel="stylesheet" href="app.css" />
   </head>
@@ -935,6 +953,13 @@
                     Voice<span class="mi-s" aria-hidden="true"></span>
                   </button>
                   <span id="voice-status" class="sr-only"></span>
+                  <label class="mi vol" data-icon="voice-on" data-icon-size="16"
+                    >Volume<input id="voice-volume" type="range" min="0" max="100" step="5" /><span
+                      id="voice-volume-value"
+                      class="mi-s"
+                      aria-hidden="true"
+                    ></span
+                  ></label>
                   <label class="mi ptt" data-icon="ptt" data-icon-size="16"
                     ><input id="ptt" type="checkbox" aria-label="Push to talk (Space)" />Push to
                     talk (Space)<span class="mi-s" aria-hidden="true"></span

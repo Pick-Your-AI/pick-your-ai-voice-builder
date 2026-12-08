@@ -34,6 +34,7 @@ import {
 import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
 import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
+import { DEFAULT_VOLUME } from './loudness.js';
 import { createBench, partDescriptions } from './bench.js';
 import { createRail } from './rail.js';
 import { createPareto } from './pareto.js';
@@ -1264,6 +1265,22 @@ const voice = createVoice({
   },
 });
 
+// Voice volume 0..100 (loudness.js: louder than the default compresses, never clips), remembered
+// in localStorage `vb.volume`.
+const volumeInput = $('voice-volume');
+function setVolume(value) {
+  volumeInput.value = value;
+  const shown = `${volumeInput.value}%`;
+  volumeInput.setAttribute('aria-valuetext', shown);
+  $('voice-volume-value').textContent = shown;
+  voice.setVolume(volumeInput.value / 100);
+}
+setVolume(localStorage.getItem('vb.volume') ?? DEFAULT_VOLUME * 100);
+volumeInput.addEventListener('input', () => {
+  setVolume(volumeInput.value);
+  localStorage.setItem('vb.volume', volumeInput.value);
+});
+
 function syncVoiceButton() {
   const button = $('voice-toggle');
   button.setAttribute('aria-pressed', String(!state.muted));
@@ -1872,10 +1889,11 @@ function setMore(open, focus = false) {
   if (open && focus) morePanel.querySelector('.mi')?.focus();
 }
 moreBtn.addEventListener('click', (e) => setMore(morePanel.hidden, e.detail === 0));
-// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) stay.
+// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) and
+// the volume stay.
 morePanel.addEventListener('click', (e) => {
   const item = e.target.closest('.mi');
-  if (item && !item.hasAttribute('aria-pressed') && !item.classList.contains('ptt')) setMore(false);
+  if (item && !item.hasAttribute('aria-pressed') && !item.matches('.ptt, .vol')) setMore(false);
 });
 document.addEventListener('pointerdown', (e) => {
   if (!morePanel.hidden && !e.target.closest('.more')) setMore(false);

@@ -41,6 +41,8 @@ export default defineConfig({
       ELEVENLABS_STT_MODEL: bindings.text('scribe_v2_realtime'),
       ELEVENLABS_VOICE_ID: bindings.text('SAz9YHcvj6GT2YYXdXww'),
       ELEVENLABS_TTS_MODEL: bindings.text('eleven_flash_v2_5'),
+      // 192 kbps needs the ElevenLabs Creator plan or above (the production account has it).
+      ELEVENLABS_TTS_FORMAT: bindings.text('mp3_44100_192'),
       JEV_MODEL: bindings.text('jev-latest'),
     },
   },

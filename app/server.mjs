@@ -33,6 +33,8 @@ const MAX_BODY_BYTES = 1_000_000;
 // "River" (ElevenLabs premade voice: relaxed, neutral, informative). Override in .env.
 const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww';
 const TTS_MODEL = process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5';
+// mp3 only (the page plays audio/mpeg); mp3_44100_192 needs the Creator plan or above.
+const TTS_FORMAT = process.env.ELEVENLABS_TTS_FORMAT || 'mp3_44100_128';
 const SESSIONS_DIR = join(here, 'sessions');
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
@@ -138,7 +140,7 @@ async function speak(req, res) {
     throw httpError(400, `Expected { text } with 1 to ${TTS_MAX_CHARS} characters`);
   }
   const upstream = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/stream?output_format=mp3_44100_64`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/stream?output_format=${TTS_FORMAT}`,
     {
       method: 'POST',
       headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },

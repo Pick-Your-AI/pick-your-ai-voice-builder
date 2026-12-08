@@ -29,7 +29,7 @@ export default [
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    files: ['app/**/mic-worklet.js'],
+    files: ['app/**/*-worklet.js'],
     languageOptions: { globals: { ...globals.audioWorklet } },
   },
   {
