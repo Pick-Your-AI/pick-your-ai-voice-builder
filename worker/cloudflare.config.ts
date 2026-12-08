@@ -1,13 +1,16 @@
 import { bindings, defineConfig, triggers } from 'cf/config';
 
 export default defineConfig({
+  // The pickyour.ai zone's account. cf prefers a CLOUDFLARE_ACCOUNT_ID environment variable over
+  // this, so the deploy workflow does not pass one.
+  accountId: '13ca137ee98e3fff2454f361e1facf69',
   worker: {
     name: 'pickyour-voicedemo-api',
     entrypoint: './src/index.js',
     compatibilityDate: '2026-12-07',
     compatibilityFlags: ['nodejs_compat'],
-    // Keep workers.dev and preview URLs off so traffic only enters via voicedemo.pickyour.ai
-    // behind Cloudflare Access.
+    // Keep workers.dev and preview URLs off so traffic only enters via voicedemo.pickyour.ai,
+    // where the Worker's same-origin check (and Cloudflare Access, when turned on) applies.
     workersDev: false,
     previewUrls: false,
     triggers: [
@@ -33,7 +36,10 @@ export default defineConfig({
       TYPESAFE_API_KEY: bindings.secret(),
       // Non-secret runtime configuration
       ALLOWED_ORIGIN: bindings.text('https://voicedemo.pickyour.ai'),
-      REQUIRE_ACCESS: bindings.text('true'),
+      // The demo is public: 'false' serves every /api/* route without a Cloudflare Access login.
+      // The deploy workflow sets it from the REQUIRE_ACCESS Actions variable; 'true' needs
+      // ACCESS_TEAM_DOMAIN and ACCESS_AUD below and an Access application on the hostname.
+      REQUIRE_ACCESS: bindings.text(process.env.REQUIRE_ACCESS || 'false'),
       // Set via environment variables (or GitHub Actions production vars) to enable cryptographic
       // RS256 JWKS verification of Cloudflare Access JWTs in addition to edge Access enforcement.
       ACCESS_TEAM_DOMAIN: bindings.text(process.env.ACCESS_TEAM_DOMAIN ?? ''),

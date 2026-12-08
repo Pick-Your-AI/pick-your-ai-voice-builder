@@ -9,7 +9,7 @@ Browser (https://voicedemo.pickyour.ai)
   │
   ▼
 Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
-  ├─ Cloudflare Access (Self-Hosted App · Email One-Time Pin reusable policy)
+  ├─ No login: the demo is public (Cloudflare Access optional, off)
   │
   ├── /*  ──────────────────► GoDaddy cPanel Origin (107.180.118.46)
   │                           ~/public_html/voicedemo.pickyour.ai/
@@ -18,7 +18,7 @@ Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
   │
   └── /api/*  ──────────────► Cloudflare Worker (pickyour-voicedemo-api)
                               worker/src/index.js + worker/src/access.js
-                              ├─ Verifies Same-Origin + Cloudflare Access RS256 JWT
+                              ├─ Same-origin check (+ Access RS256 JWT if REQUIRE_ACCESS)
                               ├─ GET  /api/config, /api/dictionary, /api/health
                               ├─ POST /api/stt-token → ElevenLabs single-use realtime token
                               ├─ POST /api/decide    → TypeSafe Jev (/v1/systemone, gzip)
@@ -30,7 +30,22 @@ Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
 
 - GoDaddy shared cPanel hosting (`ofufzq652wn5` @ `107.180.118.46`) has Apache + PHP + Python, **no Node.js**, so `app/server.mjs` stays local-only.
 - Hosting static files on GoDaddy reuses the same hardened SSH/rsync release & rollback model as `pickyour.ai`, while mounting the Cloudflare Worker solely on `voicedemo.pickyour.ai/api/*` keeps `ELEVENLABS_API_KEY` and `TYPESAFE_API_KEY` in Cloudflare Worker secrets with streaming MP3 support and zero disk recording.
-- `workersDev: false` and `previewUrls: false` in `worker/cloudflare.config.ts` ensure the API Worker cannot be reached around Cloudflare Access.
+- `workersDev: false` and `previewUrls: false` in `worker/cloudflare.config.ts` keep the API Worker off every hostname but `voicedemo.pickyour.ai/api/*`, where its same-origin check runs.
+
+### Public access
+
+The demo is public by the owner's decision (2026-12-08): no Cloudflare Access login and no rate limits, accepting the ElevenLabs and TypeSafe Jev cost of anonymous use. `REQUIRE_ACCESS` is `false`; see [step 3](#3-cloudflare-access-optional-off) to turn a login back on.
+
+| Endpoint                             | What an anonymous caller can do                                                                                 |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`, `/api/config`     | Read `{ ok, mode }` and capability flags and model names; no keys                                               |
+| `GET /api/dictionary`                | Read the seed dictionary shipped in the bundle (`app/dictionary.json`)                                          |
+| `POST /api/stt-token`                | Get one single-use ElevenLabs realtime STT token per call (costs ElevenLabs usage); the key stays in the Worker |
+| `POST /api/decide`                   | Send up to 1 MB of `{ state, questions }` to Jev on the demo's key (costs TypeSafe usage)                       |
+| `POST /api/tts`                      | Get up to 1000 characters spoken per call (costs ElevenLabs characters)                                         |
+| `POST /api/trace`, `/api/dictionary` | Nothing: `405`. The Worker has no storage, so no caller can fill it or read another visitor's data              |
+
+Every `POST` from a browser page on another origin (including `Origin: null`) gets `403` before any upstream call, and no response carries CORS headers, so other sites cannot call or read the API from a visitor's browser. Scripts outside a browser can still call it directly; that is the accepted cost.
 
 ---
 
@@ -47,7 +62,7 @@ In GoDaddy cPanel (`ofufzq652wn5` @ `107.180.118.46`):
 
 ### 2. Cloudflare DNS (`pickyour.ai` zone)
 
-Create a single proxied A record in Cloudflare (`Andrew@peltekci.com's Account`, account ID `a3abcd2451736f6a3867db58e7c8ec05`):
+Create a single proxied A record in the Cloudflare account that holds the `pickyour.ai` zone (account ID `13ca137ee98e3fff2454f361e1facf69`, also `accountId` in `worker/cloudflare.config.ts`):
 
 | Name        | Type | Content          | Proxy                  |
 | ----------- | ---- | ---------------- | ---------------------- |
@@ -62,9 +77,9 @@ cf dns records create -z pickyour.ai \
 
 Cloudflare Universal SSL already covers `*.pickyour.ai` and `pickyour.ai`. Leave zone SSL mode on **Full (strict)**.
 
-### 3. Cloudflare Access (Email One-Time Pin)
+### 3. Cloudflare Access (optional, off)
 
-Protect `voicedemo.pickyour.ai` in Cloudflare Zero Trust (**Access → Applications**) so paid ElevenLabs & TypeSafe Jev APIs require team/invite email verification:
+The demo runs without Access. To require a login again, protect `voicedemo.pickyour.ai` in Cloudflare Zero Trust (**Access → Applications**) and turn the Worker's JWT check on:
 
 1. Ensure the **One-time PIN** login method is enabled under **Settings → Authentication**.
 2. Create a **Reusable Policy** under **Access → Policies** (do not use legacy app-scoped inline policies):
@@ -79,25 +94,40 @@ Protect `voicedemo.pickyour.ai` in Cloudflare Zero Trust (**Access → Applicati
    - Application domain: `voicedemo.pickyour.ai` (all paths)
    - Session duration: `24 hours`
    - Policies: attach both reusable policies above
-5. Copy the Application Audience (**AUD**) tag and your Access Team Domain (`https://<team>.cloudflareaccess.com`) — set them as GitHub Actions `production` variables `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` so `worker/src/access.js` also verifies the `Cf-Access-Jwt-Assertion` RS256 signature cryptographically.
+5. Copy the Application Audience (**AUD**) tag and your Access Team Domain (`https://<team>.cloudflareaccess.com`) — set them as GitHub Actions variables `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN`, and set the variable `REQUIRE_ACCESS` to `true`, so `worker/src/access.js` verifies the `Cf-Access-Jwt-Assertion` RS256 signature. The deploy refuses `REQUIRE_ACCESS=true` without the other two.
 
-### 4. GitHub Actions `production` environment
+### 4. GitHub Actions secrets and variables
+
+#### API Worker: three repository secrets
+
+The Worker deploy needs only these, in **Settings → Secrets and variables → Actions → Repository secrets** (a repository Maintainer can set them; a `production` environment secret of the same name would take precedence, and there is none):
+
+| Name                   | Purpose                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token for `cf deploy` (below). Unset: the deploy skips the Worker |
+| `ELEVENLABS_API_KEY`   | ElevenLabs API key, uploaded as a Worker secret on every deploy                  |
+| `TYPESAFE_API_KEY`     | TypeSafe Jev API key, uploaded as a Worker secret on every deploy                |
+
+Create the token in the Cloudflare dashboard (**My Profile → API Tokens → Create Token**) from the **Edit Cloudflare Workers** template:
+
+- **Account Resources:** Include → the `pickyour.ai` account (`13ca137ee98e3fff2454f361e1facf69`).
+- **Zone Resources:** Include → Specific zone → `pickyour.ai`.
+- **Permissions:** `cf deploy` uses **Account › Workers Scripts › Edit** (uploads the version with its secrets and observability settings, then deploys it) and **Zone › Workers Routes › Edit** (the `voicedemo.pickyour.ai/api/*` route). Keep the template's Account Settings › Read, User Details › Read and Memberships › Read; Workers KV Storage, Workers R2 Storage and Workers Tail are not used by this Worker and can be removed.
+
+No account variable is needed: the account is `accountId` in `worker/cloudflare.config.ts`, and the workflow does not pass `CLOUDFLARE_ACCOUNT_ID` (cf would prefer it), so the stale `production` value `a3abcd…` is ignored.
+
+#### `production` environment secrets
 
 In `Pick-Your-AI/pick-your-ai-voice-builder` → **Settings → Environments → `production`** (deployment branch policy: `main` only):
 
-#### Secrets
+| Name                      | Purpose                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `GODADDY_SSH_PRIVATE_KEY` | Same GoDaddy deploy SSH key used by `pick-your-ai-website`                      |
+| `GODADDY_SSH_KNOWN_HOSTS` | Same pinned `known_hosts` lines for `107.180.118.46`                            |
+| `CF_ACCESS_CLIENT_ID`     | _(Optional, only with Access)_ Service Token Client ID for `verify-live.sh`     |
+| `CF_ACCESS_CLIENT_SECRET` | _(Optional, only with Access)_ Service Token Client Secret for `verify-live.sh` |
 
-| Name                      | Purpose                                                                                                     |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `GODADDY_SSH_PRIVATE_KEY` | Same GoDaddy deploy SSH key used by `pick-your-ai-website`                                                  |
-| `GODADDY_SSH_KNOWN_HOSTS` | Same pinned `known_hosts` lines for `107.180.118.46`                                                        |
-| `CLOUDFLARE_API_TOKEN`    | Scoped Cloudflare API token (`Account: Workers Scripts Edit`, `Zone: Workers Routes Edit` on `pickyour.ai`) |
-| `ELEVENLABS_API_KEY`      | ElevenLabs API key uploaded to Worker secrets                                                               |
-| `TYPESAFE_API_KEY`        | TypeSafe Jev API key uploaded to Worker secrets                                                             |
-| `CF_ACCESS_CLIENT_ID`     | _(Optional)_ Access Service Token Client ID for `verify-live.sh`                                            |
-| `CF_ACCESS_CLIENT_SECRET` | _(Optional)_ Access Service Token Client Secret for `verify-live.sh`                                        |
-
-#### Variables
+#### Variables (`production` environment, or repository for the Access ones)
 
 | Name                    | Value                                                                                         |
 | ----------------------- | --------------------------------------------------------------------------------------------- |
@@ -105,9 +135,10 @@ In `Pick-Your-AI/pick-your-ai-voice-builder` → **Settings → Environments →
 | `GODADDY_HOST`          | `107.180.118.46`                                                                              |
 | `GODADDY_PORT`          | `22`                                                                                          |
 | `GODADDY_USERNAME`      | `ofufzq652wn5`                                                                                |
-| `CLOUDFLARE_ACCOUNT_ID` | `a3abcd2451736f6a3867db58e7c8ec05`                                                            |
-| `ACCESS_TEAM_DOMAIN`    | `https://<team>.cloudflareaccess.com`                                                         |
-| `ACCESS_AUD`            | `<Access Application AUD tag>`                                                                |
+| `CLOUDFLARE_ACCOUNT_ID` | _(Unused, stale `a3abcd…`)_ The deploy takes `accountId` from `worker/cloudflare.config.ts`   |
+| `REQUIRE_ACCESS`        | _(Optional, default `false`)_ `true` turns the Worker's Access JWT check on                   |
+| `ACCESS_TEAM_DOMAIN`    | _(Only with `REQUIRE_ACCESS=true`)_ `https://<team>.cloudflareaccess.com`                     |
+| `ACCESS_AUD`            | _(Only with `REQUIRE_ACCESS=true`)_ `<Access Application AUD tag>`                            |
 | `DEPLOY_DISPATCHERS`    | _(Repository variable)_ Comma-separated GitHub logins allowed to run manual deploys/rollbacks |
 
 ---
