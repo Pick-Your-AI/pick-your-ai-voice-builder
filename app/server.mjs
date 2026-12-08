@@ -37,7 +37,7 @@ const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY || '';
 const STT_MODEL = process.env.ELEVENLABS_STT_MODEL || DEFAULT_STT_MODEL;
 const JEV_MODEL = process.env.JEV_MODEL || 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
-// The voice follows the visitor's locale (voice-locale.mjs, voices.json; River is the fallback).
+// The voice follows the visitor's locale (voice-locale.mjs, voices.json; Elowen is the fallback).
 // Locally there is no Cloudflare country: an X-Debug-Country header or VOICE_DEBUG_COUNTRY stands
 // in for it, else the browser's Accept-Language decides. Built now so a bad override fails here.
 voiceMap(process.env);

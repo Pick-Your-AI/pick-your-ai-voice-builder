@@ -39,8 +39,9 @@ export default defineConfig({
       ACCESS_TEAM_DOMAIN: bindings.text(process.env.ACCESS_TEAM_DOMAIN ?? ''),
       ACCESS_AUD: bindings.text(process.env.ACCESS_AUD ?? ''),
       ELEVENLABS_STT_MODEL: bindings.text('scribe_v3_live'),
-      // Global fallback voice ("River", premade); per-locale voices come from app/voices.json.
-      ELEVENLABS_VOICE_ID: bindings.text('SAz9YHcvj6GT2YYXdXww'),
+      // Global fallback voice ("Elowen", an ElevenLabs Infinity voice; the Default voice River it
+      // replaces retires on 2026-12-31). Per-locale voices come from app/voices.json.
+      ELEVENLABS_VOICE_ID: bindings.text('dvbL7qkNGZY1IqPGZAjM'),
       // Optional JSON object of locale → voice id over app/voices.json (GitHub `production` var).
       ELEVENLABS_VOICE_MAP: bindings.text(process.env.ELEVENLABS_VOICE_MAP ?? ''),
       ELEVENLABS_TTS_MODEL: bindings.text('eleven_v4'),

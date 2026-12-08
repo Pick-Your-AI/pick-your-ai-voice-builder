@@ -340,16 +340,18 @@ console.log('ok   oversized TTS payload rejected');
     console.log = log;
     console.error = error;
   }
-  const river = 'SAz9YHcvj6GT2YYXdXww';
-  assert.deepEqual(results.none, { voiceId: river, model: 'eleven_v4' });
-  assert.equal(results.us.voiceId, river);
-  assert.equal(results.gb.voiceId, 'Xb7hH8MSUJpSbSDYk0k2');
-  assert.equal(results.au.voiceId, 'IKne3meq5aSn9XLyUdCD');
-  assert.equal(results.de.voiceId, river);
-  assert.equal(results.deEnGb.voiceId, 'Xb7hH8MSUJpSbSDYk0k2');
-  assert.equal(results.tor.voiceId, river);
-  assert.equal(results.debugHeader.voiceId, river, 'X-Debug-Country is local-only');
-  assert.deepEqual(results.fast, { voiceId: '2iAXJEMO2o0PqUHzvZwQ', model: 'eleven_v4_turbo' });
+  // app/voices.json: Elowen (fallback, en-US), Helen (en-GB), Brenna (en-AU), Kavya (en-IN).
+  const fallback = 'dvbL7qkNGZY1IqPGZAjM';
+  const helen = 'ImnfuV8oxhB7ya99oJfc';
+  assert.deepEqual(results.none, { voiceId: fallback, model: 'eleven_v4' });
+  assert.equal(results.us.voiceId, fallback);
+  assert.equal(results.gb.voiceId, helen);
+  assert.equal(results.au.voiceId, 'L4bD71zGAYHMT7a6MLwc');
+  assert.equal(results.de.voiceId, fallback);
+  assert.equal(results.deEnGb.voiceId, helen);
+  assert.equal(results.tor.voiceId, fallback);
+  assert.equal(results.debugHeader.voiceId, fallback, 'X-Debug-Country is local-only');
+  assert.deepEqual(results.fast, { voiceId: 'O0HDGZKCNpSHnOXD6aq6', model: 'eleven_v4_turbo' });
   assert.deepEqual(results.mapped, {
     voiceId: 'aaaaaaaaaaaaaaaaaaaa',
     model: 'eleven_multilingual_v2',

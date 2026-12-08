@@ -1,36 +1,58 @@
 {
-  "about": "Text to speech voice per locale (app/voice-locale.mjs). Every id comes from the live ElevenLabs API on the date in `checked`: `account` voices from GET /v1/voices, `voice-library` voices from GET /v1/shared-voices (no custom rate, free users allowed, not live-moderated, 730-day notice period, verified for eleven_v4 in that locale). ELEVENLABS_VOICE_MAP overrides entries; ELEVENLABS_VOICE_ID overrides the fallback.",
+  "about": "Text to speech voice per locale (app/voice-locale.mjs). Every id comes from the live ElevenLabs API on the date in `checked`, every voice is verified for eleven_v4 in its locale, and none is a Default (premade) voice: ElevenLabs retires those on 2026-12-31. Preference: ElevenLabs Infinity voices (ElevenLabs-made from licensed recordings, no expiry; GET /v1/shared-voices?owner_id=<ElevenLabs>), then the account's own voices (GET /v1/voices), then community Voice Library voices (GET /v1/shared-voices: no custom rate, free users allowed, not live-moderated, 730-day notice). `noticeDays` is how long the voice stays usable after its owner stops sharing it (4015 = Infinity). ELEVENLABS_VOICE_MAP overrides entries; ELEVENLABS_VOICE_ID overrides the fallback.",
   "fallback": {
-    "voiceId": "SAz9YHcvj6GT2YYXdXww",
-    "name": "River - Relaxed, Neutral, Informative",
+    "voiceId": "dvbL7qkNGZY1IqPGZAjM",
+    "name": "Elowen - Upbeat Modern Narrator",
     "accent": "american",
-    "labels": { "gender": "neutral", "age": "middle_aged", "use_case": "conversational" },
-    "source": "account: premade (GET /v1/voices)",
+    "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
+    "source": "Infinity voice, ElevenLabs' replacement for River (GET /v1/shared-voices)",
+    "noticeDays": 4015,
     "checked": "2026-12-08"
   },
   "locales": {
     "en-US": {
-      "voiceId": "SAz9YHcvj6GT2YYXdXww",
-      "name": "River - Relaxed, Neutral, Informative",
+      "voiceId": "dvbL7qkNGZY1IqPGZAjM",
+      "name": "Elowen - Upbeat Modern Narrator",
       "accent": "american",
-      "labels": { "gender": "neutral", "age": "middle_aged", "use_case": "conversational" },
-      "source": "account: premade (GET /v1/voices)",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
+      "source": "Infinity voice, ElevenLabs' replacement for River (GET /v1/shared-voices)",
+      "noticeDays": 4015,
       "checked": "2026-12-08"
     },
     "en-GB": {
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "name": "Alice - Clear, Engaging Educator",
+      "voiceId": "ImnfuV8oxhB7ya99oJfc",
+      "name": "Helen - Warm, Balanced and Articulate",
       "accent": "british",
       "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
-      "source": "account: premade (GET /v1/voices)",
+      "source": "Infinity voice (GET /v1/shared-voices)",
+      "noticeDays": 4015,
       "checked": "2026-12-08"
     },
     "en-AU": {
-      "voiceId": "IKne3meq5aSn9XLyUdCD",
-      "name": "Charlie - Deep, Confident, Energetic",
+      "voiceId": "L4bD71zGAYHMT7a6MLwc",
+      "name": "Brenna",
       "accent": "australian",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
+      "source": "Infinity voice (GET /v1/shared-voices)",
+      "noticeDays": 4015,
+      "checked": "2026-12-08"
+    },
+    "en-CA": {
+      "voiceId": "A41HRDgOrF1mgUtjuSGM",
+      "name": "Robert - Conversational and Helpful",
+      "accent": "canadian",
       "labels": { "gender": "male", "age": "young", "use_case": "conversational" },
-      "source": "account: premade (GET /v1/voices)",
+      "source": "Infinity voice (GET /v1/shared-voices)",
+      "noticeDays": 4015,
+      "checked": "2026-12-08"
+    },
+    "en-IN": {
+      "voiceId": "O0HDGZKCNpSHnOXD6aq6",
+      "name": "Kavya - Clear and Articulate",
+      "accent": "indian",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
+      "source": "Infinity voice (GET /v1/shared-voices)",
+      "noticeDays": 4015,
       "checked": "2026-12-08"
     },
     "en-ZA": {
@@ -38,15 +60,8 @@
       "name": "Sim - Warm South African English",
       "accent": "south african",
       "labels": { "gender": "female", "age": "young", "use_case": "narrative_story" },
-      "source": "account: Voice Library copy, 365-day notice (GET /v1/voices)",
-      "checked": "2026-12-08"
-    },
-    "en-IN": {
-      "voiceId": "2iAXJEMO2o0PqUHzvZwQ",
-      "name": "Ranbir - Neutral and Clean",
-      "accent": "indian",
-      "labels": { "gender": "male", "age": "middle_aged", "use_case": "conversational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=indian)",
+      "source": "account: Voice Library copy (GET /v1/voices)",
+      "noticeDays": 365,
       "checked": "2026-12-08"
     },
     "en-IE": {
@@ -54,15 +69,8 @@
       "name": "Jessica Gallagher - Clear and Neutral",
       "accent": "irish",
       "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=irish)",
-      "checked": "2026-12-08"
-    },
-    "en-CA": {
-      "voiceId": "TgnhEILA8UwUqIMi20rp",
-      "name": "Jenna - Warm, Relatable and Articulate",
-      "accent": "canadian",
-      "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=canadian)",
+      "source": "Voice Library (GET /v1/shared-voices?language=en&accent=irish)",
+      "noticeDays": 730,
       "checked": "2026-12-08"
     },
     "en-NZ": {
@@ -70,7 +78,8 @@
       "name": "Jessie - Friendly Educator",
       "accent": "new zealand",
       "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=new%20zealand)",
+      "source": "Voice Library (GET /v1/shared-voices?language=en&accent=new%20zealand)",
+      "noticeDays": 730,
       "checked": "2026-12-08"
     },
     "en-NG": {
@@ -78,7 +87,8 @@
       "name": "Dayo - Clear, Direct and Natural",
       "accent": "nigerian",
       "labels": { "gender": "male", "age": "young", "use_case": "informative_educational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=nigerian)",
+      "source": "Voice Library (GET /v1/shared-voices?language=en&accent=nigerian)",
+      "noticeDays": 730,
       "checked": "2026-12-08"
     },
     "en-SG": {
@@ -86,7 +96,8 @@
       "name": "Mun - Friendly, Clear, and Polished",
       "accent": "singaporean",
       "labels": { "gender": "male", "age": "middle_aged", "use_case": "informative_educational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=singaporean)",
+      "source": "Voice Library (GET /v1/shared-voices?language=en&accent=singaporean)",
+      "noticeDays": 730,
       "checked": "2026-12-08"
     },
     "en-PH": {
@@ -94,7 +105,8 @@
       "name": "Rachel - Inviting, Warm, and Friendly",
       "accent": "filipino",
       "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
-      "source": "voice-library (GET /v1/shared-voices?language=en&accent=filipino)",
+      "source": "Voice Library (GET /v1/shared-voices?language=en&accent=filipino)",
+      "noticeDays": 730,
       "checked": "2026-12-08"
     }
   }

@@ -127,34 +127,35 @@ In `Pick-Your-AI/pick-your-ai-voice-builder` → **Settings → Environments →
 
 1. **Country.** The Worker reads the visitor's country from `request.cf.country`, Cloudflare's own IP geolocation (the `CF-IPCountry` header if `cf` is absent). No third-party lookup; the Worker never reads the IP. The country chooses the voice for that one request and is not logged, stored, or sent to ElevenLabs (only the chosen voice id is). `XX` (unknown) and `T1` (Tor) count as no country. Locally there is no Cloudflare: `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header stands in (the Worker ignores that header).
 2. **Locale.** The candidates, best first: `en-<country>`, then each `Accept-Language` language as spoken in that country, in its own region, and on its own. The first one in the voice map wins; none → the fallback voice.
-3. **Voice.** [`app/voices.json`](../app/voices.json) holds one English voice per accent. The app's text is English, so every visitor hears English; a German visitor hears River unless their browser prefers `en-GB` (Alice) or another mapped accent.
+3. **Voice.** [`app/voices.json`](../app/voices.json) holds one English voice per accent. The app's text is English, so every visitor hears English; a German visitor hears the fallback (Elowen) unless their browser prefers `en-GB` (Helen) or another mapped accent.
 
-Voice map, all ids from the live API on 2026-12-08 (`GET /v1/voices` for the account, `GET /v1/shared-voices?language=en&accent=…` for the Voice Library):
+Voice map, all ids from the live API on 2026-12-08 (`GET /v1/shared-voices?owner_id=<ElevenLabs>&language=en` for Infinity voices, `GET /v1/voices` for the account, `GET /v1/shared-voices?language=en&accent=…` for the community Voice Library). Every voice is verified for `eleven_v4` in its locale.
 
-| Locale   | Voice                                  | Voice id               | Accent        | Source                                       |
-| -------- | -------------------------------------- | ---------------------- | ------------- | -------------------------------------------- |
-| fallback | River - Relaxed, Neutral, Informative  | `SAz9YHcvj6GT2YYXdXww` | american      | account, premade                             |
-| `en-US`  | River - Relaxed, Neutral, Informative  | `SAz9YHcvj6GT2YYXdXww` | american      | account, premade                             |
-| `en-GB`  | Alice - Clear, Engaging Educator       | `Xb7hH8MSUJpSbSDYk0k2` | british       | account, premade                             |
-| `en-AU`  | Charlie - Deep, Confident, Energetic   | `IKne3meq5aSn9XLyUdCD` | australian    | account, premade                             |
-| `en-ZA`  | Sim - Warm South African English       | `Sy7d8PNbkbjIJxf1li2K` | south african | account, Voice Library copy (365-day notice) |
-| `en-IN`  | Ranbir - Neutral and Clean             | `2iAXJEMO2o0PqUHzvZwQ` | indian        | Voice Library                                |
-| `en-IE`  | Jessica Gallagher - Clear and Neutral  | `DbwWo4rVEd5NrejHYUnm` | irish         | Voice Library                                |
-| `en-CA`  | Jenna - Warm, Relatable and Articulate | `TgnhEILA8UwUqIMi20rp` | canadian      | Voice Library                                |
-| `en-NZ`  | Jessie - Friendly Educator             | `7ceZgj78jCCeAW93ItNk` | new zealand   | Voice Library                                |
-| `en-NG`  | Dayo - Clear, Direct and Natural       | `zwbf3iHXH6YGoTCPStfx` | nigerian      | Voice Library                                |
-| `en-SG`  | Mun - Friendly, Clear, and Polished    | `owsLoyJNU4K7ctU6NF7F` | singaporean   | Voice Library                                |
-| `en-PH`  | Rachel - Inviting, Warm, and Friendly  | `6AUOG2nbfr0yFEeI0784` | filipino      | Voice Library                                |
+| Locale   | Voice                                 | Voice id               | Accent        | Source                                 | Notice   |
+| -------- | ------------------------------------- | ---------------------- | ------------- | -------------------------------------- | -------- |
+| fallback | Elowen - Upbeat Modern Narrator       | `dvbL7qkNGZY1IqPGZAjM` | american      | Infinity (ElevenLabs' River successor) | Infinity |
+| `en-US`  | Elowen - Upbeat Modern Narrator       | `dvbL7qkNGZY1IqPGZAjM` | american      | Infinity                               | Infinity |
+| `en-GB`  | Helen - Warm, Balanced and Articulate | `ImnfuV8oxhB7ya99oJfc` | british       | Infinity                               | Infinity |
+| `en-AU`  | Brenna                                | `L4bD71zGAYHMT7a6MLwc` | australian    | Infinity                               | Infinity |
+| `en-CA`  | Robert - Conversational and Helpful   | `A41HRDgOrF1mgUtjuSGM` | canadian      | Infinity                               | Infinity |
+| `en-IN`  | Kavya - Clear and Articulate          | `O0HDGZKCNpSHnOXD6aq6` | indian        | Infinity                               | Infinity |
+| `en-ZA`  | Sim - Warm South African English      | `Sy7d8PNbkbjIJxf1li2K` | south african | account (Voice Library copy)           | 365 days |
+| `en-IE`  | Jessica Gallagher - Clear and Neutral | `DbwWo4rVEd5NrejHYUnm` | irish         | community Voice Library                | 730 days |
+| `en-NZ`  | Jessie - Friendly Educator            | `7ceZgj78jCCeAW93ItNk` | new zealand   | community Voice Library                | 730 days |
+| `en-NG`  | Dayo - Clear, Direct and Natural      | `zwbf3iHXH6YGoTCPStfx` | nigerian      | community Voice Library                | 730 days |
+| `en-SG`  | Mun - Friendly, Clear, and Polished   | `owsLoyJNU4K7ctU6NF7F` | singaporean   | community Voice Library                | 730 days |
+| `en-PH`  | Rachel - Inviting, Warm, and Friendly | `6AUOG2nbfr0yFEeI0784` | filipino      | community Voice Library                | 730 days |
 
-- Account voices come first. Where the account has no voice with that accent, the pick is a Voice Library voice with no custom rate (no credit multiplier), free users allowed, no live moderation, the longest notice period (730 days), verified for `eleven_v4` in that locale, and high usage. The Voice Library works by id without adding the voice to My Voices (checked with Ranbir), but not on the free tier ([docs](https://elevenlabs.io/docs/eleven-creative/voices/voice-library)). If a voice owner stops sharing, users who used the voice keep it for the notice period.
-- The premade voices are not in ElevenLabs' `eleven_v4` verified-language list; River returned audio on `eleven_v4` and Alice on `eleven_v4_turbo`.
-- The first request with a Voice Library voice took 5.7 s to the first byte (one sample), against 0.85 s for River.
+- **No Default voices.** ElevenLabs retires every Default (premade) voice, River included, on 2026-12-31 ([help centre](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)); `app/voice-locale.check.mjs` refuses them in `voices.json`. A local `.env` must not set `ELEVENLABS_VOICE_ID` to River either.
+- **Order of preference.** ElevenLabs Infinity voices first: made by ElevenLabs from licensed recordings, with no expiry (the API reports a 4015-day notice period). There are none for ZA, IE, NZ, NG, SG or PH. For those, the account's own voice (Sim), else a community Voice Library voice with no custom rate (no credit multiplier), free users allowed, no live moderation, the longest notice period (730 days) and high usage. If a community voice's owner stops sharing it, users who used it keep it for the notice period (`noticeDays` in `voices.json`).
+- Voice Library voices, Infinity ones included, work by id without adding them to My Voices (checked with a community voice), but not on the free tier ([docs](https://elevenlabs.io/docs/eleven-creative/voices/voice-library)).
+- The first request with a Voice Library voice not used before took 5.7 s to the first byte (one sample), against 0.85 s for an account voice.
 - No voice in the Voice Library's top 100 conversational voices for de, fr, es, it, pt, nl or ja is verified for English as well, so non-English countries get the fallback.
 
-**Override** without a code change with the `production` variable `ELEVENLABS_VOICE_MAP` (bound at deploy by `worker/cloudflare.config.ts`; locally in `.env`): a JSON object of locale → voice id or `{ "voiceId", "name" }`. `null` removes a locale so it falls back; a language-only key (`de`) serves every country whose visitors prefer that language. A malformed value fails the request (Worker) or the start (`server.mjs`). `ELEVENLABS_VOICE_ID` replaces the fallback voice.
+**Override** without a code change with the `production` variable `ELEVENLABS_VOICE_MAP` (bound at deploy by `worker/cloudflare.config.ts`; locally in `.env`): a JSON object of locale → voice id or `{ "voiceId", "name" }`. `null` removes a locale so it falls back; a language-only key (`de`) serves every visitor whose browser prefers that language. A malformed value fails the request (Worker) or the start (`server.mjs`). `ELEVENLABS_VOICE_ID` replaces the fallback voice.
 
 ```json
-{ "en-GB": "JBFqnCBsd6RMkjVDRZzb", "en-PH": null }
+{ "en-GB": "fnYMz3F5gMEDGMWcH1ex", "en-PH": null }
 ```
 
 ### Which model
@@ -169,6 +170,8 @@ Voice map, all ids from the live API on 2026-12-08 (`GET /v1/voices` for the acc
 | `eleven_multilingual_v2`  | 1.0                   | not published                         | not measured                              |
 
 Credits from `GET /v1/models` (`model_rates.character_cost_multiplier`, 2026-12-08), confirmed by the `character-cost` response header (24 for a 24-character line on v4, 12 on v4 Turbo); latency from [How latency is measured](https://elevenlabs.io/docs/eleven-api/concepts/latency-methodology). The first-byte times are one request each from a workstation, network included: indicative only. So the default doubles the text to speech cost of the old `eleven_flash_v2_5` and starts speaking later; `ELEVENLABS_TTS_MODEL=eleven_v4_turbo` keeps the old cost and latency with the v4 voice quality family.
+
+The timings were taken with River and Alice, Default voices since replaced (see above).
 
 Both v4 models return `audio/mpeg` from `POST /v1/text-to-speech/{voice}/stream?output_format=mp3_44100_64`, the endpoint and format the page streams, so nothing else changed. Eleven v4 has no SSML, style or speed settings; the app sends none.
 
