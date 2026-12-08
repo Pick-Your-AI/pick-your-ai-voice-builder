@@ -62,7 +62,7 @@ In GoDaddy cPanel (`ofufzq652wn5` @ `107.180.118.46`):
 
 ### 2. Cloudflare DNS (`pickyour.ai` zone)
 
-Create a single proxied A record in the Cloudflare account that holds the `pickyour.ai` zone (account ID `13ca137ee98e3fff2454f361e1facf69`, also `accountId` in `worker/cloudflare.config.ts`):
+Create a single proxied A record in the Cloudflare account that holds the `pickyour.ai` zone (account ID `2d219e249eddeb8773b78112fcc96eab`, also `accountId` in `worker/cloudflare.config.ts`):
 
 | Name        | Type | Content          | Proxy                  |
 | ----------- | ---- | ---------------- | ---------------------- |
@@ -110,7 +110,7 @@ The Worker deploy needs only these, in **Settings → Secrets and variables → 
 
 Create the token in the Cloudflare dashboard (**My Profile → API Tokens → Create Token**) from the **Edit Cloudflare Workers** template:
 
-- **Account Resources:** Include → the `pickyour.ai` account (`13ca137ee98e3fff2454f361e1facf69`).
+- **Account Resources:** Include → the `pickyour.ai` account (`2d219e249eddeb8773b78112fcc96eab`).
 - **Zone Resources:** Include → Specific zone → `pickyour.ai`.
 - **Permissions:** `cf deploy` uses **Account › Workers Scripts › Edit** (uploads the version with its secrets and observability settings, then deploys it) and **Zone › Workers Routes › Edit** (the `voicedemo.pickyour.ai/api/*` route). Keep the template's Account Settings › Read, User Details › Read and Memberships › Read; Workers KV Storage, Workers R2 Storage and Workers Tail are not used by this Worker and can be removed.
 

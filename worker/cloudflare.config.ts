@@ -3,7 +3,7 @@ import { bindings, defineConfig, triggers } from 'cf/config';
 export default defineConfig({
   // The pickyour.ai zone's account. cf prefers a CLOUDFLARE_ACCOUNT_ID environment variable over
   // this, so the deploy workflow does not pass one.
-  accountId: '13ca137ee98e3fff2454f361e1facf69',
+  accountId: '2d219e249eddeb8773b78112fcc96eab',
   worker: {
     name: 'pickyour-voicedemo-api',
     entrypoint: './src/index.js',
