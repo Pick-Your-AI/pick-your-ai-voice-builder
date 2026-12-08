@@ -57,8 +57,10 @@ const wordsOf = (text) => text.match(WORD) ?? [];
  * Returns the remaining text ('' when nothing meaningful is left) and the echoed part.
  */
 export function stripEcho(text, sources) {
-  const heard = wordsOf(text);
-  if (!sources.length || !heard.length) return { text, echo: '' };
+  if (!sources.length) return { text, echo: '' };
+  const matches = [...text.matchAll(WORD)];
+  if (!matches.length) return { text, echo: '' };
+  const heard = matches.map((match) => match[0]);
   const h = heard.map(norm);
   let span = null; // heard words [start, end) are echo
   for (const source of sources) {
@@ -95,10 +97,24 @@ export function stripEcho(text, sources) {
     }
   }
   if (!span) return meaningfulOnly(text, heard);
-  // Words before the echo (the user starting to talk over the voice) are kept.
+  // Match on words, but copy the user's text so punctuation inside identifiers survives.
+  const before = span.start
+    ? text
+        .slice(0, matches[span.start].index)
+        .replace(/\p{P}+$/u, '')
+        .trimEnd()
+    : '';
+  const lastEcho = matches[span.end - 1];
+  const after =
+    span.end < heard.length
+      ? text
+          .slice(lastEcho.index + lastEcho[0].length)
+          .replace(/^\p{P}+/u, '')
+          .trimStart()
+      : '';
   const rest = [...heard.slice(0, span.start), ...heard.slice(span.end)];
   return {
-    ...meaningfulOnly(rest.join(' '), rest),
+    ...meaningfulOnly([before, after].filter(Boolean).join(' '), rest),
     echo: heard.slice(span.start, span.end).join(' '),
   };
 }

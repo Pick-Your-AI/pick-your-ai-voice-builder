@@ -214,6 +214,22 @@ await check('hearing: a numeric answer survives the echo filter; dictionary lear
   ]);
 });
 
+await check('hearing: removing an echo preserves model identifiers in the reply', () => {
+  const leading = clean('Okay. Try Qwen3-4B.', { echoSources: [{ text: 'Okay.' }] });
+  assert.equal(leading.text, 'Try Qwen3-4B.');
+  assert.equal(leading.echo, 'Okay.');
+
+  const overlap = clean('Qwen3-4B okay here goes, or vendor/model:latest?', {
+    echoSources: [{ text: 'Okay here goes' }],
+  });
+  assert.equal(overlap.text, 'Qwen3-4B or vendor/model:latest?');
+  assert.equal(overlap.echo, 'okay here goes');
+
+  const echoSources = [{ text: 'Okay here goes' }];
+  assert.equal(clean('Qwen3-4B “okay here goes!”', { echoSources }).text, 'Qwen3-4B');
+  assert.equal(clean('“Okay here goes!”', { echoSources }).text, '');
+});
+
 await check('hearing: a new correction replaces the old mapping of the same heard phrase', () => {
   let d = learnCorrection({ keyterms: [], replacements: [] }, { heard: 'lambda', meant: 'Llama' });
   d = learnCorrection(d, { heard: 'lambda', meant: 'LM Studio' });
