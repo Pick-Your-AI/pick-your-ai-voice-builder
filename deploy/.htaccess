@@ -1,6 +1,6 @@
 # PickYour.AI Voice Builder — Apache config for voicedemo.pickyour.ai.
 # Served from the GoDaddy cPanel subdomain docroot public_html/voicedemo.pickyour.ai behind
-# Cloudflare (Full strict) + Cloudflare Access + Worker route voicedemo.pickyour.ai/api/*.
+# Cloudflare (Full strict) + Worker route voicedemo.pickyour.ai/api/* (no Access login: public demo).
 # Requires mod_rewrite, mod_headers, mod_expires, mod_deflate (verified present on host).
 
 Options -Indexes -MultiViews
