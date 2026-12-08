@@ -1,6 +1,6 @@
 # Agent and contributor instructions — Pick Your AI voice builder
 
-This repository is the voice builder prototype: a voice- and click-driven AI build picker. `app/` is a static front end paired with a local Node server (`app/server.mjs`, loopback only) for local development and a Cloudflare Worker API proxy (`worker/src/index.js`) for the hosted `voicedemo.pickyour.ai` deployment; `docs/` holds the design documents and calibration scripts. Read [README.md](README.md), [INDEX.md](INDEX.md), [llms.txt](llms.txt), and [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) before changing code.
+This repository is the voice builder prototype: a voice- and click-driven AI build picker. `app/` is a static front end paired with a local Node server (`app/server.mjs`, binding `127.0.0.1:5180` per `app/server.mjs:23,258`) for local development; `voicedemo.pickyour.ai` hosts the static bundle on GoDaddy in click/tour mode while the Cloudflare Worker API proxy (`worker/src/index.js`) and Access rollout remain planned/blocked on issue `#5`; `docs/` holds the design documents and calibration scripts. Read [README.md](README.md), [INDEX.md](INDEX.md), [llms.txt](llms.txt), and [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) before changing code.
 
 ## Vocabulary & Governance Entry Points
 

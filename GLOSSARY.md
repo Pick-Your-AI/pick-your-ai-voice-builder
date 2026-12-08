@@ -55,7 +55,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Configuration`
 - **Definition:** Immutable, revisioned configuration object (`BuildSnapshot`) holding typed `selections`, explicit `links`, `objectives`, and `locks` pinning catalog, ruleset, dependency graph, and pricebook revisions; every mutation increments `revision` and invalidates prior evaluations.
 - **Datatype:** `object`
-- **Cite:** `contracts/v1/schemas/build.schema.json:1-4`, `contracts/v1/README.md:13,50`
+- **Cite:** `contracts/v1/README.md:13,50`, `contracts/v1/schemas/build.schema.json`
 - **Not to confuse with:** `term.voice_builder.selection`
 
 ### `term.voice_builder.selection`
@@ -64,7 +64,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Configuration`
 - **Definition:** Typed, version-pinned entry inside a `BuildSnapshot` binding `id`, `kind`, `catalog_item_id`, `catalog_item_version`, `role`, `enabled`, and kind-specific `settings`.
 - **Datatype:** `object`
-- **Cite:** `contracts/v1/schemas/selection.schema.json:1-4`, `contracts/v1/docs/COMPONENTS.md:41-43`
+- **Cite:** `contracts/v1/docs/COMPONENTS.md:41-43`, `contracts/v1/schemas/selection.schema.json`
 - **Not to confuse with:** `term.voice_builder.build_snapshot`, `term.voice_builder.component_kind`
 
 ### `term.voice_builder.component_kind`
@@ -89,7 +89,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Measurement`
 - **Definition:** Version-pinned capacity or placement output (`ResourceEstimate`) recording `estimator_id`, `confidence` (`verified`, `calibrated`, `estimated`, `unverified`), metric value with explicit unit, and disclosed `assumptions`.
 - **Datatype:** `object`
-- **Cite:** `contracts/v1/schemas/resource-estimate.schema.json:2`, `docs/DATA_SOURCES.md:86`, `docs/CONTRACT_PROPOSAL_DRAFT.md:11`
+- **Cite:** `docs/DATA_SOURCES.md:86`, `docs/CONTRACT_PROPOSAL_DRAFT.md:11`, `contracts/v1/schemas/resource-estimate.schema.json`
 - **Not to confuse with:** `term.voice_builder.rule_outcome`
 
 ### `term.voice_builder.ui_route`
@@ -159,23 +159,22 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Unit:** `ratio (0-1)`
 - **Cite:** `docs/DATA_SOURCES.md:109`, `docs/LOAD_MODEL.md:54,128-135`, `docs/PICKER_ARCHITECTURE.md:151`
 
-### `term.voice_builder.moe_step_overhead_ms`
+### `term.voice_builder.moe_layer_overhead_us`
 
-- **Label:** `MoE step overhead` (alt: `moeStepMs`)
+- **Label:** `MoE layer overhead` (alt: `moeLayerUs`)
 - **Upper class:** `upper.Measurement`
-- **Definition:** Fixed per-token routing and kernel dispatch latency in milliseconds (`moeStepMs`) added per decode step for mixture-of-experts models on a given engine class.
+- **Definition:** Calibrated per-layer routing and kernel dispatch latency in microseconds (`moeLayerUs`) multiplied by MoE block count (`moeBlocks`) per decode step in `app/estimator.js` (superseding the older flat `moeStepMs` description in `docs/DATA_SOURCES.md:109`).
 - **Datatype:** `number`
-- **Unit:** `ms/token`
-- **Cite:** `docs/DATA_SOURCES.md:109`, `docs/LOAD_MODEL.md:46,133-135`
+- **Unit:** `us/layer`
+- **Cite:** `app/estimator.js:560-600`, `docs/calibration/README.md:6`
 
 ### `term.voice_builder.headroom_reserve`
 
 - **Label:** `headroom reserve` (alt: `memory headroom`)
 - **Upper class:** `upper.Scope`
-- **Definition:** Explicit GPU/unified memory, system RAM, and CPU thread reservation withheld from model placement so the user's host remains usable for other applications.
-- **Datatype:** `number`
-- **Unit:** `GB`
-- **Cite:** `docs/DATA_SOURCES.md:113-115`, `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`
+- **Definition:** Memory and thread reservation withheld from model placement so the host remains usable for other apps; currently toggled via the `reserve` boolean slot (`app/schema.json:3617-3622`) applying a catalog-assumed `reserveGb`, with numeric per-resource GB settings proposed in `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`.
+- **Datatype:** `boolean` (runtime toggle) / `number` (proposed GB settings)
+- **Cite:** `app/schema.json:3617-3622`, `docs/LOAD_MODEL.md:41`, `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`
 
 ### `term.voice_builder.kv_cache_quantization`
 

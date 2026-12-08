@@ -10,7 +10,7 @@ Repository-local index mapping where domain terms, schemas, rules, runtime code,
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [INDEX.md](INDEX.md)                     | Repository-local file inventory pointing to authoritative definitions and schemas                        |
 | [GLOSSARY.md](GLOSSARY.md)               | Draft Voice Builder domain glossary mapped to `Knowledge-Base` `upper.*` and `term.*` IDs                |
-| [ROADMAP.md](ROADMAP.md)                 | Local milestones aligned to open issues (`#2`, `#5`, `#8`, `#9`–`#13`)                                   |
+| [ROADMAP.md](ROADMAP.md)                 | Local delivery milestones (`M1`–`M5`) grounded in open issues (`#2`, `#5`, `#8`, `#9`–`#13`)             |
 | [llms.txt](llms.txt)                     | Curated AI-reader entry point citing pinned `Knowledge-Base` dictionary and `data-quality#9` rules       |
 | [AGENTS.md](AGENTS.md)                   | Contributor/agent non-negotiables, CI commands, privacy rules, and prompt-injection inoculation          |
 | [.github/CODEOWNERS](.github/CODEOWNERS) | Scoped review ownership (`@Pick-Your-AI/lead-maintainers-voice-builder`) for governance files            |
