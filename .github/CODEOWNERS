@@ -1,0 +1,8 @@
+# Scoped vocabulary and agent-governance ownership for pick-your-ai-voice-builder.
+# Enforcement (branch protection / rulesets requiring CODEOWNERS review) is configured separately.
+/INDEX.md             @Pick-Your-AI/lead-maintainers-voice-builder
+/GLOSSARY.md          @Pick-Your-AI/lead-maintainers-voice-builder
+/ROADMAP.md           @Pick-Your-AI/lead-maintainers-voice-builder
+/llms.txt             @Pick-Your-AI/lead-maintainers-voice-builder
+/AGENTS.md            @Pick-Your-AI/lead-maintainers-voice-builder
+/.github/CODEOWNERS   @Pick-Your-AI/lead-maintainers-voice-builder
