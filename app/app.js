@@ -2,7 +2,7 @@
 // engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. Every turn is
 // recorded (raw and cleaned transcript, Jev answers, what the UI did) so wrong turns can be corrected
 // by demonstration and replayed by eval.mjs.
-import { SLOT, hearingTerms, phrases } from './domain.js';
+import { SLOT, SLOTS, hearingTerms, phrases } from './domain.js';
 import { CATALOG, coverage } from './providers.js';
 import { capacityOf } from './capacity.js';
 import {
@@ -19,6 +19,7 @@ import { createCapacityMap } from './capacity-map.js';
 import { createCompare } from './compare.js';
 import {
   applyTurn,
+  frontier,
   openBuild,
   shareOf,
   buildContext,
@@ -42,11 +43,12 @@ import { installTips, paintIcons, setIcon } from './icons.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { createLivePrices } from './live-prices.js';
 import { createTour } from './tour.js';
+import { modeOf, withMode } from './mode.js';
+import { navCommand, previousStep } from './nav-words.js';
 import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
 import { gpuChoiceOf } from './providers.js';
-import { partsLines } from './parts.js';
-import { qualityLines } from './quality.js';
+import { popoverLines } from './popover-facts.js';
 
 const $ = (id) => document.getElementById(id);
 // Icon buttons draw their icons from icons.js; one tooltip serves all of them.
@@ -60,11 +62,20 @@ let session = newSession();
 
 // The profile (e.g. "read the options out loud") is about the person, so it survives reloads.
 const PROFILE_KEY = 'voice-builder.profile';
+// One mode, two states (index.html sets <html data-mode> before first paint): simple is the
+// engine's plainest detail level, advanced its fullest. The Advanced switch and "advanced" /
+// "simpler" said aloud move the engine's detail level there; a spoken "more detail" or "simpler"
+// that Jev reads moves the mode the same way. Remembered in localStorage `vb.mode`.
+let uiMode = document.documentElement.dataset.mode === 'advanced' ? 'advanced' : 'simple';
 let state = {
   ...initialState(),
   profile: { ...initialState().profile, ...JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') },
 };
+if (uiMode === 'advanced') state = withMode(state, uiMode);
 let vm = viewModel(state);
+// Picks a change made invalid (the engine drops them, `dropped` events): their step chips say
+// "needs a new pick" until chosen again (rail.js step bar). Each history frame keeps its own.
+let needsPick = [];
 // A warning or note from the last turn ("Server builds are not in this demo yet") is shown for a
 // few seconds, fading in and out (rail.css uses --note-life), then the options are back on their own.
 let note = null;
@@ -210,7 +221,22 @@ function record(entry) {
 // A part picked in the rail flies from its tile into the figure: `arrivals` carries the tile's rect
 // to the next render.
 let arrivals = null;
+// The views render() leaves to the next frame (renderSide): the context they draw, the frame asked.
+let sideContext = null;
+let sideFrame = null;
 let optionCache = { state: null, lists: new Map() };
+// An option's own fields (speed, fit, measured run) for the rail's per-row badges and the details
+// popovers: each step's options listed once per state, as the rail asks for every row.
+function optionItemOf(slotId, value) {
+  if (optionCache.state !== state) optionCache = { state, lists: new Map() };
+  let list = optionCache.lists.get(slotId);
+  if (!list) {
+    const slot = SLOT(slotId);
+    list = slot?.kind === 'choice' ? slot.options(context(state)) : [];
+    optionCache.lists.set(slotId, list);
+  }
+  return list.find((o) => String(o.value) === String(value))?.item ?? null;
+}
 const rail = createRail($('rail'), {
   onAction: (action, fromRect) => onClick(action, fromRect),
   // Overview: one tile per decided part; selecting one moves the figure to that part.
@@ -223,30 +249,10 @@ const rail = createRail($('rail'), {
     bench.focusPart(null);
   },
   onFocusPart: (slot) => bench.focusPart(slot),
-  tipLines: (tip) => {
-    const [slotId, value] = tip.split(':');
-    const slot = SLOT(slotId);
-    if (!slot?.facts) return null;
-    const lines = slot
-      .facts(context(state), value)
-      .map(([k, v], i) => (i === 0 ? v : `${k}: ${v}`));
-    // A model's measured quality (quality.js: benchmark scores with their sources, or none found);
-    // a GPU's typical board-partner cards and host parts (parts.js: non-commercial data, optional).
-    if (slotId === 'model') return [...lines, ...qualityLines(value)];
-    return slotId === 'hw' ? [...lines, ...partsLines(value)] : lines;
-  },
-  // An option's own fields (speed, fit, measured run) for the rail's per-row badges: each step's
-  // options listed once per state, as the rail asks for every row.
-  optionItem: (slotId, value) => {
-    if (optionCache.state !== state) optionCache = { state, lists: new Map() };
-    let list = optionCache.lists.get(slotId);
-    if (!list) {
-      const slot = SLOT(slotId);
-      list = slot?.kind === 'choice' ? slot.options(context(state)) : [];
-      optionCache.lists.set(slotId, list);
-    }
-    return list.find((o) => String(o.value) === String(value))?.item ?? null;
-  },
+  // Details popovers (popover-facts.js): memory, speed (est.), price and fit first; the full
+  // sheet (catalog facts, quality scores, BuildCores parts) as advanced lines.
+  tipLines: (tip) => popoverLines(tip, context(state), optionItemOf),
+  optionItem: optionItemOf,
 });
 const bench = createBench($('bench'), { onAction: (action) => onClick(action) });
 
@@ -413,10 +419,13 @@ function renderGauges(s = preview?.state ?? state) {
   // The model in view: with several on the machine, the one the conversation is about.
   const { c, base, current, mix, result, label } = gaugeOf(s);
   speedo.update(result, { label, concurrency: mix ? null : current.concurrency, ttft: c.ttft });
-  $('capmap-toggle').hidden = !base;
   $('speedo').hidden = !base;
-  $('lab-tools').hidden = !c.values.model && !Object.keys(state.values ?? {}).length;
-  for (const b of document.querySelectorAll('#lab-tools [data-need-build]')) b.hidden = !base;
+  // The map, the physics and the what-if need a build to work on; Run it also needs an engine,
+  // the last thing a command is made of. Until then the column shows the speed and the fit.
+  $('lab-tools').hidden = !base;
+  document.querySelector('#lab-tools .lab-run').hidden = !(base && c.values.engine);
+  // A question still open: phones show the speed and the fit on one line (gauges.css).
+  $('speedo').dataset.question = String(!vm?.complete);
   // A what-if is on the gauge: say so beside it, never let it pass for the build.
   $('speedo').dataset.preview = String(Boolean(preview));
   $('whatif-badge').hidden = !preview;
@@ -474,24 +483,23 @@ new MutationObserver(() => syncAvoid()).observe(document.documentElement, {
   attributeFilter: ['style', 'class'],
 });
 // Phones and tablets: the option rail keeps to the room between what stands above it and the
-// reply band pinned to the bottom, so its options scroll inside it (under their question, which
-// stays put) instead of passing under the band (QA 44). Wide screens size it in CSS.
+// reply band pinned to the bottom, and pages its options inside it (rail.js); it never scrolls.
+// Wide screens size it in CSS.
 const band = document.querySelector('.bottom');
 function fitRail() {
   const rail = $('rail');
   const top = rail.getBoundingClientRect().top + scrollY;
-  const room = Math.round(innerHeight - band.offsetHeight - top - 8);
-  rail.style.setProperty('--rail-room', `${Math.max(180, room)}px`);
-  // On a short phone the rail keeps its minimum height and runs under the band: lift the
-  // pinned More button (and the fade) to the band's top edge so it never covers the band's buttons.
-  const narrow = matchMedia('not all and (min-width: 1200px) and (orientation: landscape)').matches;
-  const under = narrow
-    ? Math.max(
-        0,
-        Math.round(rail.getBoundingClientRect().bottom - band.getBoundingClientRect().top),
-      )
-    : 0;
-  rail.style.setProperty('--rail-under', `${under}px`);
+  // What the stage shows under the rail (gauges, notes) shares the room, so the page need not scroll.
+  const railBottom = rail.getBoundingClientRect().bottom;
+  const below = Math.max(
+    0,
+    ...[...document.querySelectorAll('.stage > :is(.gauges, #notes-box, #pareto)')]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => el.getBoundingClientRect().bottom + 8 - railBottom),
+  );
+  const room = Math.round(innerHeight - band.offsetHeight - top - 8 - below);
+  // The page never scrolls: the rail takes the room there is and shows one page in it.
+  rail.style.setProperty('--rail-room', `${Math.max(0, room)}px`);
 }
 const railRoom = new ResizeObserver(fitRail);
 railRoom.observe(band);
@@ -500,10 +508,10 @@ addEventListener('resize', fitRail, { passive: true });
 addEventListener('scroll', fitRail, { passive: true });
 function syncMapToggle() {
   const open = !$('capmap').hidden;
-  const label = open ? 'Hide capacity map' : 'What can it handle?';
   $('capmap-toggle').setAttribute('aria-expanded', String(open));
-  $('capmap-toggle').setAttribute('aria-label', label);
-  $('capmap-toggle').dataset.tip = label;
+  $('capmap-toggle').dataset.tip = open
+    ? 'Hide the capacity map'
+    : 'What can it handle? The capacity map';
 }
 $('capmap-toggle').addEventListener('click', () => {
   $('capmap').hidden = !$('capmap').hidden;
@@ -902,9 +910,22 @@ $('lab-tools').addEventListener('click', (e) => {
   const b = e.target.closest('[data-lab]');
   if (b) openLab(b.dataset.lab);
 });
-// The dial itself opens the physics too (the button under it is the keyboard's way).
+// Advanced: the dial itself opens the physics too (the button under it is the keyboard's way).
 $('speedo').addEventListener('click', (e) => {
+  if (document.documentElement.dataset.mode !== 'advanced') return;
   if (!e.target.closest('a, button') && e.target.closest('.spd')) openLab('physics');
+});
+// The dock's More menu opens Share (and any other lab panel) by event.
+addEventListener('vb:lab', (e) => openLab(e.detail.mode));
+// Back to simple mode: the capacity map and the advanced-only panels close.
+addEventListener('vb:mode', (e) => {
+  if (e.detail.mode === 'advanced') return;
+  if (lab.mode === 'physics' || lab.mode === 'whatif') lab.close();
+  if (!$('capmap').hidden) {
+    $('capmap').hidden = true;
+    syncMapToggle();
+    syncAvoid();
+  }
 });
 
 // Peak load on the bench: teams and several users, at the stated peak and with one node down.
@@ -966,13 +987,14 @@ function renderPeak(c) {
   peakEl.innerHTML = p ? peakHtml(p) : '';
   syncAvoid();
 }
-// Calm mode hides the typing box and tool buttons; remembered across reloads. It also stills the
-// opening cloud, since the Pause motion button is among the tools it hides.
+// Calm mode hides the typing box and most tool buttons; remembered across reloads. Pause motion
+// stays visible in calm mode (WCAG 2.2.2), so hiding the controls never stops the cloud by itself.
 function setCalm(on, moveFocus) {
   document.querySelector('.shell').classList.toggle('calm', on);
   localStorage.setItem('vb.calm', on ? '1' : '');
   syncMotion();
-  if (moveFocus) $(on ? 'calm-exit' : 'calm').focus();
+  // Leaving calm mode: back to More, where "Hide controls" was.
+  if (moveFocus) $(on ? 'calm-exit' : 'more-tools').focus();
 }
 $('calm').addEventListener('click', () => setCalm(true, true));
 $('calm-exit').addEventListener('click', () => setCalm(false, true));
@@ -999,6 +1021,32 @@ const orb = createOrb($('orb'), {
   micLevel: () => levelOf(micRaw),
   voiceLevel: () => voice.level(),
 });
+// Phones and short screens: the reply shows two lines (orb.css); a tap, Enter or Space shows all
+// of it, and a new reply folds it again (reply()).
+const replyBox = $('orb').querySelector('.orb-text');
+const phone = matchMedia('(max-width: 600px), (max-height: 760px)');
+function syncReplyBox() {
+  if (phone.matches) {
+    replyBox.tabIndex = 0;
+    replyBox.setAttribute('aria-expanded', String($('orb').classList.contains('is-open')));
+  } else {
+    replyBox.removeAttribute('tabindex');
+    replyBox.removeAttribute('aria-expanded');
+  }
+}
+function toggleReply() {
+  if (!phone.matches) return;
+  $('orb').classList.toggle('is-open');
+  syncReplyBox();
+}
+replyBox.addEventListener('click', toggleReply);
+replyBox.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  toggleReply();
+});
+phone.addEventListener('change', syncReplyBox);
+syncReplyBox();
 
 // The opening cloud (cloud.js): behind the first question, in the band's mode. The first answer
 // that puts a part on the bench condenses it into the figure; starting over brings it back.
@@ -1038,7 +1086,10 @@ function syncMotion() {
   motionButton.dataset.tip = paused ? 'Motion paused' : 'Pause motion';
   setIcon(motionButton, paused ? 'play' : 'pause');
   orb.setPaused(paused);
-  cloud.setPaused(paused || document.querySelector('.shell').classList.contains('calm'));
+  cloud.setPaused(paused);
+  // Its twin in the More menu says the same.
+  $('motion-menu').setAttribute('aria-pressed', String(paused));
+  setIcon($('motion-menu'), paused ? 'play' : 'pause');
 }
 motionButton.addEventListener('click', () => {
   const paused = motionButton.getAttribute('aria-pressed') === 'true';
@@ -1063,28 +1114,132 @@ function syncMode() {
   cloud.setMode(now);
 }
 
+// ---------- the mode: simple or advanced ----------
+/** Put the mode on the page (CSS reads :root[data-mode]) and tell the panels (`vb:mode`). */
+function syncAdvanced() {
+  $('advanced').setAttribute('aria-checked', String(uiMode === 'advanced'));
+  const root = document.documentElement;
+  if (root.dataset.mode === uiMode) return;
+  root.dataset.mode = uiMode;
+  localStorage.setItem('vb.mode', uiMode);
+  window.dispatchEvent(new CustomEvent('vb:mode', { detail: { mode: uiMode } }));
+}
+/**
+ * Switch the mode. A view setting, not a turn: the engine's detail level follows it silently (no
+ * turn, reply, undo entry or speech), in the history frames too so undo keeps the switch put.
+ */
+function setMode(next) {
+  const want = next === 'advanced' ? 'advanced' : 'simple';
+  if (want !== uiMode) {
+    for (const f of history.frames)
+      if (modeOf(f.state) === uiMode) f.state = withMode(f.state, want);
+    state = withMode(state, want);
+  }
+  render();
+  return true;
+}
+
+// ---------- the step bar's steps ----------
+/** Picks waiting for a new choice that still apply. */
+const needsNow = () => {
+  const c = context(state);
+  return needsPick.filter((s) => state.values[s] == null && SLOT(s)?.relevant(c));
+};
+/**
+ * Picks the engine keeps while their step does not apply for now (an earlier step is being
+ * answered again): the step bar shows them dimmed as "kept". Another route's answers are parked,
+ * not kept.
+ */
+const keptNow = (c) =>
+  SLOTS.filter(
+    (s) =>
+      state.values[s.id] != null &&
+      state.values[s.id] !== false &&
+      s.inRoute(c) &&
+      !s.relevant(c) &&
+      !vm.left.some((p) => p.key === s.id),
+  )
+    .map((s) => ({ key: s.id, label: s.pill(c)?.label }))
+    .filter((p) => p.label);
+/** The step bar's slots in order: the decisions so far, then the question on screen. */
+const stepIds = () => {
+  const ids = vm.left.map((p) => p.key);
+  const now = vm.displayed[0];
+  return now && !ids.includes(now) ? [...ids, now] : ids;
+};
+/** Navigation read by nav-words.js; false when it has nothing to act on (Jev reads it then). */
+function runNav(nav, input) {
+  if (nav.type === 'mode') return setMode(nav.mode);
+  if (nav.type === 'page') return rail.page(nav.delta);
+  const slot =
+    nav.type === 'back'
+      ? previousStep(
+          vm.left.map((p) => p.key),
+          vm.displayed[0],
+        )
+      : nav.slot;
+  if (!slot) return false;
+  commit(input, parseAction(state, `focus:${slot}`), null);
+  return true;
+}
+
 function render() {
+  uiMode = modeOf(state);
   vm = viewModel(state);
   const c = buildContext(state);
   // The model question as a chart in the stage (pareto.js) while it is the question on screen,
   // unless the list view is chosen; the rail then keeps only the question and the switch.
-  const picker = PICKER_SLOTS.has(vm.displayed[0]) && !state.inspect ? pickerView : null;
-  rail.update({ ...vm, note, routes: routeView(c), picker });
-  pareto.update({ c: context(state), show: picker === 'chart' });
+  // The chart is an advanced view: simple mode keeps the list.
+  const picker =
+    PICKER_SLOTS.has(vm.displayed[0]) && !state.inspect
+      ? uiMode === 'advanced'
+        ? pickerView
+        : 'list'
+      : null;
+  syncAdvanced();
+  // The question to come back to while an earlier step is reopened (the step bar's "Up next").
+  const openStep = frontier(context(state))[0]?.id ?? null;
+  const routes = routeView(c);
+  // A question or a shortlist on screen: phones shrink the figure to a strip so the options get
+  // the room. Set before the rail draws, so it fits the room it will have.
+  document
+    .querySelector('.stage')
+    .classList.toggle(
+      'is-asking',
+      vm.displayed.length > 0 || Boolean(state.explain) || Boolean(routes?.shortlist?.length),
+    );
   document.querySelector('.stage').classList.toggle('has-pareto', picker === 'chart');
+  fitRail();
+  rail.update({
+    ...vm,
+    note,
+    routes,
+    picker,
+    needsPick: needsNow(),
+    kept: keptNow(c),
+    openStep,
+  });
+  pareto.update({ c: context(state), show: picker === 'chart' });
   if (overviewOpen) rail.showOverview(partDescriptions(c));
-  bench.update(c, arrivals ? { from: arrivals } : undefined);
-  syncCloud();
-  arrivals = null;
-  renderGauges();
-  compare.update();
-  renderPeak(c);
+  // The figure, the gauges, the comparison and the peak card follow once the rail's frame is on
+  // screen, so the next question shows first; several renders before then draw them once.
+  sideContext = c;
+  sideFrame ??= requestAnimationFrame(() => setTimeout(renderSide));
   $('notes').replaceChildren(
     ...(state.notes ?? []).map((n) =>
       Object.assign(document.createElement('li'), { textContent: n }),
     ),
   );
   $('notes-box').hidden = !state.notes?.length;
+}
+function renderSide() {
+  sideFrame = null;
+  bench.update(sideContext, arrivals ? { from: arrivals } : undefined);
+  syncCloud();
+  arrivals = null;
+  renderGauges();
+  compare.update();
+  renderPeak(sideContext);
 }
 
 function showError(message) {
@@ -1117,6 +1272,8 @@ function syncVoiceButton() {
 }
 
 function reply(text, { quietTurn = false } = {}) {
+  $('orb').classList.remove('is-open');
+  syncReplyBox();
   orb.setReply(text);
   syncVoiceButton();
   if (!config.tts || !text || tourQuiet) return;
@@ -1139,6 +1296,11 @@ function commit(input, actions, jev, before = state) {
   if (events.some((e) => e.type === 'flag')) return startCorrection('voice', input.text);
   const replayOnly = events.length > 0 && events.every((e) => e.type === 'repeat');
   state = next;
+  // Dropped picks wait for a new one; start over clears them.
+  if (events.some((e) => e.type === 'reset')) needsPick = [];
+  needsPick = [
+    ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
+  ].filter((s) => state.values[s] == null);
   if (correcting) {
     correcting.steps += 1;
     syncCorrection();
@@ -1382,6 +1544,9 @@ function onFinal(raw, kind) {
   transcript.committed = heard.text;
   orb.setTranscript(heard.text, '');
   showHeard(heard.echo || heard.replaced.length ? `Heard "${raw}" → "${heard.text}"` : '');
+  // A few words of navigation (a step, a page of options, the mode) need no Jev.
+  const nav = navCommand(heard.text, stepIds());
+  if (nav && runNav(nav, input)) return;
   finalQueue = finalQueue.then(async () => {
     if (!config.jev)
       return showError(
@@ -1641,7 +1806,7 @@ $('voice-toggle').addEventListener('click', () => {
 const history = { frames: [], at: -1 };
 function pushFrame(said, replyText) {
   history.frames = history.frames.slice(0, history.at + 1);
-  history.frames.push({ state, said, reply: replyText });
+  history.frames.push({ state, said, reply: replyText, needsPick });
   history.at = history.frames.length - 1;
   syncHistory();
 }
@@ -1653,6 +1818,7 @@ function goTo(index) {
   const frame = history.frames[index];
   // The person's preferences (read options aloud, voice off) are not part of the build's history.
   state = { ...frame.state, profile: state.profile, muted: state.muted, hints: {} };
+  needsPick = frame.needsPick ?? [];
   showNote(null);
   render();
   orb.setReply(frame.reply);
@@ -1694,8 +1860,54 @@ $('reset').addEventListener('click', () => {
   endCorrection(false);
   onClick('reset');
 });
-$('less-detail').addEventListener('click', () => onClick('detail:-1'));
-$('more-detail').addEventListener('click', () => onClick('detail:1'));
+// ---------- Advanced switch and the More menu ----------
+$('advanced').addEventListener('click', () =>
+  setMode(uiMode === 'advanced' ? 'simple' : 'advanced'),
+);
+const moreBtn = $('more-tools');
+const morePanel = $('more-panel');
+function setMore(open, focus = false) {
+  morePanel.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+  if (open && focus) morePanel.querySelector('.mi')?.focus();
+}
+moreBtn.addEventListener('click', (e) => setMore(morePanel.hidden, e.detail === 0));
+// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) stay.
+morePanel.addEventListener('click', (e) => {
+  const item = e.target.closest('.mi');
+  if (item && !item.hasAttribute('aria-pressed') && !item.classList.contains('ptt')) setMore(false);
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!morePanel.hidden && !e.target.closest('.more')) setMore(false);
+});
+// Escape closes the menu before anything else hears it (a correction in progress stays open).
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.key !== 'Escape' || morePanel.hidden) return;
+    e.preventDefault();
+    setMore(false);
+    moreBtn.focus();
+  },
+  true,
+);
+$('motion-menu').addEventListener('click', () => motionButton.click());
+$('explain-index').addEventListener('click', () => onClick('explain:index'));
+// The lab's Share panel (lab.js) opens on this event.
+$('share-build').addEventListener('click', () =>
+  window.dispatchEvent(new CustomEvent('vb:lab', { detail: { mode: 'share' } })),
+);
+const drawer = $('diagnostics');
+$('diag-toggle').addEventListener('click', () => {
+  drawer.open = !drawer.open;
+});
+// The coverage line walks every build the catalog describes (about a second of work): counted the
+// first time the drawer opens, not at load.
+drawer.addEventListener('toggle', () => {
+  $('diag-toggle').setAttribute('aria-expanded', String(drawer.open));
+  const line = $('coverage');
+  if (drawer.open && !line.textContent) line.textContent = phrases.say('ui.coverage', coverage());
+});
 $('flag').addEventListener('click', () => startCorrection('button'));
 $('correction-save').addEventListener('click', () => endCorrection(true));
 $('correction-cancel').addEventListener('click', () => endCorrection(false));
@@ -1745,7 +1957,6 @@ function showSession() {
     : 'Hosted demo: conversations are not recorded on the server.';
 }
 showSession();
-$('coverage').textContent = phrases.say('ui.coverage', coverage());
 // A shared build link (#b=…): its decided values become the first frame of the history.
 const shared = openShared();
 render();
@@ -1764,4 +1975,6 @@ createTour({
   },
   voice: () => Boolean(config.tts),
   values: () => buildContext(state).values,
+  // Steps that show advanced tools switch the mode first; the tour puts it back at the end.
+  mode: (m) => (m ? setMode(m) : uiMode),
 });

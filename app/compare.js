@@ -17,6 +17,7 @@ import { artifactKey, capacityOf } from './capacity.js';
 import { CATALOG, COLLECTIONS, cannotRun, gpuChoiceOf, isServerClass } from './providers.js';
 import { DEFS, staticSvg } from './bench/build.js';
 import { iconSvg } from './icons.js';
+import { pageInto, unpage } from './pager.js';
 import { CURRENCIES, formatMoney, formatRate, regionGroups, resolvePrice } from './electricity.js';
 import { makeContext } from './domain.js';
 import { economicsFor, priceGapWords } from './offers.js';
@@ -79,6 +80,9 @@ const A = CATALOG.assumptions;
 const HARDWARE = CATALOG.hardware;
 const DAYS_PER_MONTH = 365 / 12;
 const STORE = 'vb.electricity';
+// Simple mode compares on these rows alone (speed, memory, price; for other routes cost, upfront
+// and where the data goes); advanced shows every row. Long tables page by rows, never scroll.
+const SIMPLE_ROWS = new Set(['speed', 'memory', 'price', 'monthly', 'upfront', 'privacy']);
 /** How long the opening and closing moves take: compare.css --cmp-move (ms), read each time. */
 const moveMs = () =>
   parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cmp-move')) || 560;
@@ -859,15 +863,18 @@ export function createCompare(
     `<button type="button" class="ib cmp-next" data-nav="1" aria-label="Next build" data-tip="Next build">${iconSvg('back')}</button>` +
     `<button type="button" class="ib" data-close aria-label="Close comparison (Esc)" data-tip="Close comparison (Esc)">${iconSvg('close')}</button>` +
     `</div>` +
-    `<p class="cmp-elec"><span class="cmp-elec-text"></span> <button type="button" class="cmp-link" aria-expanded="false" aria-controls="cmp-ef-${uid}">change</button></p>` +
+    `<p class="cmp-elec vb-adv"><span class="cmp-elec-text"></span> <button type="button" class="cmp-link" aria-expanded="false" aria-controls="cmp-ef-${uid}">change</button></p>` +
     `<p class="cmp-legend"><span class="cmp-est">est.</span> estimate from the catalog's formulas · ` +
     `<span class="cmp-legend-tick" aria-hidden="true"></span> your build on every bar</p>` +
-    `<form class="cmp-elec-form" id="cmp-ef-${uid}" hidden></form>` +
+    `<form class="cmp-elec-form vb-adv" id="cmp-ef-${uid}" hidden></form>` +
     `</header>` +
     `<div class="cmp-scroller"><div class="cmp-grid">` +
     `<table class="cmp-table"></table>` +
     `<section class="cmp-add" aria-labelledby="cmp-add-${uid}"></section>` +
-    `</div></div>`;
+    `</div></div>` +
+    `<nav class="cmp-pg cmp-rowpg" aria-label="Rows of the comparison" hidden>` +
+    `<button type="button" data-rows="-1">Previous rows</button><span class="cmp-pg-n" aria-live="polite"></span>` +
+    `<button type="button" data-rows="1">Next rows</button></nav>`;
   const $ = (sel) => host.querySelector(sel);
   const scroller = $('.cmp-scroller');
   const table = $('.cmp-table');
@@ -1053,7 +1060,7 @@ export function createCompare(
 
   /** Buttons that add other options (data-addc) to the comparison; `kind`: say each one's kind. */
   const optionList = (list, kind = true) =>
-    `<ul class="cmp-add-list">${list
+    `<ul class="cmp-add-list" data-split>${list
       .map(
         (x) =>
           `<li><button type="button" data-addc="${esc(x.key)}">${esc(x.title)}<small>${esc([kind && KIND_WORD[x.kind], subtitleOf(x), x.eligibility === 'not_confirmed' ? `not confirmed${x.reasonText ? `: ${x.reasonText}` : ''}` : null].filter(Boolean).join(' · '))}</small></button></li>`,
@@ -1062,7 +1069,7 @@ export function createCompare(
 
   /**
    * The other ways, grouped by route: tops of routes without a group (your own machine or
-   * server) first, then each group's options up front and the rest behind a "More" disclosure.
+   * server) first, then each group's options, the first ones up front (the column pages).
    */
   function waysHtml(you, shown, { local = true } = {}) {
     const grouped = new Set(addOptions.groups.map((g) => g.route));
@@ -1076,17 +1083,19 @@ export function createCompare(
       groups
         .map(
           (g, i) =>
-            `<h4 class="cmp-add-h" id="cmp-add-${uid}-${i}">${esc(g.title)}</h4>` +
-            `<div role="group" aria-labelledby="cmp-add-${uid}-${i}">` +
-            (g.up.length ? optionList(g.up, false) : '') +
-            (g.rest.length
-              ? `<details class="cmp-add-more"><summary>${esc(g.more)} <span class="cmp-add-n">(${g.rest.length})</span></summary>${optionList(g.rest, false)}</details>`
-              : '') +
+            `<h4 class="cmp-add-h" id="cmp-add-${uid}-${i}" data-keep-next>${esc(g.title)}</h4>` +
+            `<div role="group" aria-labelledby="cmp-add-${uid}-${i}" data-split>` +
+            optionList([...g.up, ...g.rest], false) +
             `</div>`,
         )
         .join('')
     );
   }
+  /** The add column's pager: Previous / Next options and "n of m" (pager.js). */
+  const addPager = () =>
+    `<nav class="cmp-pg cmp-addpg" data-pin aria-label="More options to add" hidden>` +
+    `<button type="button" data-addpg="-1">Previous options</button><span class="cmp-pg-n" aria-live="polite"></span>` +
+    `<button type="button" data-addpg="1">Next options</button></nav>`;
 
   function renderAdd(you, shownHw, server = false) {
     const free = addableHardware(HARDWARE, shownHw, server);
@@ -1096,18 +1105,21 @@ export function createCompare(
       `<h3 id="cmp-add-${uid}">Add a machine</h3>` +
       `<p class="cmp-spec">Your model, context and sessions on ${server ? 'other servers' : 'other hardware'}.</p>` +
       (free.length
-        ? `<ul class="cmp-add-list">${free
+        ? `<ul class="cmp-add-list" data-split>${free
             .map(
               (h) =>
                 `<li><button type="button" data-add="set:hw:${esc(h.id)}">${esc(h.label)}<small>${esc(h.sub ?? '')}</small></button></li>`,
             )
             .join('')}</ul>`
         : `<p class="cmp-spec">Every ${server ? 'server' : 'machine'} in the catalog is in the comparison.</p>`) +
+      // Advanced: the other routes (an app, an API, a rented GPU) beside the machines.
       (ways
-        ? `<h3 class="cmp-add-h">Or not on your own machine</h3>` +
-          `<p class="cmp-spec">Other ways to get an AI at your use. Each runs its own model, named under it${you.model?.name ? `, not ${esc(you.model.name)}` : ''}.</p>` +
-          ways
-        : '');
+        ? `<div class="vb-adv" data-split><h3 class="cmp-add-h" data-keep-next>Or not on your own machine</h3>` +
+          `<p class="cmp-spec" data-keep-next>Other ways to get an AI at your use. Each runs its own model, named under it${you.model?.name ? `, not ${esc(you.model.name)}` : ''}.</p>` +
+          ways +
+          `</div>`
+        : '') +
+      addPager();
   }
 
   /** Column heads, then the add-a-machine column: the stops of sideways scrolling. */
@@ -2204,7 +2216,8 @@ export function createCompare(
       `<span class="cmp-plus" aria-hidden="true">+</span>` +
       `<h3 id="cmp-add-${uid}">Add an option</h3>` +
       `<p class="cmp-spec">Every way to get the AI, at the same use.</p>` +
-      (ways || '<p class="cmp-spec">Every option offered is in the comparison.</p>');
+      (ways || '<p class="cmp-spec">Every option offered is in the comparison.</p>') +
+      addPager();
   }
 
   function update() {
@@ -2256,7 +2269,7 @@ export function createCompare(
     $('.cmp-elec').hidden = !local;
     $('.cmp-legend').hidden = cand;
     $('.cmp-elec-text').innerHTML = electricityText();
-    fit();
+    layout();
     scroller.scrollLeft = left;
     const list = columns();
     active = Math.min(active, list.length - 1);
@@ -2290,6 +2303,73 @@ export function createCompare(
         : '';
     scroller.style.scrollPaddingLeft = `calc((var(--cmp-label) + 2 * var(--cmp-gap)${pinned}) * ${z})`;
   }
+
+  // ----- simple rows and pages: the view never scrolls up and down -----
+  let rowPage = 0;
+  let addPage = 0;
+  /** Simple mode keeps the summary rows (SIMPLE_ROWS); a section with none of them goes too. */
+  function markSimple() {
+    for (const tr of table.querySelectorAll('tbody tr[data-row]'))
+      tr.classList.toggle('vb-adv', !SIMPLE_ROWS.has(tr.dataset.row));
+    for (const tb of table.tBodies) {
+      const rows = [...tb.rows].filter((r) => r.dataset.row);
+      if (rows.length)
+        tb.classList.toggle(
+          'vb-adv',
+          rows.every((r) => r.classList.contains('vb-adv')),
+        );
+    }
+  }
+  const setPager = (nav, { page, count }) => {
+    nav.querySelector('.cmp-pg-n').textContent = `${page + 1} of ${count}`;
+    const [prev, next] = nav.querySelectorAll('button');
+    prev.disabled = page === 0;
+    next.disabled = page === count - 1;
+  };
+  /** Rows that do not fit page (Previous / Next rows); so does the add column's list. */
+  function layout() {
+    markSimple();
+    unpage(table);
+    unpage(addBox);
+    const rowNav = $('.cmp-rowpg');
+    rowNav.hidden = true;
+    for (const el of [table.caption, table.tHead, ...table.querySelectorAll('colgroup')])
+      el?.setAttribute('data-pin', '');
+    for (const tb of table.tBodies) {
+      const end = Boolean(tb.querySelector('.cmp-end'));
+      tb.toggleAttribute('data-split', !end);
+      tb.toggleAttribute('data-pin', end);
+    }
+    fit();
+    if (scroller.scrollHeight > scroller.clientHeight + 1) {
+      rowNav.hidden = false;
+      fit();
+      const zoom = Number(grid.style.zoom) || 1;
+      const pad = parseFloat(getComputedStyle(grid).paddingBottom) * zoom;
+      // A little slack for the cells' borders and the zoom's rounding.
+      const at = pageInto(table, scroller.getBoundingClientRect().bottom - pad - 8, rowPage);
+      rowPage = at.page;
+      setPager(rowNav, at);
+    }
+    const addNav = addBox.querySelector('.cmp-addpg');
+    if (!addNav) return;
+    addNav.hidden = true;
+    if (addBox.scrollHeight <= addBox.clientHeight + 1) return;
+    addNav.hidden = false;
+    const cs = getComputedStyle(addBox);
+    // The pager is pinned with the column's flex gap above it.
+    const bottom =
+      addBox.getBoundingClientRect().bottom -
+      parseFloat(cs.paddingBottom) -
+      parseFloat(cs.borderBottomWidth) -
+      (parseFloat(cs.rowGap) || 0) -
+      12;
+    const at = pageInto(addBox, bottom, addPage);
+    addPage = at.page;
+    setPager(addNav, at);
+  }
+  // Simple and advanced show different rows: lay the open view out again.
+  addEventListener('vb:mode', () => update());
 
   // ----- sideways scrolling: stops, position, wheel, keys -----
   const padLeft = () => parseFloat(getComputedStyle(scroller).scrollPaddingLeft) || 0;
@@ -2390,7 +2470,7 @@ export function createCompare(
     'wheel',
     (e) => {
       if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-      if (e.target.closest('select, .cmp-add-list, .cmp-add-more')) return;
+      if (e.target.closest('select')) return;
       if (scroller.scrollWidth <= scroller.clientWidth) return;
       e.preventDefault();
       const notch = e.deltaMode !== 0 || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
@@ -2428,6 +2508,16 @@ export function createCompare(
       return show(b.dataset.nav === '1' ? last + 1 : first - 1, { focus: false });
     }
     if (b.hasAttribute('data-close')) return close();
+    if (b.dataset.rows || b.dataset.addpg) {
+      const step = Number(b.dataset.rows ?? b.dataset.addpg);
+      if (b.dataset.rows) rowPage += step;
+      else addPage += step;
+      layout();
+      syncPosition();
+      // At either end the pressed button is disabled: the focus moves to the other one.
+      if (b.disabled) b.parentElement.querySelector('button:not(:disabled)')?.focus();
+      return;
+    }
     if (b.dataset.src) {
       const entry = srcs.get(b.dataset.src);
       if (entry) sourcePop().open(b, entry);
@@ -2536,7 +2626,7 @@ export function createCompare(
     () => {
       if (phase === 'closed') return;
       syncDock();
-      fit();
+      layout();
       syncPosition();
     },
     { passive: true },
@@ -2585,6 +2675,8 @@ export function createCompare(
     host.hidden = false;
     host.classList.remove('cmp-leaving');
     host.classList.add('cmp-entering');
+    rowPage = 0;
+    addPage = 0;
     update();
     scroller.scrollLeft = 0;
     root.classList.add('vb-comparing', 'vb-cmp-moving');

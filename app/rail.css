@@ -20,27 +20,35 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  gap: 14px;
   min-height: 0;
-  max-height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgb(var(--ink-rgb) / 0.18) transparent;
-  /* Keyboard moves keep the option clear of the pinned question and the More button. */
-  scroll-padding-block: 64px 48px;
+  /* The rail never scrolls: lists page through what does not fit (rail.js fit()). */
+  overflow: hidden;
   color: var(--r-text);
   font:
     14px/1.35 system-ui,
     sans-serif;
 }
+.rail [hidden] {
+  display: none !important;
+}
+/* While rail.js measures, rows on their way out take no room. */
+.rail.is-fitting .leaving {
+  display: none !important;
+}
+/* A container whose rows are all on other pages takes no room (its margin would). */
+.rail :is(.rg-acts, .sl-list, .sl-out, .rg-tiles, .rs):not(:has(> :not([hidden]))) {
+  display: none;
+}
 .rail-body {
   display: flex;
+  /* As tall as its content, at most the room left: the foot ("Next: …") sits right under it. */
+  flex: 0 1 auto;
   flex-direction: column;
-  gap: 28px;
-  /* auto margins centre the column vertically, and collapse when it has to scroll */
-  margin-block: auto;
-  padding: 20px 10px 20px 6px;
+  gap: 24px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 10px 6px 6px;
 }
 .rail-sr {
   position: absolute;
@@ -62,97 +70,13 @@
   line-height: 1.3;
   text-wrap: balance;
 }
-/* A question and its tools (overview, remove, close), right-aligned on the same line. It stays
-   pinned at the rail's top while its options scroll under it (QA 44). */
+/* A question and its tools (remove, explain), right-aligned on the same line. */
 .rg-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin: 0;
   padding: 0 0 12px;
-  background: var(--bg);
-}
-/* Once the rail has scrolled, a pinned question's lower edge shades what passes under it. */
-.rail.is-scrolled .rg-head::after {
-  content: '';
-  position: absolute;
-  inset: 100% 0 auto;
-  height: 8px;
-  background: linear-gradient(var(--bg), rgb(var(--bg-rgb) / 0));
-  pointer-events: none;
-}
-/* More options below the rail's foot: a pinned button that scrolls on (rail.js). */
-.rail-more {
-  position: sticky;
-  bottom: calc(10px + var(--rail-under, 0px));
-  z-index: 3;
-  align-self: center;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  min-height: 0;
-  margin-top: -28px;
-  padding: 0 12px;
-  border: 1px solid rgb(var(--ink-rgb) / 0.3);
-  border-radius: 999px;
-  background: var(--bg);
-  box-shadow: 0 6px 16px -8px var(--shadow);
-  color: var(--r-fg);
-  font-size: 12px;
-  font-weight: 600;
-  visibility: hidden;
-  opacity: 0;
-}
-.rail-more.is-on {
-  visibility: visible;
-  opacity: 1;
-}
-/* Under the More button the options fade out into the page instead of running into its label
-   (QA 71): a band pinned to the rail's foot while there is more below. */
-.rail::after {
-  content: '';
-  position: sticky;
-  bottom: var(--rail-under, 0px);
-  z-index: 2;
-  flex: none;
-  height: 64px;
-  margin-top: -64px;
-  background: linear-gradient(rgb(var(--bg-rgb) / 0), var(--bg) 40%);
-  pointer-events: none;
-  visibility: hidden;
-}
-.rail.has-more::after {
-  visibility: visible;
-}
-.rail-more svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rail-more {
-    transition:
-      opacity 0.2s ease,
-      visibility 0s linear 0.2s;
-  }
-  .rail-more.is-on {
-    transition: opacity 0.2s ease;
-  }
-  .rail-more.is-on svg {
-    animation: rail-more-nudge 1.4s ease-in-out 3;
-  }
-}
-@keyframes rail-more-nudge {
-  50% {
-    transform: translateY(2px);
-  }
 }
 .rg-tools {
   display: flex;
@@ -205,10 +129,11 @@
   padding: 0;
   list-style: none;
 }
-.rg-orbs {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 8px 4px;
+/* Short choices (families, RAM sizes): a grid of names, no letter avatars. */
+.rg-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
 }
 .rl {
   position: relative;
@@ -470,39 +395,30 @@
   flex: none;
   transform: none;
 }
-/* Round orbs for short choices (family, RAM size). */
-.rt-orb {
-  flex-direction: column;
-  gap: 6px;
-  width: 76px;
-  min-height: 0;
-  padding: 8px 2px 8px;
-  border-radius: 22px;
-  text-align: center;
+.rt-name {
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
 }
-.rt-orb .rt-g {
-  width: 52px;
-  height: 52px;
+.rt-name .rt-g,
+.rt-name .g {
+  width: 32px;
+  height: 32px;
 }
-.rt-orb .g {
-  width: 52px;
-  height: 52px;
-}
-.rt-orb .rt-t {
-  align-items: center;
-}
-.rt-orb .rt-l {
-  font-size: 12.5px;
-  font-weight: 500;
+.rt-name .rt-l {
+  font-size: 14px;
   white-space: normal;
-  line-height: 1.2;
+  line-height: 1.25;
 }
-.rl:has(.rt-orb) .rt-i {
-  top: 2px;
-  right: 2px;
+.rl:has(.rt-name) .rt-i {
+  top: 4px;
+  right: 4px;
   transform: none;
-  width: 22px;
-  height: 22px;
+}
+:root[data-mode='advanced'] .rl:has(.rt-i) .rt-name {
+  padding-right: 34px;
 }
 
 /* ---------- glyphs (48×48) ---------- */
@@ -697,6 +613,17 @@
 }
 .ra .ic {
   flex: none;
+}
+/* "Keep <pick>" stays one line inside the rail; a long pick ends in "…" (its full words are the
+   step chip's tooltip). */
+.ra[data-key$='-keep'] {
+  max-width: 100%;
+}
+.ra[data-key$='-keep'] > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* Icon-only tools: quiet until hovered; the words are the aria-label and the tooltip. */
 .rail {
@@ -952,88 +879,36 @@
     transform 0.13s ease-in;
 }
 
-/* ---------- overview: the build's parts, one round tile each, description folds open ---------- */
-.rail-top {
+/* ---------- overview: the build's parts; each reopens its question ---------- */
+.rg-tiles.ov-list {
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: -14px;
-}
-.ov-part .ov-desc {
-  display: grid;
-  grid-template-rows: 0fr;
-  visibility: hidden;
-  transition:
-    grid-template-rows 0.4s var(--r-ease),
-    visibility 0s linear 0.4s;
-}
-.ov-part.is-open .ov-desc {
-  grid-template-rows: 1fr;
-  visibility: visible;
-  transition: grid-template-rows 0.45s var(--r-ease);
-}
-.ov-in {
-  min-height: 0;
-  overflow: hidden;
-}
-.ov-in > .rp-l {
-  margin: 4px 8px 14px 66px;
-  font-size: 13px;
-  line-height: 1.4;
-}
-/* The tile already names the part; the title repeats it only for screen readers. */
-.ov-t {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  flex-direction: column;
 }
 
-/* ---------- tablets and phones: each question's tiles become a horizontal strip ---------- */
+/* ---------- tablets and phones: the rail sits under the figure ---------- */
 @media not all and (min-width: 1200px) and (orientation: landscape) {
-  .rail-body {
-    gap: 18px;
-    padding: 10px 0 14px;
-  }
-  .rg-note,
-  .rail-note,
-  .rs,
-  .rc {
-    margin-inline: 16px;
-  }
-  /* The pinned question spans the rail, so options never show beside it. */
-  .rg-head {
-    padding: 0 16px 6px;
-  }
-  /* Room up to the reply band, set by app.js; the options scroll inside it. */
+  /* Room up to the reply band, set by app.js: the options page inside it, never scroll. */
   .rail {
-    max-height: var(--rail-room, none);
+    height: var(--rail-room, auto);
+    gap: 10px;
+  }
+  .rail-body {
+    gap: 16px;
+    padding: 4px 12px;
+  }
+  .rail-steps,
+  .rail-next {
+    padding-inline: 12px;
   }
   .rg-q {
     font-size: 14px;
   }
-  /* Tiles wrap into a grid, as many columns as fit, with no sideways scrolling; the rail
-     scrolls up and down when a step has more options than room. */
-  .rg-tiles,
-  .rg-orbs {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-    gap: 10px 8px;
-    padding: 4px 12px;
-  }
   .rt-nw {
     white-space: nowrap;
   }
-  .rg-tiles.rg-sols {
-    display: flex;
-    flex-direction: column;
-  }
   .rg-acts {
-    flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
-    padding: 4px 16px;
   }
   .is-focused .rg-acts {
     margin: 0 0 4px;
@@ -1041,84 +916,8 @@
   .ra {
     flex: none;
   }
-  .rt-row,
-  .rt-orb {
-    flex-direction: column;
-    gap: 6px;
-    width: 100%;
-    min-height: 0;
-    padding: 6px 2px 8px;
-    border-radius: 20px;
-    text-align: center;
-  }
-  /* Labels wrap inside their own column (up to three lines, then an ellipsis; the button's
-     accessible name keeps the full text) and never run into the next tile. */
-  .rt-row .rt-t {
-    align-items: center;
-    width: 100%;
-  }
-  .rt-row .rt-l,
-  .rt-row .rt-s {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.2;
-  }
-  .rt-row .rt-l {
-    font-size: 12.5px;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
-  .rt-row .rt-s {
-    font-size: 11px;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-  /* Details are a long-press away; the i button stays for screen readers and shows only while
-     it has keyboard focus. */
-  .rt-i:not(.is-inline) {
-    top: 2px;
-    right: auto;
-    left: 2px;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    border-width: 0;
-    transform: none;
-  }
-  .rt-i:not(.is-inline):focus-visible {
-    width: 24px;
-    height: 24px;
-    overflow: visible;
-    clip-path: none;
-    border-width: 1px;
-  }
   .rail .enter {
     transform: translateY(12px);
-  }
-  /* The overview stays a vertical list on phones: each description opens under its part. */
-  .rail-top {
-    margin: 0 16px -8px;
-  }
-  .rg-tiles.ov-list {
-    display: flex;
-    flex-direction: column;
-  }
-  .ov-list .rt-row {
-    flex-direction: row;
-    width: 100%;
-    min-height: 56px;
-    padding: 5px 12px 5px 5px;
-    border-radius: 31px;
-    text-align: left;
-  }
-  .ov-list .rt-row .rt-t {
-    align-items: flex-start;
-  }
-  .ov-in > .rp-l {
-    margin-left: 16px;
   }
 }
 @media (hover: none) {
@@ -1648,47 +1447,51 @@
   flex: 1;
   min-width: 0;
 }
-/* "More about this plan": a quiet full-width disclosure under the actions. */
-.sl-more {
+/* Simple mode: a shortlist is one-line rows (name · cost or what it is good for · Choose). */
+.sl-list.is-rows {
+  gap: 6px;
+}
+.sl-r {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  margin: 0;
-  padding: 0 4px;
-  border: 0;
-  border-top: 1px solid var(--r-line);
-  background: transparent;
-  color: var(--r-muted);
-  font:
-    500 12.5px/1.2 system-ui,
-    sans-serif;
-  text-align: left;
-  cursor: pointer;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 6px 4px 14px;
+  border: 1px solid var(--r-line);
+  border-radius: 14px;
 }
-.sl-more:hover {
+.sl-r.is-chosen {
+  border-color: rgb(var(--accent-rgb) / 0.7);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.35);
+}
+.sl-rn {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--r-fg);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.sl-more:focus-visible {
-  outline: 2px solid var(--r-fg);
-  outline-offset: 2px;
+.sl-rf {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--r-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.sl-chev {
-  font-size: 16px;
-  transition: transform 0.2s var(--r-ease);
+.sl-r .ra {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  font-size: 12.5px;
 }
-.sl-more[aria-expanded='true'] .sl-chev {
-  transform: rotate(90deg);
-}
-.sl-extra {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sl-extra[hidden] {
-  display: none;
+.sl-r .ra[aria-current='true'] {
+  box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.4);
 }
 .sl-acts {
   display: flex;
@@ -1705,6 +1508,54 @@
 }
 .sl-acts .ra[aria-current='true'] {
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.4);
+}
+/* The compact advanced card: one line per part (the full words are in Details and the DOM). */
+.sl-card.is-compact {
+  gap: 6px;
+  padding: 10px 12px 8px;
+}
+.sl-card.is-compact :is(.sl-sub, .sl-priv > span, .sl-facts .sl-v, .req-l) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sl-card.is-compact .sl-cost {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.sl-card.is-compact .sl-fig b {
+  font-size: 17px;
+}
+.sl-card.is-compact .sl-sub {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.sl-card.is-compact .sl-facts {
+  gap: 2px;
+  padding-top: 6px;
+}
+.sl-card.is-compact .sl-facts li {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto;
+}
+.sl-card.is-compact .sl-facts .sl-k {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sl-card.is-compact .sl-acts {
+  flex-wrap: nowrap;
+}
+.sl-card.is-compact .sl-acts .ra:not(.ra-ic) {
+  flex: none;
+  padding-inline: 10px;
+}
+.sl-acts .ra-ic + .ra-ic {
+  margin-left: 0;
+}
+/* A card taller than the room: name, cost and actions; its facts are in Details (rail.js). */
+.rg.is-tight .sl-card.is-compact :is(.sl-facts, .sl-priv) {
+  display: none;
 }
 .sl-link {
   padding-left: 12px !important;
@@ -1724,25 +1575,13 @@
   outline: 2px solid var(--r-fg, var(--ink));
   outline-offset: 2px;
 }
-/* Tablets and phones: the cards sit side by side in a strip that scrolls sideways (each a little
-   narrower than the screen, so the next one shows), and stay short; the page keeps its room for
-   the reply and the input row below. */
+/* Tablets and phones: the cards stack and stay short; the rail pages them (rail.js), never a
+   sideways scroll box. */
 @media not all and (min-width: 1200px) and (orientation: landscape) {
   .sl-list {
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     margin: 8px 0 0;
-    padding: 2px 12px 6px;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: 12px;
-    scrollbar-width: thin;
-  }
-  .sl {
-    flex: 0 0 min(300px, 82vw);
-    scroll-snap-align: start;
+    padding: 2px 0 6px;
   }
   .sl-card {
     gap: 6px;
@@ -2265,4 +2104,317 @@
 }
 .kx-src code {
   overflow-wrap: anywhere;
+}
+
+/* ---------- step bar: one chip per decision so far, the question on screen last ---------- */
+.rail-steps {
+  flex: none;
+  padding: 2px 10px 0 6px;
+}
+.st-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.st {
+  min-width: 0;
+  max-width: 100%;
+}
+/* A chip is the pick only (its step's name is the tooltip and the accessible name's lead). */
+.st-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 176px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--r-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--r-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
+}
+button.st-b:hover {
+  border-color: rgb(var(--ink-rgb) / 0.32);
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+.st-b:focus-visible {
+  outline: 2px solid var(--r-fg);
+  outline-offset: 2px;
+}
+.st-v {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--r-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A chip's state in a word ("now", "up next", "new pick", "kept"), never colour alone. */
+.st-tag {
+  flex: none;
+  color: var(--r-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+/* The question on screen: a heavier ring and "now". */
+.st-b.is-now {
+  border: 2px solid var(--r-accent);
+  padding: 0 9px;
+  background: rgb(var(--accent-rgb) / 0.08);
+}
+/* A pick a change made invalid: dashed, the warning shape and "new pick". */
+.st-b.is-need {
+  border-style: dashed;
+  border-color: var(--r-warn);
+}
+.st-b.is-need .st-v,
+.st-b.is-need .st-tag {
+  color: var(--r-warn);
+}
+.st-warn {
+  margin-right: 4px;
+}
+/* A pick kept while an earlier step is answered again: dimmed (muted text, still 4.5:1), dotted
+   and "kept"; not a control. */
+.st-b.is-kept {
+  border-style: dotted;
+  cursor: default;
+}
+.st-b.is-kept .st-v {
+  color: var(--r-muted);
+  font-weight: 500;
+}
+.st-more,
+.st-ov {
+  justify-content: center;
+  min-width: 32px;
+  color: var(--r-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---------- pager: the rows that fit, then Previous / n of m / More options ---------- */
+.rg-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.pg-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid var(--r-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--r-fg);
+  font:
+    600 13px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.pg-b:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+}
+.pg-b:focus-visible,
+.rail-link:focus-visible {
+  outline: 2px solid var(--r-fg);
+  outline-offset: 2px;
+}
+.pg-prev {
+  justify-content: center;
+  padding: 0;
+}
+.pg-prev .pg-w {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pg-b[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
+}
+.pg-n {
+  color: var(--r-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+/* Simple mode's one page: only "Show all (n)". Show all: Previous / n of m / More (icons) and
+   "Show fewer". */
+.rg-pager.no-pages {
+  justify-content: flex-start;
+}
+.rg-pager.no-pages > :is(.pg-prev, .pg-n, .pg-next) {
+  display: none;
+}
+.rg.is-all .pg-next {
+  justify-content: center;
+  padding: 0;
+}
+.rg.is-all .pg-next .pg-w {
+  display: none;
+}
+/* Show all's kinds (Laptop · Mac · PC …): one at a time; the one shown is ringed and underlined. */
+.rg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.rg-tab {
+  min-height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--r-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--r-text);
+  font:
+    500 12.5px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.rg-tab:hover {
+  background: rgb(var(--ink-rgb) / 0.06);
+}
+.rg-tab:focus-visible {
+  outline: 2px solid var(--r-fg);
+  outline-offset: 2px;
+}
+.rg-tab[aria-pressed='true'] {
+  padding: 0 11px;
+  border: 2px solid var(--r-fg);
+  color: var(--r-fg);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The other ways to use AI under the first question: one row of short pills. */
+.rg-routes {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.rail .rg-routes .ra {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.pg-ic {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- the rail's foot: ways to panels that did not fit beside the one in front ---------- */
+.rail-next {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 4px 6px;
+}
+.rail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px dashed rgb(var(--ink-rgb) / 0.3);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--r-text);
+  font:
+    500 12.5px/1.2 system-ui,
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.rail-link:hover {
+  background: rgb(var(--ink-rgb) / 0.05);
+}
+
+/* ---------- rows: simple mode is a name, one line and the suggestion ---------- */
+.rt-f {
+  max-width: 100%;
+  color: var(--r-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+/* Advanced keeps the fuller lines (glyph, small line, speed bar, badges) instead. */
+:root[data-mode='advanced'] .rail .rt-row:not(.rt-part) .rt-f {
+  display: none;
+}
+:root:not([data-mode='advanced']) .rail :is([data-adv], .rt-i, .rt-s, .rt-mb),
+:root:not([data-mode='advanced']) .rail .rt-g {
+  display: none;
+}
+:root:not([data-mode='advanced']) .rail .rt-row {
+  min-height: 52px;
+  padding: 7px 14px;
+  border-color: var(--r-line);
+  border-radius: 14px;
+}
+:root:not([data-mode='advanced']) .rail .rg-rows,
+:root:not([data-mode='advanced']) .rail .rg-tiles:not(.rg-names) {
+  gap: 6px;
+}
+/* Name and its mark on one line, the fact under them. */
+:root:not([data-mode='advanced']) .rail .rt-row .rt-t {
+  flex: 1 1 auto;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 1px 10px;
+}
+:root:not([data-mode='advanced']) .rail .rt-row .rt-f {
+  flex: 1 0 100%;
+  order: 2;
+}
+:root:not([data-mode='advanced']) .rail .rt-row .mk {
+  margin-top: 0;
+}
+:root:not([data-mode='advanced']) .rail .rt-row .rt-l {
+  white-space: normal;
+}
+/* One clear way on: a question's worded actions show their first in simple mode; the rest
+   (more comparisons, other paper sizes) are advanced. The routes are their own row of pills. */
+:root:not([data-mode='advanced']) .rail .rg-acts > .ra:nth-child(n + 2) {
+  display: none;
+}
+/* The question a reopened step returns to. */
+.st-b.is-next .st-v {
+  color: var(--r-muted);
 }

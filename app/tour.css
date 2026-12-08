@@ -201,6 +201,25 @@ html.touring .bench-peak {
 .tour-voice[hidden] {
   display: none;
 }
+/* Phones only (below): opens the caption kept to one line. */
+.tour-more {
+  display: none;
+  align-items: center;
+  min-height: 24px;
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tour-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .tour-voice input {
   width: 18px;
   height: 18px;
@@ -339,6 +358,10 @@ html.touring {
   html.touring body {
     padding-top: var(--tour-h, 0px);
   }
+  /* The bar's room comes out of the page, not on top of it: no scroll during the tour. */
+  html.touring .shell {
+    min-height: calc(100dvh - var(--tour-h, 0px));
+  }
   /* The reply band sticks to the bottom and the bar to the top: during the tour the reply keeps
      to a few lines (it scrolls), so the ringed part of the step has room between them. */
   html.touring .orb {
@@ -351,6 +374,18 @@ html.touring {
   }
   .tour-sheet {
     width: calc(100vw - 16px);
+  }
+  /* The caption keeps to one line (More opens it): the page keeps its room for the step. */
+  .tour-more {
+    display: inline-flex;
+  }
+  .tour:not(.is-open) :is(.tour-say, .tour-notice, .tour-note) {
+    display: none;
+  }
+  .tour:not(.is-open) .tour-c {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 

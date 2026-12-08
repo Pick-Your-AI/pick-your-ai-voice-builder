@@ -158,6 +158,24 @@ export const BAND_LABEL = {
   unknown: 'unknown',
 };
 
+/**
+ * The build's memory verdict in plain words (simple mode shows it under the dial): fits, tight
+ * (part of it in system RAM, or less than the pick headroom of the usable memory left free),
+ * doesn't fit, or unknown. Always an icon and words, never colour alone; an estimate like the dial.
+ */
+export function fitVerdict(r) {
+  const band = bandOf(r);
+  if (band === 'none') return { key: 'no', icon: '✕', text: "Doesn't fit" };
+  if (!r?.fits) return { key: 'unknown', icon: '?', text: 'Fit unknown' };
+  const m = r.memory;
+  const room = usableGb(m);
+  if (m?.offloadedGb > 0) return { key: 'tight', icon: '!', text: 'Tight: part in system RAM' };
+  if (room && m?.usedGb != null && m.usedGb > room * (1 - (A.pickHeadroom ?? 0.1)))
+    return { key: 'tight', icon: '!', text: 'Tight: little memory left' };
+  if (m?.usedGb == null) return { key: 'unknown', icon: '?', text: 'Fit unknown' };
+  return { key: 'fits', icon: '✓', text: 'Fits' };
+}
+
 export function fmtTps(v) {
   if (v == null || !Number.isFinite(v)) return '?';
   if (v < 10) return v.toFixed(1);
@@ -447,21 +465,32 @@ export function createSpeedometer(host) {
   const root = document.createElement('div');
   root.className = 'spd';
   root.dataset.state = 'unknown';
+  // Rows marked vb-adv show in advanced mode only (gauges.css): simple keeps the dial, its est.
+  // label and the verdict under it.
   root.innerHTML =
     `<div class="spd-head"><span class="spd-label"></span><span class="spd-est" aria-hidden="true">est.</span></div>` +
     `<div class="spd-dial"></div>` +
-    `<div class="spd-depth" aria-hidden="true"></div>` +
-    `<div class="spd-agg" aria-hidden="true"></div>` +
-    `<div class="spd-mem" aria-hidden="true"><div class="spd-mem-bar"><i class="spd-mem-w"></i><i class="spd-mem-kv"></i></div>` +
+    `<div class="spd-depth vb-adv" aria-hidden="true"></div>` +
+    `<div class="spd-agg vb-adv" aria-hidden="true"></div>` +
+    `<div class="spd-mem vb-adv" aria-hidden="true"><div class="spd-mem-bar"><i class="spd-mem-w"></i><i class="spd-mem-kv"></i></div>` +
     `<span class="spd-mem-text"></span></div>` +
-    `<div class="spd-foot" aria-hidden="true"></div>`;
+    `<div class="spd-foot vb-adv" aria-hidden="true"></div>`;
   host.append(root);
+  // Phones while a question is open (gauges.css): the dial gives way to one line, the speed and
+  // the verdict side by side.
+  const mini = document.createElement('p');
+  mini.className = 'spd-mini';
+  root.after(mini);
+  // The plain verdict (fits / tight / doesn't fit), outside the meter so it is read as text.
+  const verdict = document.createElement('p');
+  verdict.className = 'spd-verdict';
+  mini.after(verdict);
   // The measured speed of the same build, with its source link, outside the meter (a meter's
   // children are presentational, and the link must stay reachable).
   const meas = document.createElement('p');
-  meas.className = 'spd-meas';
+  meas.className = 'spd-meas vb-adv';
   meas.hidden = true;
-  root.after(meas);
+  verdict.after(meas);
 
   const svg = el('svg', {
     viewBox: '0 0 220 142',
@@ -648,6 +677,18 @@ export function createSpeedometer(host) {
     meas.hidden = !mz;
     measMark.setAttribute('d', mz ? diamondAt(fracOf(mz.tps, DECADES)) : '');
     if (mz) meas.innerHTML = measuredHtml(mz);
+
+    // The plain verdict: icon and words (data-fit picks the colour, never alone).
+    const v = fitVerdict(r);
+    verdict.hidden = !r;
+    verdict.dataset.fit = v.key;
+    verdict.innerHTML = `<span class="spd-v-ic" aria-hidden="true">${v.icon}</span><span>${v.text}</span><span class="rail-sr"> (estimate)</span>`;
+    mini.innerHTML =
+      per != null
+        ? `<b>${fmtTps(per)}</b>${NB}tok/s <span class="spd-est">est.</span>`
+        : state === 'none'
+          ? ''
+          : 'speed unknown';
 
     // Text alternative: one sentence with everything the dial shows.
     const say = [];

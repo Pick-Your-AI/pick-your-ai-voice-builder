@@ -36,14 +36,29 @@ export const PROMPTS = schema.prompts;
 export const CONVERSATION = schema.conversation;
 export const BUDGET = schema.budget;
 
+// A context depends on its inputs alone, and a turn asks for the same one many times over (the
+// engine's checks, the rail, the reply, the gauges): each is made once, from a copy of the values,
+// and shared, so frozen. The most recent ones are kept.
+const CONTEXTS = new Map();
+const CONTEXTS_MAX = 64;
+
 /**
  * Context for the decided values (all members of the repeatable group, group.js): `focus` is the
  * member the conversation is about, `view` the member whose answers are the plain fields.
  * Answers to steps of another route are parked: kept in the values (a switch back restores them),
  * but nothing is derived from them while another route is active.
  */
-export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = {}) =>
-  withWords(deriveContext(unparked(values), detail, focus, view, talk));
+export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = {}) => {
+  const key = JSON.stringify([values, detail, focus, view, talk]);
+  let c = CONTEXTS.get(key);
+  if (!c) {
+    if (CONTEXTS.size >= CONTEXTS_MAX) CONTEXTS.delete(CONTEXTS.keys().next().value);
+    const own = structuredClone(values);
+    c = Object.freeze(withWords(deriveContext(unparked(own), detail, focus, view, talk)));
+    CONTEXTS.set(key, c);
+  }
+  return c;
+};
 
 // Steps that only apply on some routes (`routes` in schema.json); a route not chosen yet keeps
 // every step, so a conversation without a route behaves as before routes existed. A hybrid keeps
@@ -582,6 +597,7 @@ function finalLegs(value) {
 const FINAL_VALUES = { legs: finalLegs };
 
 function buildSlot(spec) {
+  const listed = new WeakMap(); // context → its options
   const slot = {
     id: spec.id,
     // A finished value of a step whose options are only edits of its current value: returns the
@@ -685,7 +701,13 @@ function buildSlot(spec) {
       c.values[spec.id] == null ||
       (spec.openUntil !== undefined && !holds(spec.openUntil, envOf(c))),
     required: (c) => holds(spec.required, envOf(c)),
-    options: (c) => buildOptions(spec, c),
+    // Listed once per context (contexts are shared, makeContext): a turn checks and draws a step's
+    // options many times over. Shared, so frozen; every caller gets its own array.
+    options: (c) => {
+      let list = listed.get(c);
+      if (!list) listed.set(c, (list = buildOptions(spec, c).map(Object.freeze)));
+      return [...list];
+    },
     question: (c) => resolve(spec.question, slotScope(slot, c), envOf(c, slotScope(slot, c))),
     // Said when a suggestion was asked for but no option qualifies yet.
     noSuggestion: (c) =>

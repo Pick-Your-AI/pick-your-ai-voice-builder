@@ -619,3 +619,40 @@
     animation: none;
   }
 }
+
+/* Phones while a question is open (app.js .stage.is-asking): the figure is a compact strip and
+   the peak-load card waits until the answer, so the options below get the room. */
+@media (max-width: 600px) {
+  .stage.is-asking .bench {
+    margin-bottom: 6px;
+  }
+  .stage.is-asking .bench-plate {
+    margin: 0;
+    padding: 6px 8px;
+  }
+  .stage.is-asking .bench-corner,
+  .stage.is-asking .bench-peak {
+    display: none;
+  }
+  .stage.is-asking .bench-plate .iso-svg {
+    width: 100%;
+    height: 112px;
+    margin: 0;
+  }
+  /* During the tour the bar takes the top of the screen: the figure is a smaller strip still. */
+  html.touring .stage .bench {
+    margin-bottom: 4px;
+  }
+  html.touring .stage .bench-plate {
+    margin: 0;
+    padding: 4px 8px;
+  }
+  html.touring .stage :is(.bench-corner, .bench-peak) {
+    display: none;
+  }
+  html.touring .stage .bench-plate .iso-svg {
+    width: 100%;
+    height: 84px;
+    margin: 0;
+  }
+}

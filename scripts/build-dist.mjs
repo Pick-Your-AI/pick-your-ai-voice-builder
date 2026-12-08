@@ -3,6 +3,9 @@
 // Copies only public browser assets from app/ (.html, .js, .css, .json), the vendored read-only
 // contract baseline (contracts/v1/baseline/**), deploy/.htaccess, and stamps version.json.
 // Never copies Node scripts (*.mjs), markdown reports, sessions/, dictionary.local.json, or .env.
+// Then makes the page what app/server.mjs serves: the bundles of app/bundle.mjs (app.js, the cloud
+// worker, app.css, hashed chunks, source maps) over their entry modules, index.html with the
+// chunks' modulepreload links, and every text file over 1 KB also as .br and .gz.
 //
 //   npm run build:dist
 import { execFileSync } from 'node:child_process';
@@ -13,10 +16,12 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildBundles, compressBest, withPreloads } from '../app/bundle.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const APP_DIR = join(ROOT, 'app');
@@ -28,6 +33,9 @@ const OUT_DIR = join(ROOT, 'dist');
 const ALLOWED_EXTS = new Set(['.html', '.js', '.css', '.json']);
 const EXCLUDED_DIRS = new Set(['sessions']);
 const EXCLUDED_FILES = new Set(['dictionary.local.json']);
+// What app/server.mjs compresses; deploy/.htaccess serves the precompressed copies.
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.map']);
+const COMPRESS_MIN_BYTES = 1024;
 
 function resolveCommitSha() {
   const fromEnv = (process.env.PYAI_COMMIT_SHA || process.env.GITHUB_SHA || '').trim();
@@ -78,6 +86,18 @@ if (!existsSync(HTACCESS_SRC)) {
 }
 copyFileSync(HTACCESS_SRC, join(OUT_DIR, '.htaccess'));
 
+// The page as app/server.mjs serves it: the bundles over their entry modules (app.js, the cloud
+// worker, app.css), hashed chunks and source maps beside them, and index.html naming the chunks
+// app.js imports so they load beside it.
+const { outputs, preloads } = await buildBundles(APP_DIR);
+for (const [path, { body }] of outputs) {
+  const file = join(OUT_DIR, path.slice(1));
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, body);
+}
+const indexFile = join(OUT_DIR, 'index.html');
+writeFileSync(indexFile, withPreloads(readFileSync(indexFile, 'utf8'), preloads));
+
 const provenance = JSON.parse(readFileSync(PROVENANCE_FILE, 'utf8'));
 const commit = resolveCommitSha();
 const version = {
@@ -96,6 +116,9 @@ const required = [
   '.htaccess',
   'version.json',
   'app.js',
+  'app.js.map',
+  'app.css',
+  'cloud.worker.js',
   'theme-init.js',
   'dictionary.json',
   'contracts/v1/baseline/core-ruleset.json',
@@ -123,6 +146,21 @@ for (const match of indexHtml.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
   }
 }
 
+// Every text file over 1 KB also as .br and .gz at the best settings, as app/server.mjs answers
+// it; deploy/.htaccess serves them to clients that accept the encoding.
+const compressible = readdirSync(OUT_DIR, { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile() && COMPRESSIBLE_EXTS.has(extname(e.name)))
+  .map((e) => join(e.parentPath, e.name))
+  .filter((file) => statSync(file).size > COMPRESS_MIN_BYTES);
+await Promise.all(
+  compressible.map(async (file) => {
+    const body = readFileSync(file);
+    const [br, gz] = await Promise.all([compressBest(body, 'br'), compressBest(body, 'gzip')]);
+    writeFileSync(`${file}.br`, br);
+    writeFileSync(`${file}.gz`, gz);
+  }),
+);
+
 console.log(
-  `Built dist/ (${appFiles} app files, ${baselineFiles} contract baseline files, commit ${commit.slice(0, 12)})`,
+  `Built dist/ (${appFiles} app files, ${outputs.size} bundle files, ${preloads.length} preloads, ${compressible.length} precompressed, ${baselineFiles} contract baseline files, commit ${commit.slice(0, 12)})`,
 );

@@ -1,6 +1,6 @@
 /* Comparison view (compare.js): full screen above the dock, one column per build, figures as rows
-   of a real table. Row labels sit once in a sticky column at the left; the columns scroll and
-   swipe sideways with snapping. Opening it moves the page aside (html.vb-comparing): options to
+   of a real table. Row labels sit once in a sticky column at the left; the columns page sideways
+   with the header's arrows, snapping to a build. Opening it moves the page aside (html.vb-comparing): options to
    the right, speedometer to the left, the voice wash down, while the build figure flies into
    the first column; html.vb-cmp-moving holds the transitions while that happens. Colours come
    from the page palette in index.html. */
@@ -226,16 +226,15 @@ html.vb-cmp-moving .shell {
   font-size: 12px;
 }
 
-/* ----- the columns: scroll sideways, snap to a build, fade where more is hidden ----- */
+/* ----- the columns: page sideways with the header's arrows (and the wheel or arrow keys),
+   snapping to a build, fading where more is hidden. Not a scroll box: compare.js moves it, and
+   rows that do not fit page (Previous / Next rows) instead of scrolling up and down. ----- */
 .cmp-scroller {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   scroll-snap-type: x mandatory;
   scroll-padding-left: calc(var(--cmp-label) + 2 * var(--cmp-gap));
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
 }
 /* A trackpad scrolls freely; compare.js settles it on the nearest build afterwards. */
 .cmp.cmp-free .cmp-scroller {
@@ -260,6 +259,8 @@ html.vb-cmp-moving .shell {
   );
   border-collapse: separate;
   border-spacing: var(--cmp-gap) 0;
+  /* Rows keep their own height: the columns end under the last row shown. */
+  align-self: flex-start;
 }
 .cmp-table col.cmp-labels {
   width: var(--cmp-label);
@@ -606,7 +607,7 @@ html.vb-cmp-moving .shell {
 }
 
 /* The last column: more machines to compare. It takes the table's height, never sets it
-   (contain: size); its list scrolls inside. */
+   (contain: size); a list longer than that pages (compare.js layout, Previous / Next options). */
 .cmp-add {
   display: flex;
   flex: 0 0 var(--cmp-col);
@@ -617,7 +618,7 @@ html.vb-cmp-moving .shell {
   padding: 16px 18px;
   border: 1.5px dashed var(--border-strong);
   border-radius: 16px;
-  overflow-y: auto;
+  overflow: hidden;
   scroll-snap-align: start;
 }
 .cmp-add:focus-visible {
@@ -661,8 +662,7 @@ html.vb-cmp-moving .shell {
   color: var(--muted);
   font-size: 12px;
 }
-/* Other ways, one group per route: a few up front, the rest behind "More" (a native disclosure,
-   so Enter / Space open it and screen readers say expanded or collapsed). */
+/* Other ways, one group per route. */
 .cmp-add h4.cmp-add-h {
   margin: 14px 0 0;
   color: var(--muted);
@@ -670,44 +670,40 @@ html.vb-cmp-moving .shell {
   font-weight: 600;
   letter-spacing: 0.02em;
 }
-.cmp-add-more {
-  margin-top: 6px;
-}
-.cmp-add-more > summary {
+/* Pages of rows (under the table) and of the add column's options: Previous, "n of m", Next. */
+.cmp-pg {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text);
-  font-size: 14px;
-  cursor: pointer;
-  list-style: none;
+  justify-content: space-between;
+  gap: 8px;
 }
-.cmp-add-more > summary::-webkit-details-marker {
+.cmp-pg[hidden] {
   display: none;
 }
-.cmp-add-more > summary::before {
-  content: '+';
-  width: 1em;
-  color: var(--ink);
-  font-weight: 700;
-  text-align: center;
+.cmp-pg button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
 }
-.cmp-add-more[open] > summary::before {
-  content: '−';
+.cmp-pg button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
-.cmp-add-more > summary:hover {
-  background: rgb(var(--ink-rgb) / 0.08);
-}
-.cmp-add-more > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.cmp-add-n {
+.cmp-pg-n {
   color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-addpg {
+  margin-top: auto;
+  padding-top: 8px;
+}
+.cmp-rowpg {
+  justify-content: center;
+  gap: 16px;
+  padding: 6px 24px 8px;
+  border-top: 1px solid var(--border);
 }
 
 /* Shorter screens: tighter rows so the whole table fits without scrolling up and down. */

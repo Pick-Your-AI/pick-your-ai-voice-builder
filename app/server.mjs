@@ -2,13 +2,16 @@
 // Serves the page and keeps API keys on this machine: the browser asks this server for a
 // single-use ElevenLabs realtime token and sends Jev questions through /api/decide.
 // Run: npm start   (keys in the repository's gitignored .env)
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
+import { compressBest, createBundler, withPreloads } from './bundle.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
 
@@ -44,8 +47,10 @@ const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  // catalog.json, schema.json, phrasebook.json are imported as JSON modules by the browser.
+  // The data files: bundled into app.js for the page (bundle.mjs), still served as they are.
   '.json': 'application/json; charset=utf-8',
+  // The bundles' source maps (only the browser's developer tools ask for them).
+  '.map': 'application/json; charset=utf-8',
 };
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -204,7 +209,88 @@ const isPrivate = (file) =>
   isInside(SESSIONS_DIR, file) ||
   fold(file) === fold(LOCAL_DICTIONARY_FILE);
 
-async function serveStatic(pathname, res) {
+// ---------- static files: compressed, revalidated ----------
+// Text goes out brotli- or gzip-compressed (the data files shrink about tenfold), with an ETag so a
+// reload only revalidates. Hashed bundle chunks never change under their name: cached for good.
+const brotli = promisify(brotliCompress);
+const BROTLI_FAST = { params: { [zlib.BROTLI_PARAM_QUALITY]: 5 } };
+// Large bodies are answered at once at a fast setting while the best one is made for next time.
+const COMPRESS_NOW_MAX = 64 * 1024;
+const compressed = new Map(); // `${encoding} ${path}` → { etag, best, fast }
+
+const etagOf = (body) => `"${createHash('sha1').update(body).digest('base64url')}"`;
+
+function encodingFor(accept = '') {
+  const allowed = new Map(
+    accept.split(',').map((part) => {
+      const [name, ...params] = part.trim().toLowerCase().split(';');
+      const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+      return [name, q ? Number(q.slice(2)) : 1];
+    }),
+  );
+  return ['br', 'gzip'].find((e) => allowed.get(e) > 0) ?? null;
+}
+
+/** The compressed body for `path` at `etag`, made once per version and encoding. */
+function compress(path, etag, body, encoding) {
+  const key = `${encoding} ${path}`;
+  let entry = compressed.get(key);
+  if (entry?.etag !== etag) {
+    entry = { etag, best: compressBest(body, encoding) };
+    entry.best.then((buf) => (entry.done = buf));
+    compressed.set(key, entry);
+  }
+  if (entry.done) return entry.done;
+  if (encoding === 'br' && body.length > COMPRESS_NOW_MAX)
+    return (entry.fast ??= brotli(body, BROTLI_FAST));
+  return entry.best;
+}
+
+async function sendStatic(req, res, path, body, type, immutable = false) {
+  const etag = etagOf(body);
+  const headers = {
+    'content-type': type,
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    etag,
+    vary: 'accept-encoding',
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  const encoding = body.length > 1024 ? encodingFor(req.headers['accept-encoding']) : null;
+  if (encoding) {
+    body = await compress(path, etag, body, encoding);
+    headers['content-encoding'] = encoding;
+  }
+  res.writeHead(200, { ...headers, 'content-length': body.length });
+  res.end(body);
+}
+
+// The page's bundles (bundle.mjs), compressed ahead of the first request after every build.
+const bundler = await createBundler(here, {
+  onBuild: (outputs) => {
+    for (const [path, { body }] of outputs)
+      if (!path.endsWith('.map')) compress(path, etagOf(body), body, 'br');
+  },
+});
+
+// index.html names the chunks app.js imports, so they load beside it rather than after it.
+const pageWithPreloads = (html) =>
+  Buffer.from(withPreloads(html.toString('utf8'), bundler.preloads()));
+
+async function serveStatic(req, res, pathname) {
+  const built = bundler.get(pathname);
+  if (built?.error) return send(res, 500, built.error, 'text/plain; charset=utf-8');
+  if (built)
+    return sendStatic(
+      req,
+      res,
+      pathname,
+      built.body,
+      CONTENT_TYPES[extname(pathname)],
+      built.hashed,
+    );
   const relative = pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
   // canonical.js imports ../contracts/v1/baseline/*.json: served read-only from the repository.
   const contract = normalize(join(repoRoot, relative));
@@ -213,14 +299,17 @@ async function serveStatic(pathname, res) {
   const type = CONTENT_TYPES[extname(file)];
   // Recordings, eval reports and learned corrections stay private to the machine: never served.
   // Windows paths are case-insensitive, so compare folded paths; a file outside the app folder (or
-  // the contract baseline) is never served either.
-  if (!type || !(isContract || isInside(here, file)) || isPrivate(file))
-    return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+  // the contract baseline) is never served either. Source maps exist only as bundle outputs.
+  const servable = type && extname(file) !== '.map' && (isContract || isInside(here, file));
+  if (!servable || isPrivate(file)) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+  let body;
   try {
-    send(res, 200, await readFile(file), type);
+    body = await readFile(file);
   } catch {
-    send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+    return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   }
+  if (extname(file) === '.html') body = pageWithPreloads(body);
+  return sendStatic(req, res, pathname, body, type);
 }
 
 createServer(async (req, res) => {
@@ -250,7 +339,7 @@ createServer(async (req, res) => {
       if (pathname === '/api/dictionary') return await addToDictionary(req, res);
       return send(res, 404, { error: 'Unknown endpoint' });
     }
-    if (req.method === 'GET') return await serveStatic(pathname, res);
+    if (req.method === 'GET') return await serveStatic(req, res, pathname);
     send(res, 405, { error: 'Method not allowed' });
   } catch (error) {
     send(res, error.status || 500, { error: error.message });

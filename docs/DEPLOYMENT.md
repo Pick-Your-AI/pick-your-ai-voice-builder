@@ -13,7 +13,8 @@ Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
   │
   ├── /*  ──────────────────► GoDaddy cPanel Origin (107.180.118.46)
   │                           ~/public_html/voicedemo.pickyour.ai/
-  │                           (static ES modules, JSON data, contracts/v1/baseline, .htaccess)
+  │                           (bundled app.js/app.css + hashed chunks, .br/.gz copies,
+  │                            JSON data, contracts/v1/baseline, .htaccess)
   │
   └── /api/*  ──────────────► Cloudflare Worker (pickyour-voicedemo-api)
                               worker/src/index.js + worker/src/access.js

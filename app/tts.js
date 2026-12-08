@@ -83,6 +83,11 @@ export function createVoice({ onState, onError = () => {} }) {
     return meter;
   }
 
+  const afterPaint = (fn) =>
+    globalThis.requestAnimationFrame
+      ? globalThis.requestAnimationFrame(() => setTimeout(fn))
+      : setTimeout(fn);
+
   function wakeMeter() {
     if (meter && meter.ctx.state !== 'running') meter.ctx.resume().catch(() => {});
   }
@@ -247,8 +252,13 @@ export function createVoice({ onState, onError = () => {} }) {
   }
 
   async function speakPart(text) {
-    meterContext();
-    wakeMeter();
+    // Making the analyser's AudioContext is a long task the first time (about 150 ms): made once
+    // this frame is painted, still inside the gesture's activation, so the next question shows
+    // first. Every use of the meter waits for it (`!meter` reads as no level yet).
+    afterPaint(() => {
+      meterContext();
+      wakeMeter();
+    });
     const ctl = new AbortController();
     controller = ctl;
     speaking = text;

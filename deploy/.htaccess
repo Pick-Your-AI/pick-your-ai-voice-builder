@@ -7,7 +7,7 @@ Options -Indexes -MultiViews
 DirectoryIndex index.html
 AddDefaultCharset utf-8
 AddType text/javascript .js
-AddType application/json .json
+AddType application/json .json .map
 AddType image/svg+xml .svg
 
 <IfModule mod_rewrite.c>
@@ -29,6 +29,19 @@ AddType image/svg+xml .svg
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
+
+  # Precompressed copies written by scripts/build-dist.mjs (brotli 11, gzip 9) for clients that
+  # accept them, typed as the original file; mod_deflate leaves them alone.
+  RewriteCond %{HTTP:Accept-Encoding} \bbr\b
+  RewriteCond %{REQUEST_FILENAME}.br -f
+  RewriteRule ^(.+)\.(html|js|css|json|map)$ $1.$2.br [QSA]
+  RewriteCond %{HTTP:Accept-Encoding} \bgzip\b
+  RewriteCond %{REQUEST_FILENAME}.gz -f
+  RewriteRule ^(.+)\.(html|js|css|json|map)$ $1.$2.gz [QSA]
+  RewriteRule \.html\.(br|gz)$ - [T=text/html,E=no-gzip:1]
+  RewriteRule \.js\.(br|gz)$ - [T=text/javascript,E=no-gzip:1]
+  RewriteRule \.css\.(br|gz)$ - [T=text/css,E=no-gzip:1]
+  RewriteRule \.(json|map)\.(br|gz)$ - [T=application/json,E=no-gzip:1]
 </IfModule>
 
 # Un-hashed static ES modules and JSON data files must revalidate on every load so a GoDaddy
@@ -38,6 +51,18 @@ AddType image/svg+xml .svg
 </IfModule>
 <IfModule mod_headers.c>
   Header always set Cache-Control "no-cache, must-revalidate"
+  # Bundle chunks carry a content hash in their name (app/bundle.mjs): cached for good.
+  <FilesMatch "-[A-Z0-9]{8}\.js(\.map)?(\.br|\.gz)?$">
+    Header always set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "\.br$">
+    Header set Content-Encoding br
+    Header append Vary Accept-Encoding
+  </FilesMatch>
+  <FilesMatch "\.gz$">
+    Header set Content-Encoding gzip
+    Header append Vary Accept-Encoding
+  </FilesMatch>
 
   # Security headers tailored for the voice builder:
   # - script-src 'self' keeps inline scripts blocked (including GoDaddy's injected traffic script);

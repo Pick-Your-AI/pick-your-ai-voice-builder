@@ -27,8 +27,10 @@ const settle = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r
  * @param {(quiet: boolean) => void} hooks.quiet keep the voice silent for tour replies
  * @param {() => boolean} hooks.voice whether the demo has a voice at all
  * @param {() => object} hooks.values the decided values (for the data-sheet preview)
+ * @param {(mode?: string) => string|boolean} hooks.mode with a mode ('simple' | 'advanced'),
+ *   switch to it; without, the mode in use
  */
-export function createTour({ act, quiet, voice, values }) {
+export function createTour({ act, quiet, voice, values, mode = () => 'simple' }) {
   const button = document.getElementById('tour-start');
   let bar = null;
   let sheet = null;
@@ -40,6 +42,7 @@ export function createTour({ act, quiet, voice, values }) {
   let voiceOptIn = false;
   let spots = [];
   let skipped = [];
+  let modeBefore = null; // the visitor's mode, put back when the tour ends
 
   // ---------- timing ----------
   /**
@@ -107,6 +110,11 @@ export function createTour({ act, quiet, voice, values }) {
     const wait = fast ? 600 : 1500;
     // `read`: reading time inside a step (stops while paused, ends at once on Next).
     if (op.wait != null) return fast ? settle() : sleep(op.wait, id, { hold: Boolean(op.read) });
+    // `mode`: a step that shows advanced tools (capacity map, how it is calculated) switches first.
+    if (op.mode) {
+      if (mode() !== op.mode) mode(op.mode);
+      return settle();
+    }
     if (op.undo) {
       for (let i = 0; i < op.undo; i++) {
         const undo = document.getElementById('undo');
@@ -221,7 +229,9 @@ export function createTour({ act, quiet, voice, values }) {
     bar.tabIndex = -1;
     bar.innerHTML =
       `<div class="tour-top"><span class="tour-n"></span>` +
-      `<span class="tour-paused" hidden>Paused</span></div>` +
+      `<span class="tour-paused" hidden>Paused</span>` +
+      // Phones: the caption keeps to one line until this opens it (tour.css).
+      `<button type="button" class="tour-more" data-t="more" aria-expanded="false" title="Show the whole caption">More</button></div>` +
       `<div class="tour-live" aria-live="polite" aria-atomic="true">` +
       `<h2 class="tour-t"></h2><p class="tour-say" hidden></p><p class="tour-c"></p>` +
       `<div class="tour-notice"><button type="button" class="tour-nh" data-t="notice" aria-expanded="true">Notice</button><ul></ul></div>` +
@@ -231,15 +241,24 @@ export function createTour({ act, quiet, voice, values }) {
       `<button type="button" data-t="back" aria-keyshortcuts="ArrowLeft">‹ Back</button>` +
       `<button type="button" data-t="pause" aria-keyshortcuts="Space" aria-pressed="false">Pause</button>` +
       `<button type="button" class="tour-bar-next" data-t="next" aria-keyshortcuts="ArrowRight">Next ›</button>` +
+      // The end card's own button: Next never restarts the tour (a second press meant for the
+      // last step used to land on it and start again from step 1).
+      `<button type="button" class="tour-restart" data-t="restart" hidden>Restart</button>` +
       `<label class="tour-voice" hidden><input type="checkbox" data-t="voice" /> Read <span class="tour-long">replies </span>aloud <span class="tour-small">(paid<span class="tour-long"> voice</span>)</span></label>` +
       `<button type="button" data-t="exit" aria-keyshortcuts="Escape" aria-label="Exit tour">Exit<span class="tour-long"> tour</span></button>` +
       `</div>`;
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-t]');
       if (!b) return;
-      ({ back, pause: togglePause, next, exit, restart: () => jump(0), notice: toggleNotice })[
-        b.dataset.t
-      ]?.();
+      ({
+        back,
+        pause: togglePause,
+        next,
+        exit,
+        restart: () => jump(0),
+        notice: toggleNotice,
+        more: toggleMore,
+      })[b.dataset.t]?.();
     });
     bar.querySelector('[data-t="voice"]').addEventListener('change', (e) => {
       voiceOptIn = e.target.checked;
@@ -279,19 +298,26 @@ export function createTour({ act, quiet, voice, values }) {
       .join('');
     // On a phone the bar shares the screen with the page: the notes start folded.
     toggleNotice(!narrow());
+    toggleMore(false);
     note('');
     bar.querySelector('.tour-fill').style.setProperty('--tour-p', '0');
     bar.querySelector('[data-t="back"]').disabled = index === 0;
-    // After the end card this button is the Restart one: find it by its place, not its action.
-    const next = bar.querySelector('.tour-bar-next');
-    next.textContent = 'Next ›';
-    next.dataset.t = 'next';
+    bar.querySelector('.tour-bar-next').hidden = false;
+    bar.querySelector('.tour-restart').hidden = true;
     bar.classList.remove('is-end');
   }
   function note(text) {
     const n = bar.querySelector('.tour-note');
     n.textContent = text;
     n.hidden = !text;
+  }
+  /** Phones: open or fold the caption beyond its first line (`open`; no argument flips it). */
+  function toggleMore(open) {
+    const b = bar.querySelector('.tour-more');
+    const on = open ?? b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(on));
+    b.textContent = on ? 'Less' : 'More';
+    bar.classList.toggle('is-open', on);
   }
   /** Fold or unfold the notes (`open`; no argument flips them). */
   function toggleNotice(open) {
@@ -315,10 +341,15 @@ export function createTour({ act, quiet, voice, values }) {
     bar.querySelector('.tour-notice').hidden = true;
     note('');
     bar.querySelector('.tour-fill').style.setProperty('--tour-p', '1');
+    // The tour stops here: Next (and →) has nothing further; Restart is its own button, and the
+    // focus Next had moves to it.
     const next = bar.querySelector('.tour-bar-next');
-    next.textContent = 'Restart';
-    next.dataset.t = 'restart';
+    const restart = bar.querySelector('.tour-restart');
+    const had = document.activeElement === next;
+    next.hidden = true;
+    restart.hidden = false;
     bar.querySelector('[data-t="back"]').disabled = false;
+    if (had) restart.focus({ preventScroll: true });
   }
 
   // ---------- spotlight ----------
@@ -407,7 +438,7 @@ export function createTour({ act, quiet, voice, values }) {
   // ---------- controls ----------
   /** Next: the step on screen finishes its clicks at once, then the next one plays. */
   function next() {
-    if (at >= STEPS.length) return jump(0);
+    if (at >= STEPS.length) return;
     hurry = true;
   }
   function back() {
@@ -454,6 +485,7 @@ export function createTour({ act, quiet, voice, values }) {
   function start() {
     if (bar) return jump(0);
     paused = false;
+    modeBefore = mode();
     quiet(!voiceOptIn);
     build();
     ro.observe(bar);
@@ -479,6 +511,9 @@ export function createTour({ act, quiet, voice, values }) {
     bar = null;
     at = -1;
     quiet(false);
+    // The visitor's own mode comes back.
+    if (modeBefore && mode() !== modeBefore) mode(modeBefore);
+    modeBefore = null;
     document.documentElement.classList.remove('touring');
     document.documentElement.style.removeProperty('--tour-h');
     document.documentElement.style.removeProperty('--tour-dock');
@@ -486,7 +521,9 @@ export function createTour({ act, quiet, voice, values }) {
     removeEventListener('keydown', onKey, true);
     removeEventListener('keyup', onKeyUp, true);
     button?.setAttribute('aria-expanded', 'false');
-    button?.focus({ preventScroll: true });
+    // The tour button sits in the More menu: focus goes back to the menu's button.
+    const back = button?.offsetParent ? button : document.getElementById('more-tools');
+    back?.focus({ preventScroll: true });
   }
 
   button?.addEventListener('click', start);
