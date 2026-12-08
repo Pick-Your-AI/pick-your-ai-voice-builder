@@ -2,12 +2,12 @@
 // Keeps ELEVENLABS_API_KEY and TYPESAFE_API_KEY off the browser while GoDaddy serves the static
 // front end. Enforces same-origin checks and Cloudflare Access JWT verification before touching
 // any paid upstream service, and disables server-side session recording and dictionary writes.
+// The text to speech voice follows the visitor's country from Cloudflare's own geolocation
+// (request.cf.country): used for that one request, never logged or stored.
 import seedDictionary from '../../app/dictionary.json' with { type: 'json' };
+import { DEFAULT_STT_MODEL, ttsModel, ttsRequest } from '../../app/voice-locale.mjs';
 import { verifyAccessRequest } from './access.js';
 
-const DEFAULT_STT_MODEL = 'scribe_v2_realtime';
-const DEFAULT_VOICE_ID = 'SAz9YHcvj6GT2YYXdXww';
-const DEFAULT_TTS_MODEL = 'eleven_flash_v2_5';
 const DEFAULT_JEV_MODEL = 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
 const TTS_MAX_CHARS = 1000;
@@ -130,22 +130,26 @@ async function decide(request, env, fetchImpl) {
 async function speak(request, env, fetchImpl) {
   const apiKey = env.ELEVENLABS_API_KEY || '';
   if (!apiKey) return json({ error: 'Text-to-speech is not configured on this deployment' }, 503);
-  const { text } = await readBoundedJson(request);
+  const { text, fast } = await readBoundedJson(request);
   if (typeof text !== 'string' || !text.trim() || text.length > TTS_MAX_CHARS) {
     throw Object.assign(new Error(`Expected { text } with 1 to ${TTS_MAX_CHARS} characters`), {
       status: 400,
     });
   }
-  const voiceId = env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID;
-  const ttsModel = env.ELEVENLABS_TTS_MODEL || DEFAULT_TTS_MODEL;
-  const upstream = await fetchImpl(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=mp3_44100_64`,
+  const plan = ttsRequest(
     {
-      method: 'POST',
-      headers: { 'xi-api-key': apiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: ttsModel }),
+      text,
+      fast: fast === true,
+      country: request.cf?.country ?? request.headers.get('cf-ipcountry'),
+      acceptLanguage: request.headers.get('accept-language'),
     },
+    env,
   );
+  const upstream = await fetchImpl(plan.url, {
+    method: 'POST',
+    headers: { 'xi-api-key': apiKey, 'content-type': 'application/json' },
+    body: plan.body,
+  });
   if (!upstream.ok) {
     const detail = (await upstream.text().catch(() => '')).slice(0, 500);
     return json({ error: `ElevenLabs text to speech failed (${upstream.status})`, detail }, 502);
@@ -185,7 +189,7 @@ export function createWorkerHandler({
             tts: Boolean(env.ELEVENLABS_API_KEY),
             jev: Boolean(env.TYPESAFE_API_KEY),
             sttModel: env.ELEVENLABS_STT_MODEL || DEFAULT_STT_MODEL,
-            ttsModel: env.ELEVENLABS_TTS_MODEL || DEFAULT_TTS_MODEL,
+            ttsModel: ttsModel(env),
             jevModel: env.JEV_MODEL || DEFAULT_JEV_MODEL,
           });
         }

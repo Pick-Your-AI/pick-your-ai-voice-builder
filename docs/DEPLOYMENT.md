@@ -22,7 +22,7 @@ Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
                               ├─ GET  /api/config, /api/dictionary, /api/health
                               ├─ POST /api/stt-token → ElevenLabs single-use realtime token
                               ├─ POST /api/decide    → TypeSafe Jev (/v1/systemone, gzip)
-                              ├─ POST /api/tts       → ElevenLabs streamed audio/mpeg
+                              ├─ POST /api/tts       → ElevenLabs streamed audio/mpeg (voice by visitor country)
                               └─ POST /api/trace, /api/dictionary → 405 (disabled publicly)
 ```
 
@@ -109,14 +109,70 @@ In `Pick-Your-AI/pick-your-ai-voice-builder` → **Settings → Environments →
 | `ACCESS_TEAM_DOMAIN`    | `https://<team>.cloudflareaccess.com`                                                         |
 | `ACCESS_AUD`            | `<Access Application AUD tag>`                                                                |
 | `DEPLOY_DISPATCHERS`    | _(Repository variable)_ Comma-separated GitHub logins allowed to run manual deploys/rollbacks |
+| `ELEVENLABS_VOICE_MAP`  | _(Optional)_ JSON object of locale → voice id over `app/voices.json` (see below)              |
 
 ---
 
 ## Deploying & Rolling Back
 
-- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, 24 offline app checks, Worker unit tests, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
+- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, 29 offline app checks, Worker unit tests, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
 - **Manual static rollback:** Run **Actions → Deploy production → Run workflow** with `rollback_to=<full 40-char sha>` of a retained release on GoDaddy (the last 5 releases plus current/previous are retained in `~/voicedemo-releases/`).
 - **Worker rollback:** Use `cf workers deployments list` / `cf workers versions` (or Cloudflare Dashboard → Workers → `pickyour-voicedemo-api` → Deployments → Rollback).
+
+## Voice locale and models
+
+`POST /api/tts` picks the voice and model in [`app/voice-locale.mjs`](../app/voice-locale.mjs), the same module in the Worker and in `app/server.mjs`.
+
+### Which voice
+
+1. **Country.** The Worker reads the visitor's country from `request.cf.country`, Cloudflare's own IP geolocation (the `CF-IPCountry` header if `cf` is absent). No third-party lookup; the Worker never reads the IP. The country chooses the voice for that one request and is not logged, stored, or sent to ElevenLabs (only the chosen voice id is). `XX` (unknown) and `T1` (Tor) count as no country. Locally there is no Cloudflare: `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header stands in (the Worker ignores that header).
+2. **Locale.** The candidates, best first: `en-<country>`, then each `Accept-Language` language as spoken in that country, in its own region, and on its own. The first one in the voice map wins; none → the fallback voice.
+3. **Voice.** [`app/voices.json`](../app/voices.json) holds one English voice per accent. The app's text is English, so every visitor hears English; a German visitor hears River unless their browser prefers `en-GB` (Alice) or another mapped accent.
+
+Voice map, all ids from the live API on 2026-12-08 (`GET /v1/voices` for the account, `GET /v1/shared-voices?language=en&accent=…` for the Voice Library):
+
+| Locale   | Voice                                  | Voice id               | Accent        | Source                                       |
+| -------- | -------------------------------------- | ---------------------- | ------------- | -------------------------------------------- |
+| fallback | River - Relaxed, Neutral, Informative  | `SAz9YHcvj6GT2YYXdXww` | american      | account, premade                             |
+| `en-US`  | River - Relaxed, Neutral, Informative  | `SAz9YHcvj6GT2YYXdXww` | american      | account, premade                             |
+| `en-GB`  | Alice - Clear, Engaging Educator       | `Xb7hH8MSUJpSbSDYk0k2` | british       | account, premade                             |
+| `en-AU`  | Charlie - Deep, Confident, Energetic   | `IKne3meq5aSn9XLyUdCD` | australian    | account, premade                             |
+| `en-ZA`  | Sim - Warm South African English       | `Sy7d8PNbkbjIJxf1li2K` | south african | account, Voice Library copy (365-day notice) |
+| `en-IN`  | Ranbir - Neutral and Clean             | `2iAXJEMO2o0PqUHzvZwQ` | indian        | Voice Library                                |
+| `en-IE`  | Jessica Gallagher - Clear and Neutral  | `DbwWo4rVEd5NrejHYUnm` | irish         | Voice Library                                |
+| `en-CA`  | Jenna - Warm, Relatable and Articulate | `TgnhEILA8UwUqIMi20rp` | canadian      | Voice Library                                |
+| `en-NZ`  | Jessie - Friendly Educator             | `7ceZgj78jCCeAW93ItNk` | new zealand   | Voice Library                                |
+| `en-NG`  | Dayo - Clear, Direct and Natural       | `zwbf3iHXH6YGoTCPStfx` | nigerian      | Voice Library                                |
+| `en-SG`  | Mun - Friendly, Clear, and Polished    | `owsLoyJNU4K7ctU6NF7F` | singaporean   | Voice Library                                |
+| `en-PH`  | Rachel - Inviting, Warm, and Friendly  | `6AUOG2nbfr0yFEeI0784` | filipino      | Voice Library                                |
+
+- Account voices come first. Where the account has no voice with that accent, the pick is a Voice Library voice with no custom rate (no credit multiplier), free users allowed, no live moderation, the longest notice period (730 days), verified for `eleven_v4` in that locale, and high usage. The Voice Library works by id without adding the voice to My Voices (checked with Ranbir), but not on the free tier ([docs](https://elevenlabs.io/docs/eleven-creative/voices/voice-library)). If a voice owner stops sharing, users who used the voice keep it for the notice period.
+- The premade voices are not in ElevenLabs' `eleven_v4` verified-language list; River returned audio on `eleven_v4` and Alice on `eleven_v4_turbo`.
+- The first request with a Voice Library voice took 5.7 s to the first byte (one sample), against 0.85 s for River.
+- No voice in the Voice Library's top 100 conversational voices for de, fr, es, it, pt, nl or ja is verified for English as well, so non-English countries get the fallback.
+
+**Override** without a code change with the `production` variable `ELEVENLABS_VOICE_MAP` (bound at deploy by `worker/cloudflare.config.ts`; locally in `.env`): a JSON object of locale → voice id or `{ "voiceId", "name" }`. `null` removes a locale so it falls back; a language-only key (`de`) serves every country whose visitors prefer that language. A malformed value fails the request (Worker) or the start (`server.mjs`). `ELEVENLABS_VOICE_ID` replaces the fallback voice.
+
+```json
+{ "en-GB": "JBFqnCBsd6RMkjVDRZzb", "en-PH": null }
+```
+
+### Which model
+
+`ELEVENLABS_TTS_MODEL` defaults to **`eleven_v4`**, the model ElevenLabs lists as its highest quality ([models](https://elevenlabs.io/docs/overview/models), [Eleven v4](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4); available since 2026-09-28). `ELEVENLABS_TTS_MODEL_FAST` (default `eleven_v4_turbo`) is used when a `/api/tts` request sends `"fast": true`; the page does not send it yet.
+
+| Model                     | Credits per character | Median latency (ElevenLabs)           | First byte here (one call)                |
+| ------------------------- | --------------------- | ------------------------------------- | ----------------------------------------- |
+| `eleven_v4` (default)     | 1.0                   | not published: "designed for quality" | 0.85 s (River), 5.7 s (first library use) |
+| `eleven_v4_turbo` (fast)  | 0.5                   | ~100 ms                               | 0.29 s (Alice)                            |
+| `eleven_flash_v2_5` (was) | 0.5                   | ~100 ms                               | not measured                              |
+| `eleven_multilingual_v2`  | 1.0                   | not published                         | not measured                              |
+
+Credits from `GET /v1/models` (`model_rates.character_cost_multiplier`, 2026-12-08), confirmed by the `character-cost` response header (24 for a 24-character line on v4, 12 on v4 Turbo); latency from [How latency is measured](https://elevenlabs.io/docs/eleven-api/concepts/latency-methodology). The first-byte times are one request each from a workstation, network included: indicative only. So the default doubles the text to speech cost of the old `eleven_flash_v2_5` and starts speaking later; `ELEVENLABS_TTS_MODEL=eleven_v4_turbo` keeps the old cost and latency with the v4 voice quality family.
+
+Both v4 models return `audio/mpeg` from `POST /v1/text-to-speech/{voice}/stream?output_format=mp3_44100_64`, the endpoint and format the page streams, so nothing else changed. Eleven v4 has no SSML, style or speed settings; the app sends none.
+
+Speech to text: `ELEVENLABS_STT_MODEL` now defaults to **`scribe_v3_live`**, which ElevenLabs calls its most accurate realtime model (44% lower semantic WER than Scribe v2 Realtime on FLEURS; [models](https://elevenlabs.io/docs/overview/models#scribe-v3-live)). It uses the same WebSocket and the same single-use token; the parameters the page sends (`commit_strategy=vad`, `language_code`, `keyterms`, `filter_background_audio`) are in its kept feature set.
 
 ## Local Checks
 

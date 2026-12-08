@@ -14,6 +14,13 @@ import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
 import { compressBest, createBundler, withPreloads } from './bundle.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
+import {
+  DEFAULT_STT_MODEL,
+  normalizeCountry,
+  ttsModel,
+  ttsRequest,
+  voiceMap,
+} from './voice-locale.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -27,12 +34,16 @@ const HOST = '127.0.0.1';
 const PORT = Number(process.env.VOICE_DEMO_PORT || 5180);
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || '';
 const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY || '';
-const STT_MODEL = process.env.ELEVENLABS_STT_MODEL || 'scribe_v2_realtime';
+const STT_MODEL = process.env.ELEVENLABS_STT_MODEL || DEFAULT_STT_MODEL;
 const JEV_MODEL = process.env.JEV_MODEL || 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
-// "River" (ElevenLabs premade voice: relaxed, neutral, informative). Override in .env.
-const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww';
-const TTS_MODEL = process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5';
+// The voice follows the visitor's locale (voice-locale.mjs, voices.json; River is the fallback).
+// Locally there is no Cloudflare country: an X-Debug-Country header or VOICE_DEBUG_COUNTRY stands
+// in for it, else the browser's Accept-Language decides. Built now so a bad override fails here.
+voiceMap(process.env);
+const TTS_MODEL = ttsModel(process.env);
+// VOICE_DEBUG_TTS=1 logs each upstream text to speech request (never the key).
+const DEBUG_TTS = Boolean(process.env.VOICE_DEBUG_TTS);
 const SESSIONS_DIR = join(here, 'sessions');
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
@@ -133,18 +144,27 @@ async function decide(req, res) {
 
 async function speak(req, res) {
   if (!ELEVENLABS_API_KEY) return send(res, 503, { error: 'ELEVENLABS_API_KEY is empty in .env' });
-  const { text } = await readJson(req);
+  const { text, fast } = await readJson(req);
   if (typeof text !== 'string' || !text.trim() || text.length > TTS_MAX_CHARS) {
     throw httpError(400, `Expected { text } with 1 to ${TTS_MAX_CHARS} characters`);
   }
-  const upstream = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/stream?output_format=mp3_44100_64`,
-    {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: TTS_MODEL }),
-    },
+  const country = req.headers['x-debug-country'] || process.env.VOICE_DEBUG_COUNTRY;
+  const plan = ttsRequest(
+    { text, fast: fast === true, country, acceptLanguage: req.headers['accept-language'] },
+    process.env,
   );
+  if (DEBUG_TTS) {
+    const { voiceId, name = '', locale } = plan.voice;
+    console.log(
+      `tts → POST ${plan.url} model=${plan.model} voice=${voiceId} "${name}" ` +
+        `locale=${locale ?? 'fallback'} country=${normalizeCountry(country) ?? '-'} chars=${text.length}`,
+    );
+  }
+  const upstream = await fetch(plan.url, {
+    method: 'POST',
+    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },
+    body: plan.body,
+  });
   if (!upstream.ok) {
     const detail = (await upstream.text()).slice(0, 500);
     return send(res, 502, {

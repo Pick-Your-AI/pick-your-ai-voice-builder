@@ -1954,7 +1954,7 @@ $('jev-status').textContent = config.jev
 function showSession() {
   $('session').textContent = config.recording
     ? `Recording this conversation to app/sessions/${session}.jsonl`
-    : 'Hosted demo: conversations are not recorded on the server.';
+    : 'Hosted demo: conversations are not recorded on the server. The voice’s accent follows your country, which Cloudflare reads from your connection; it is not stored.';
 }
 showSession();
 // A shared build link (#b=…): its decided values become the first frame of the history.

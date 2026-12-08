@@ -1,0 +1,101 @@
+{
+  "about": "Text to speech voice per locale (app/voice-locale.mjs). Every id comes from the live ElevenLabs API on the date in `checked`: `account` voices from GET /v1/voices, `voice-library` voices from GET /v1/shared-voices (no custom rate, free users allowed, not live-moderated, 730-day notice period, verified for eleven_v4 in that locale). ELEVENLABS_VOICE_MAP overrides entries; ELEVENLABS_VOICE_ID overrides the fallback.",
+  "fallback": {
+    "voiceId": "SAz9YHcvj6GT2YYXdXww",
+    "name": "River - Relaxed, Neutral, Informative",
+    "accent": "american",
+    "labels": { "gender": "neutral", "age": "middle_aged", "use_case": "conversational" },
+    "source": "account: premade (GET /v1/voices)",
+    "checked": "2026-12-08"
+  },
+  "locales": {
+    "en-US": {
+      "voiceId": "SAz9YHcvj6GT2YYXdXww",
+      "name": "River - Relaxed, Neutral, Informative",
+      "accent": "american",
+      "labels": { "gender": "neutral", "age": "middle_aged", "use_case": "conversational" },
+      "source": "account: premade (GET /v1/voices)",
+      "checked": "2026-12-08"
+    },
+    "en-GB": {
+      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
+      "name": "Alice - Clear, Engaging Educator",
+      "accent": "british",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
+      "source": "account: premade (GET /v1/voices)",
+      "checked": "2026-12-08"
+    },
+    "en-AU": {
+      "voiceId": "IKne3meq5aSn9XLyUdCD",
+      "name": "Charlie - Deep, Confident, Energetic",
+      "accent": "australian",
+      "labels": { "gender": "male", "age": "young", "use_case": "conversational" },
+      "source": "account: premade (GET /v1/voices)",
+      "checked": "2026-12-08"
+    },
+    "en-ZA": {
+      "voiceId": "Sy7d8PNbkbjIJxf1li2K",
+      "name": "Sim - Warm South African English",
+      "accent": "south african",
+      "labels": { "gender": "female", "age": "young", "use_case": "narrative_story" },
+      "source": "account: Voice Library copy, 365-day notice (GET /v1/voices)",
+      "checked": "2026-12-08"
+    },
+    "en-IN": {
+      "voiceId": "2iAXJEMO2o0PqUHzvZwQ",
+      "name": "Ranbir - Neutral and Clean",
+      "accent": "indian",
+      "labels": { "gender": "male", "age": "middle_aged", "use_case": "conversational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=indian)",
+      "checked": "2026-12-08"
+    },
+    "en-IE": {
+      "voiceId": "DbwWo4rVEd5NrejHYUnm",
+      "name": "Jessica Gallagher - Clear and Neutral",
+      "accent": "irish",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=irish)",
+      "checked": "2026-12-08"
+    },
+    "en-CA": {
+      "voiceId": "TgnhEILA8UwUqIMi20rp",
+      "name": "Jenna - Warm, Relatable and Articulate",
+      "accent": "canadian",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "conversational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=canadian)",
+      "checked": "2026-12-08"
+    },
+    "en-NZ": {
+      "voiceId": "7ceZgj78jCCeAW93ItNk",
+      "name": "Jessie - Friendly Educator",
+      "accent": "new zealand",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=new%20zealand)",
+      "checked": "2026-12-08"
+    },
+    "en-NG": {
+      "voiceId": "zwbf3iHXH6YGoTCPStfx",
+      "name": "Dayo - Clear, Direct and Natural",
+      "accent": "nigerian",
+      "labels": { "gender": "male", "age": "young", "use_case": "informative_educational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=nigerian)",
+      "checked": "2026-12-08"
+    },
+    "en-SG": {
+      "voiceId": "owsLoyJNU4K7ctU6NF7F",
+      "name": "Mun - Friendly, Clear, and Polished",
+      "accent": "singaporean",
+      "labels": { "gender": "male", "age": "middle_aged", "use_case": "informative_educational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=singaporean)",
+      "checked": "2026-12-08"
+    },
+    "en-PH": {
+      "voiceId": "6AUOG2nbfr0yFEeI0784",
+      "name": "Rachel - Inviting, Warm, and Friendly",
+      "accent": "filipino",
+      "labels": { "gender": "female", "age": "middle_aged", "use_case": "informative_educational" },
+      "source": "voice-library (GET /v1/shared-voices?language=en&accent=filipino)",
+      "checked": "2026-12-08"
+    }
+  }
+}

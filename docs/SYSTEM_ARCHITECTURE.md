@@ -21,7 +21,7 @@ How the local voice demo (`app/`) is put together: which parts run where, which 
 ![One spoken turn: speak, hear, clean, ask, interpret, resolve, apply, answer](turn-pipeline.svg)
 
 1. **Speak.** `mic-worklet.js` (an AudioWorklet) downsamples the microphone to 16 kHz PCM16. The browser's echo cancellation and noise suppression are on; push-to-talk (hold Space) sends silence unless the key is held.
-2. **Hear.** `stt.js` streams the audio to ElevenLabs realtime speech to text (`scribe_v2_realtime`) over a WebSocket opened with a single-use token. Recognizer hints (`keyterms`) come from the dictionary and the catalog. Partial transcripts arrive while the user talks; voice activity detection commits a segment after 0.7 s of silence.
+2. **Hear.** `stt.js` streams the audio to ElevenLabs realtime speech to text (`scribe_v3_live`) over a WebSocket opened with a single-use token. Recognizer hints (`keyterms`) come from the dictionary and the catalog. Partial transcripts arrive while the user talks; voice activity detection commits a segment after 0.7 s of silence.
 3. **Clean.** `hearing.js` drops what the microphone picked up from the assistant's own voice (echo), filler, and applies "heard → meant" replacements.
 4. **Ask.** `engine.js` builds one Jev request: the utterance, the labels on screen and the decided steps, plus about 30 multiple-choice questions generated from `schema.json` and the options in `catalog.json`. Requests over the token budget are routed first: a small Jev call picks the relevant steps, then the full request asks only about those.
 5. **Interpret.** The request goes through `POST /api/decide` to TypeSafe Jev (`/v1/systemone`), which returns a probability for every option of every question.

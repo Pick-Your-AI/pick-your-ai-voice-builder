@@ -38,9 +38,13 @@ export default defineConfig({
       // RS256 JWKS verification of Cloudflare Access JWTs in addition to edge Access enforcement.
       ACCESS_TEAM_DOMAIN: bindings.text(process.env.ACCESS_TEAM_DOMAIN ?? ''),
       ACCESS_AUD: bindings.text(process.env.ACCESS_AUD ?? ''),
-      ELEVENLABS_STT_MODEL: bindings.text('scribe_v2_realtime'),
+      ELEVENLABS_STT_MODEL: bindings.text('scribe_v3_live'),
+      // Global fallback voice ("River", premade); per-locale voices come from app/voices.json.
       ELEVENLABS_VOICE_ID: bindings.text('SAz9YHcvj6GT2YYXdXww'),
-      ELEVENLABS_TTS_MODEL: bindings.text('eleven_flash_v2_5'),
+      // Optional JSON object of locale → voice id over app/voices.json (GitHub `production` var).
+      ELEVENLABS_VOICE_MAP: bindings.text(process.env.ELEVENLABS_VOICE_MAP ?? ''),
+      ELEVENLABS_TTS_MODEL: bindings.text('eleven_v4'),
+      ELEVENLABS_TTS_MODEL_FAST: bindings.text('eleven_v4_turbo'),
       JEV_MODEL: bindings.text('jev-latest'),
     },
   },

@@ -274,3 +274,95 @@ console.log('ok   valid Access JWT proxies /api/stt-token, /api/decide, and /api
   assert.equal(res.status, 400);
 }
 console.log('ok   oversized TTS payload rejected');
+
+// 7. The TTS voice follows Cloudflare's country (request.cf.country / CF-IPCountry), the model is
+// Eleven v4 (v4 Turbo on `fast`), env overrides apply, and the country never reaches the logs.
+{
+  const tts = async (headers = {}, body = {}, workerEnv = env) => {
+    const before = calls.length;
+    const res = await worker.fetch(
+      new Request('https://voicedemo.pickyour.ai/api/tts', {
+        method: 'POST',
+        headers: {
+          origin: 'https://voicedemo.pickyour.ai',
+          'cf-access-jwt-assertion': validJwt,
+          'content-type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify({ text: 'Hello.', ...body }),
+      }),
+      workerEnv,
+    );
+    assert.equal(res.status, 200);
+    await res.arrayBuffer();
+    const upstream = calls.slice(before).find((c) => c.url.includes('/v1/text-to-speech/'));
+    return {
+      voiceId: upstream.url.split('/text-to-speech/')[1].split('/')[0],
+      model: JSON.parse(upstream.init.body).model_id,
+    };
+  };
+  const logged = [];
+  const { log, error } = console;
+  console.log = (line) => logged.push(String(line));
+  console.error = (line) => logged.push(String(line));
+  let results;
+  try {
+    results = {
+      none: await tts(),
+      us: await tts({ 'cf-ipcountry': 'US' }),
+      gb: await tts({ 'cf-ipcountry': 'GB' }),
+      au: await tts({ 'cf-ipcountry': 'AU' }),
+      de: await tts({ 'cf-ipcountry': 'DE', 'accept-language': 'de-DE,de;q=0.9' }),
+      deEnGb: await tts({ 'cf-ipcountry': 'DE', 'accept-language': 'de-DE,en-GB;q=0.8' }),
+      tor: await tts({ 'cf-ipcountry': 'T1' }),
+      debugHeader: await tts({ 'x-debug-country': 'GB' }),
+      fast: await tts({ 'cf-ipcountry': 'IN' }, { fast: true }),
+      mapped: await tts(
+        { 'cf-ipcountry': 'GB' },
+        {},
+        {
+          ...env,
+          ELEVENLABS_VOICE_MAP: '{"en-GB":"aaaaaaaaaaaaaaaaaaaa"}',
+          ELEVENLABS_VOICE_ID: 'cccccccccccccccccccc',
+          ELEVENLABS_TTS_MODEL: 'eleven_multilingual_v2',
+        },
+      ),
+      fallbackOverride: await tts(
+        { 'cf-ipcountry': 'FR' },
+        {},
+        {
+          ...env,
+          ELEVENLABS_VOICE_ID: 'cccccccccccccccccccc',
+        },
+      ),
+    };
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  const river = 'SAz9YHcvj6GT2YYXdXww';
+  assert.deepEqual(results.none, { voiceId: river, model: 'eleven_v4' });
+  assert.equal(results.us.voiceId, river);
+  assert.equal(results.gb.voiceId, 'Xb7hH8MSUJpSbSDYk0k2');
+  assert.equal(results.au.voiceId, 'IKne3meq5aSn9XLyUdCD');
+  assert.equal(results.de.voiceId, river);
+  assert.equal(results.deEnGb.voiceId, 'Xb7hH8MSUJpSbSDYk0k2');
+  assert.equal(results.tor.voiceId, river);
+  assert.equal(results.debugHeader.voiceId, river, 'X-Debug-Country is local-only');
+  assert.deepEqual(results.fast, { voiceId: '2iAXJEMO2o0PqUHzvZwQ', model: 'eleven_v4_turbo' });
+  assert.deepEqual(results.mapped, {
+    voiceId: 'aaaaaaaaaaaaaaaaaaaa',
+    model: 'eleven_multilingual_v2',
+  });
+  assert.equal(results.fallbackOverride.voiceId, 'cccccccccccccccccccc');
+  assert.ok(logged.length > 0);
+  for (const line of logged) {
+    assert.ok(!/country|"(US|GB|AU|DE|IN|FR|T1)"|en-GB|en-AU/i.test(line), `logged: ${line}`);
+  }
+
+  const config = await worker.fetch(new Request('https://voicedemo.pickyour.ai/api/config'), env);
+  const body = await config.json();
+  assert.equal(body.ttsModel, 'eleven_v4');
+  assert.equal(body.sttModel, 'scribe_v3_live');
+}
+console.log('ok   TTS voice follows Cloudflare country; v4 default, v4 Turbo on fast; not logged');
