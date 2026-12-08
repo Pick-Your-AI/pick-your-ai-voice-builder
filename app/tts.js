@@ -61,13 +61,14 @@ export function createVoice({ onState, onError = () => {} }) {
 
   // Every reply plays through one chain (diagram in loudness.js): level gain, a gentle compressor,
   // makeup gain, the brick-wall limiter of limiter-worklet.js, then the volume trim. Where
-  // AudioWorklet is missing, a fast hard compressor and a 1 dB margin stand in for the limiter
-  // (no level control then: it needs the limiter's reports). The analyser for the voice animation
-  // listens after the limiter. The AudioContext is made once the frame after the first user
-  // gesture (or the first say()) is painted: making it is a long task (about 150 ms), and the
-  // autoplay policy lets it start only after a gesture. The element is routed into the chain only
-  // once the context runs, so a context the browser keeps suspended never silences the voice;
-  // until then the volume control turns the element itself down.
+  // AudioWorklet is missing, a fast hard compressor and a 1 dB margin stand in for the limiter:
+  // quieter and less steady (no level control: it needs the limiter's reports, so a quiet reply is
+  // not brought up), and the fastest transients can pass the compressor. The analyser for the
+  // voice animation listens after the limiter. The AudioContext is made once the frame after the
+  // first user gesture (or the first say()) is painted: making it is a long task (about 150 ms),
+  // and the autoplay policy lets it start only after a gesture. The element is routed into the
+  // chain only once the context runs, so a context the browser keeps suspended never silences the
+  // voice; until then the volume control turns the element itself down.
   let chain = null; // false: no Web Audio in this browser
   let volume = DEFAULT_VOLUME;
   const levelControl = createLevelControl();
@@ -136,8 +137,11 @@ export function createVoice({ onState, onError = () => {} }) {
     if (!chain || chain.nodes !== null || chain.worklet === undefined) return;
     const { ctx, analyser } = chain;
     if (ctx.state !== 'running') return;
-    chain.nodes = false;
+    let trim = null;
+    let source = null;
     try {
+      trim = ctx.createGain();
+      trim.connect(ctx.destination);
       const level = ctx.createGain();
       level.gain.value = 10 ** (levelControl.gainDb / 20);
       const compressor = ctx.createDynamicsCompressor();
@@ -145,19 +149,29 @@ export function createVoice({ onState, onError = () => {} }) {
       compressor.attack.value = 0.003;
       compressor.release.value = 0.15;
       const makeup = ctx.createGain();
-      const trim = ctx.createGain();
       const [limiterIn, limiterOut] = limiterNodes(ctx, level);
-      // Last: from here on the element is heard only through the chain.
-      const source = ctx.createMediaElementSource(audio);
-      source.connect(level).connect(compressor).connect(makeup).connect(limiterIn);
+      level.connect(compressor).connect(makeup).connect(limiterIn);
       limiterOut.connect(analyser);
-      limiterOut.connect(trim).connect(ctx.destination);
+      limiterOut.connect(trim);
+      // Last: from here on the element is heard only through the graph.
+      source = ctx.createMediaElementSource(audio);
+      source.connect(level);
       chain.nodes = { compressor, makeup, trim };
-      audio.volume = 1;
-      applyVolume(0);
     } catch {
-      // The voice plays as it comes then; the volume control still turns the element down.
+      // The voice stays audible. Not rerouted yet: the element plays as it comes, the volume
+      // control turning the element itself down. Rerouted: straight to the speakers through the
+      // trim alone (and the analyser).
+      if (!source) {
+        chain.nodes = false;
+        return;
+      }
+      source.disconnect();
+      source.connect(trim);
+      source.connect(analyser);
+      chain.nodes = { trim };
     }
+    audio.volume = 1;
+    applyVolume(0);
   }
 
   function applyVolume(glide = SMOOTH_S) {
@@ -170,9 +184,11 @@ export function createVoice({ onState, onError = () => {} }) {
     const t = chain.ctx.currentTime;
     const set = (param, value) =>
       glide ? param.setTargetAtTime(value, t, glide) : param.setValueAtTime(value, t);
-    set(compressor.threshold, s.threshold);
-    set(compressor.ratio, s.ratio);
-    set(makeup.gain, s.makeup);
+    if (compressor) {
+      set(compressor.threshold, s.threshold);
+      set(compressor.ratio, s.ratio);
+      set(makeup.gain, s.makeup);
+    }
     set(trim.gain, s.trim);
   }
 

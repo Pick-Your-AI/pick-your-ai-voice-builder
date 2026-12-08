@@ -1,8 +1,9 @@
 // AudioWorklet: the last stage of the voice (tts.js), a lookahead brick-wall peak limiter. Nothing
-// it outputs goes above the ceiling (-1 dBFS): the peak detector looks at the samples and at 4x
-// oversampled points between them (inter-sample peaks), the gain reaches its lowest value before
-// the peak arrives (5 ms lookahead) and recovers over about 80 ms, without steps. About 50 ms at a
-// time it reports what it did, for the slow level control in loudness.js.
+// it outputs goes above the ceiling (-1 dBTP, true peak) for content up to TRUE_PEAK_BAND of the
+// sample rate: a 4x oversampled true-peak detector reads each sample and three points between it
+// and the next, a margin covers what 4x can miss, the gain reaches its lowest value before the peak
+// arrives (5 ms lookahead) and recovers over about 80 ms, without steps. About 50 ms at a time it
+// reports what it did, for the slow level control in loudness.js.
 //
 // PeakLimiter is plain DSP with no Web Audio in it (limiter.check.mjs runs it in Node); the
 // processor below registers only inside an AudioWorkletGlobalScope.
@@ -13,48 +14,86 @@ const RELEASE_S = 0.08;
 const METER_S = 0.05;
 const QUIET_REPORTS = 10; // about half a second: longer than the pauses loudness.js waits for
 
-// Inter-sample peaks: Hann-windowed sinc phases at 1/4, 2/4 and 3/4 of the way from one sample to
-// the next, each over the TAPS samples around that point (and normalized to unity gain).
-const TAPS = 12;
+// True peaks, in the manner of ITU-R BS.1770 (Annex 2): 4x oversampling by a polyphase FIR. Each
+// sample is one point; the points 1/4, 2/4 and 3/4 of the way to the next sample are interpolated by
+// a Kaiser-windowed sinc over the TAPS samples around them (one phase each, unity gain at DC).
+// A peak can still fall between two of those points: for content up to TRUE_PEAK_BAND of the sample
+// rate (19.8 kHz at 44.1 kHz, 21.6 kHz at 48 kHz) the reading is at most TRUE_PEAK_MARGIN_DB low (a
+// sine at the band edge peaking midway between two points: cos(pi * 0.45 / 4) = -0.55 dB, with the
+// kernel's ripple), so the limiter acts on the reading raised by that much. Above the band (nothing a
+// voice has; at half the sample rate the samples no longer fix the peak at all) it reads low.
+const TAPS = 32;
 const HALF = TAPS / 2;
-const PHASES = [0.25, 0.5, 0.75].map((frac) => {
+const KAISER_BETA = 4;
+export const TRUE_PEAK_BAND = 0.45;
+export const TRUE_PEAK_MARGIN_DB = 0.56;
+
+/** Modified Bessel function of the first kind, order 0 (the Kaiser window). */
+function besselI0(x) {
+  let sum = 1;
+  let term = 1;
+  for (let k = 1; term > 1e-12 * sum; k++) {
+    term *= (x / (2 * k)) ** 2;
+    sum += term;
+  }
+  return sum;
+}
+
+/** The interpolation phases at 1/4, 2/4 and 3/4 of the way from tap HALF - 1 to tap HALF. */
+export const TRUE_PEAK_PHASES = [0.25, 0.5, 0.75].map((frac) => {
   const c = new Float64Array(TAPS);
   let sum = 0;
   for (let k = 0; k < TAPS; k++) {
     const d = k - HALF + 1 - frac; // distance from the point to the tap's sample
-    const sinc = Math.sin(Math.PI * d) / (Math.PI * d);
-    c[k] = sinc * (0.5 + 0.5 * Math.cos((Math.PI * d) / HALF));
+    const r = d / HALF;
+    const window = besselI0(KAISER_BETA * Math.sqrt(1 - r * r)) / besselI0(KAISER_BETA);
+    c[k] = (Math.sin(Math.PI * d) / (Math.PI * d)) * window;
     sum += c[k];
   }
   return c.map((v) => v / sum);
 });
+const [P1, P2, P3] = TRUE_PEAK_PHASES;
 
-/** Largest magnitude of the interval between hist[HALF - 1] and hist[HALF] (oldest sample first). */
+/**
+ * Largest magnitude of the 4x points from hist[at + HALF - 1] to hist[at + HALF] (both included).
+ * `hist` holds the last TAPS samples twice in a row, so hist[at .. at + TAPS - 1] is all of them,
+ * oldest first.
+ */
 function intervalPeak(hist, at) {
-  // `hist` is a ring of the last TAPS samples, `at` the index of the oldest one.
-  let peak = Math.max(Math.abs(hist[(at + HALF - 1) % TAPS]), Math.abs(hist[(at + HALF) % TAPS]));
-  for (const c of PHASES) {
-    let v = 0;
-    for (let k = 0; k < TAPS; k++) v += c[k] * hist[(at + k) % TAPS];
-    if (Math.abs(v) > peak) peak = Math.abs(v);
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  for (let k = 0; k < TAPS; k++) {
+    const x = hist[at + k];
+    a += P1[k] * x;
+    b += P2[k] * x;
+    c += P3[k] * x;
   }
-  return peak;
+  return Math.max(
+    Math.abs(hist[at + HALF - 1]),
+    Math.abs(hist[at + HALF]),
+    Math.abs(a),
+    Math.abs(b),
+    Math.abs(c),
+  );
 }
 
 /** One meter report: limiter input and output over the last ~50 ms. */
-const emptyMeter = () => ({ frames: 0, inPeak: 0, outPeak: 0, inSum: 0, outSum: 0, minGain: 1 });
+const emptyMeter = () => ({ frames: 0, inPeak: 0, inSum: 0, outSum: 0, minGain: 1 });
 
 export class PeakLimiter {
   /**
    * @param {number} sampleRate
    * @param {{ ceilingDb?: number, lookahead?: number, release?: number,
-   *   onMeter?: (meter: { seconds: number, inPeak: number, outPeak: number, inMs: number,
-   *   outMs: number, minGain: number }) => void }} [options]
-   *   Meter values are linear: true peaks, mean squares and the lowest gain applied. Digital
-   *   silence is reported (zero `inMs`) for about half a second, then not until sound returns.
+   *   onMeter?: (meter: { seconds: number, inPeak: number, inMs: number, outMs: number,
+   *   minGain: number }) => void }} [options]
+   *   Meter values are linear: the input's true peak (the 4x reading, without the margin), mean
+   *   squares and the lowest gain applied. Digital silence is reported (zero `inMs`) for about half
+   *   a second, then not until sound returns.
    */
   constructor(sampleRate, options = {}) {
     this.ceiling = 10 ** ((options.ceilingDb ?? CEILING_DB) / 20);
+    this.margin = 10 ** (TRUE_PEAK_MARGIN_DB / 20);
     this.window = Math.max(1, Math.round((options.lookahead ?? LOOKAHEAD_S) * sampleRate));
     this.releaseCoef = 1 - Math.exp(-1 / ((options.release ?? RELEASE_S) * sampleRate));
     this.meterFrames = Math.round(METER_S * sampleRate);
@@ -81,9 +120,8 @@ export class PeakLimiter {
 
   channel(i) {
     this.channels[i] ??= {
-      hist: new Float64Array(TAPS),
+      hist: new Float64Array(2 * TAPS),
       delay: new Float64Array(this.latency + 1),
-      out: new Float64Array(TAPS),
     };
     return this.channels[i];
   }
@@ -120,10 +158,10 @@ export class PeakLimiter {
   process(inputs, outputs, frames = inputs[0]?.length ?? 0) {
     const n = Math.min(inputs.length, outputs.length);
     if (!n) return;
-    const { ceiling, latency, meter } = this;
+    const { ceiling, margin, latency, meter } = this;
     const states = [];
     for (let c = 0; c < n; c++) states.push(this.channel(c));
-    const at = this.count % TAPS; // ring position of the oldest of the last TAPS samples
+    const at = this.count % TAPS; // ring position for this block's first sample
     const slot = this.count % (latency + 1);
     for (let i = 0; i < frames; i++) {
       const pos = (at + i) % TAPS;
@@ -134,28 +172,26 @@ export class PeakLimiter {
         const x = inputs[c][i];
         const s = states[c];
         s.hist[pos] = x;
+        s.hist[pos + TAPS] = x;
         s.delay[dpos] = x;
         meter.inSum += x * x;
-        const p = intervalPeak(s.hist, (pos + 1) % TAPS);
+        const p = intervalPeak(s.hist, pos + 1);
         if (p > interval) interval = p;
       }
       const peak = Math.max(interval, this.lastInterval);
       this.lastInterval = interval;
       if (peak > meter.inPeak) meter.inPeak = peak;
-      const gain = this.nextGain(peak > ceiling ? ceiling / peak : 1);
+      const bound = peak * margin; // the most the true peak can be
+      const gain = this.nextGain(bound > ceiling ? ceiling / bound : 1);
       if (gain < meter.minGain) meter.minGain = gain;
       const from = (dpos + 1) % (latency + 1); // `latency` samples ago
       for (let c = 0; c < n; c++) {
-        const s = states[c];
-        let y = s.delay[from] * gain;
+        let y = states[c].delay[from] * gain;
         // Float rounding only: the gain already keeps every sample at or under the ceiling.
         if (y > ceiling) y = ceiling;
         else if (y < -ceiling) y = -ceiling;
         outputs[c][i] = y;
-        s.out[pos] = y;
         meter.outSum += y * y;
-        const p = intervalPeak(s.out, (pos + 1) % TAPS);
-        if (p > meter.outPeak) meter.outPeak = p;
       }
     }
     meter.frames += frames;
@@ -173,7 +209,6 @@ export class PeakLimiter {
     this.onMeter({
       seconds: meter.frames / this.sampleRate,
       inPeak: meter.inPeak,
-      outPeak: meter.outPeak,
       inMs: meter.inSum / samples,
       outMs: meter.outSum / samples,
       minGain: meter.minGain,

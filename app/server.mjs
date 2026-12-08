@@ -14,6 +14,7 @@ import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
 import { compressBest, createBundler, withPreloads } from './bundle.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
+import { requestSpeech, ttsFormat } from './tts-upstream.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -33,8 +34,10 @@ const MAX_BODY_BYTES = 1_000_000;
 // "River" (ElevenLabs premade voice: relaxed, neutral, informative). Override in .env.
 const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww';
 const TTS_MODEL = process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5';
-// mp3 only (the page plays audio/mpeg); mp3_44100_192 needs the Creator plan or above.
-const TTS_FORMAT = process.env.ELEVENLABS_TTS_FORMAT || 'mp3_44100_128';
+// mp3 only (tts-upstream.mjs): anything else falls back to the default, mp3_44100_128.
+const TTS_FORMAT = ttsFormat(process.env.ELEVENLABS_TTS_FORMAT);
+if (process.env.ELEVENLABS_TTS_FORMAT && process.env.ELEVENLABS_TTS_FORMAT !== TTS_FORMAT)
+  console.warn(`ELEVENLABS_TTS_FORMAT is not an mp3 format; using ${TTS_FORMAT}`);
 const SESSIONS_DIR = join(here, 'sessions');
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
@@ -139,14 +142,13 @@ async function speak(req, res) {
   if (typeof text !== 'string' || !text.trim() || text.length > TTS_MAX_CHARS) {
     throw httpError(400, `Expected { text } with 1 to ${TTS_MAX_CHARS} characters`);
   }
-  const upstream = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/stream?output_format=${TTS_FORMAT}`,
-    {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: TTS_MODEL }),
-    },
-  );
+  const upstream = await requestSpeech(fetch, {
+    apiKey: ELEVENLABS_API_KEY,
+    voiceId: VOICE_ID,
+    model: TTS_MODEL,
+    format: TTS_FORMAT,
+    text,
+  });
   if (!upstream.ok) {
     const detail = (await upstream.text()).slice(0, 500);
     return send(res, 502, {

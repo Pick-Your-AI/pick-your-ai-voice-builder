@@ -1275,7 +1275,10 @@ function setVolume(value) {
   $('voice-volume-value').textContent = shown;
   voice.setVolume(volumeInput.value / 100);
 }
-setVolume(localStorage.getItem('vb.volume') ?? DEFAULT_VOLUME * 100);
+// A stored value that is not a whole number (corrupt, an older format) is the default; the slider
+// itself clamps the rest to 0..100 in its steps of 5.
+const storedVolume = localStorage.getItem('vb.volume');
+setVolume(/^\d+$/.test(storedVolume) ? storedVolume : DEFAULT_VOLUME * 100);
 volumeInput.addEventListener('input', () => {
   setVolume(volumeInput.value);
   localStorage.setItem('vb.volume', volumeInput.value);

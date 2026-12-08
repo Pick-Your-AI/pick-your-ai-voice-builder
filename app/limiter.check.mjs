@@ -1,9 +1,16 @@
 // The voice's limiter and level control (limiter-worklet.js, loudness.js) on synthetic audio: peaks
-// at +6 dBFS come out at or under the -1 dBFS ceiling, also between samples; audio under the ceiling
-// passes untouched; the level gain settles a too loud and a too quiet voice near the target.
+// at +6 dBFS come out at or under the -1 dBTP ceiling, also between samples and near half the sample
+// rate; audio under the ceiling passes untouched; the level gain settles a too loud and a too quiet
+// voice near the target.
 // Run: node app/limiter.check.mjs
 import assert from 'node:assert/strict';
-import { CEILING_DB, PeakLimiter } from './limiter-worklet.js';
+import {
+  CEILING_DB,
+  PeakLimiter,
+  TRUE_PEAK_BAND,
+  TRUE_PEAK_MARGIN_DB,
+  TRUE_PEAK_PHASES,
+} from './limiter-worklet.js';
 import { createLevelControl, DEFAULT_VOLUME, volumeSettings } from './loudness.js';
 
 const checks = [];
@@ -23,38 +30,65 @@ function noise(seed = 1) {
   };
 }
 
-/** Runs `signal` (Float32Array) through `limiter` in render quanta; returns the output. */
+/**
+ * Runs `signal` (Float32Array) and then `latency` samples of silence through `limiter` in render
+ * quanta, so all of the signal comes out; returns the output (`latency` samples late).
+ */
 function run(limiter, signal) {
-  const out = new Float32Array(signal.length);
-  for (let i = 0; i < signal.length; i += BLOCK) {
-    const n = Math.min(BLOCK, signal.length - i);
-    limiter.process([signal.subarray(i, i + n)], [out.subarray(i, i + n)], n);
+  const input = new Float32Array(signal.length + limiter.latency);
+  input.set(signal);
+  const out = new Float32Array(input.length);
+  for (let i = 0; i < input.length; i += BLOCK) {
+    const n = Math.min(BLOCK, input.length - i);
+    limiter.process([input.subarray(i, i + n)], [out.subarray(i, i + n)], n);
   }
   return out;
 }
 
-/** True peak by 8x oversampling with a long windowed sinc (independent of the limiter's own). */
+/** Modified Bessel function of the first kind, order 0 (the Kaiser window). */
+function besselI0(x) {
+  let sum = 1;
+  let term = 1;
+  for (let k = 1; term > 1e-12 * sum; k++) {
+    term *= (x / (2 * k)) ** 2;
+    sum += term;
+  }
+  return sum;
+}
+
+// The reference: 32x oversampling, each point by a 128-tap Kaiser-windowed sinc.
+const OVER = 32;
+const REF_HALF = 64;
+const REFERENCE = Array.from({ length: OVER - 1 }, (_, f) => {
+  const c = new Float64Array(2 * REF_HALF);
+  for (let k = 0; k < c.length; k++) {
+    const d = k - REF_HALF + 1 - (f + 1) / OVER;
+    const r = d / REF_HALF;
+    c[k] =
+      ((Math.sin(Math.PI * d) / (Math.PI * d)) * besselI0(8 * Math.sqrt(1 - r * r))) / besselI0(8);
+  }
+  return c;
+});
+
+/**
+ * The most the true peak of `x` can be, independently of the limiter's detector: the reference's
+ * largest reading, raised by the most a peak between two 32x points can be missed by below half
+ * the sample rate (cos(pi / 64), 0.01 dB). Silence is assumed before and after `x`.
+ */
 function truePeak(x) {
-  const HALF = 32;
+  const padded = new Float64Array(x.length + 2 * REF_HALF);
+  padded.set(x, REF_HALF);
   let peak = 0;
   for (let i = 0; i < x.length; i++) {
     peak = Math.max(peak, Math.abs(x[i]));
-    for (let f = 1; f < 8; f++) {
-      const t = f / 8;
+    // The points between x[i] and x[i + 1]; tap k is x[i + k - REF_HALF + 1].
+    for (const c of REFERENCE) {
       let v = 0;
-      for (let k = -HALF + 1; k <= HALF; k++) {
-        const j = i + k;
-        if (j < 0 || j >= x.length) continue;
-        const d = k - t;
-        v +=
-          x[j] *
-          (Math.sin(Math.PI * d) / (Math.PI * d)) *
-          (0.5 + 0.5 * Math.cos((Math.PI * d) / HALF));
-      }
+      for (let k = 0; k < c.length; k++) v += c[k] * padded[i + 1 + k];
       peak = Math.max(peak, Math.abs(v));
     }
   }
-  return peak;
+  return peak / Math.cos(Math.PI / (2 * OVER));
 }
 
 /** Hot speech-like audio: harmonic bursts, single-sample clicks and inter-sample peaks to +6 dBFS. */
@@ -85,7 +119,75 @@ check('peaks at +6 dBFS come out at or under -1 dBFS, sample and true peak', () 
   // Float32 output: the ceiling itself rounds to within 1e-7 of -1 dBFS.
   assert.ok(samplePeak <= Math.fround(CEILING), `sample peak ${dB(samplePeak).toFixed(3)} dBFS`);
   const tp = truePeak(y);
-  assert.ok(dB(tp) <= CEILING_DB + 0.1, `true peak ${dB(tp).toFixed(3)} dBTP`);
+  assert.ok(dB(tp) <= CEILING_DB, `true peak ${dB(tp).toFixed(3)} dBTP`);
+});
+
+check(
+  'near half the sample rate the true peak stays at or under -1 dBTP, wherever it falls',
+  () => {
+    // +6 dBFS steady tones (with a 3-point detector 12 kHz came out at +0.01 dBTP) over a sweep of
+    // phases, and 1 ms bursts, a few large peaks that can land midway between two 4x points, over a
+    // sweep of positions within a sample.
+    const signals = [];
+    const fade = 0.005 * RATE;
+    for (const f of [0.25, 0.375, 0.42, TRUE_PEAK_BAND])
+      for (let p = 0; p < 8; p++) {
+        const x = new Float32Array(0.03 * RATE);
+        for (let i = 0; i < x.length; i++)
+          x[i] =
+            2 *
+            Math.min(1, i / fade, (x.length - 1 - i) / fade) ** 2 *
+            Math.sin(2 * Math.PI * f * i + (p / 8) * Math.PI);
+        signals.push([`${f * RATE} Hz tone, phase ${p}/8 pi`, x]);
+      }
+    for (const f of [0.38, 0.4])
+      for (let q = 0; q < 16; q++) {
+        const x = new Float32Array(1024);
+        const center = 500 + q / 16;
+        for (let i = 0; i < x.length; i++) {
+          const d = (i - center) / (0.001 * RATE);
+          if (Math.abs(d) < 0.5)
+            x[i] = 2 * Math.cos(Math.PI * d) ** 2 * Math.cos(2 * Math.PI * f * (i - center));
+        }
+        signals.push([`${f * RATE} Hz burst, peak at +${q}/16`, x]);
+      }
+    for (const [name, x] of signals) {
+      const y = run(new PeakLimiter(RATE), x);
+      const tp = truePeak(y);
+      assert.ok(dB(tp) <= CEILING_DB, `${name}: true peak ${dB(tp).toFixed(3)} dBTP`);
+    }
+  },
+);
+
+check('the true-peak margin covers what 4x oversampling can miss, up to TRUE_PEAK_BAND', () => {
+  // A sine of frequency f peaking at `at` (0..1 of the way from one sample to the next), read only
+  // at the two 4x points either side of its peak; the worst reading over f and `at`.
+  const half = TRUE_PEAK_PHASES[0].length / 2;
+  let worst = 1;
+  for (let s = 1; s <= 180; s++) {
+    const w = 2 * Math.PI * TRUE_PEAK_BAND * (s / 180);
+    // Each point's response to e^(i w t) about its sample: the sample itself, then the phases.
+    const points = [[1, 0]];
+    for (const c of TRUE_PEAK_PHASES) {
+      let re = 0;
+      let im = 0;
+      c.forEach((v, k) => {
+        re += v * Math.cos(w * (k - half + 1));
+        im += v * Math.sin(w * (k - half + 1));
+      });
+      points.push([re, im]);
+    }
+    for (let at = 0; at < 1; at += 1 / 128) {
+      let reading = 0;
+      for (let g = Math.floor(at * 4); g <= Math.floor(at * 4) + 1; g++) {
+        const [re, im] = points[g % 4];
+        const a = w * (Math.floor(g / 4) - at); // the sine cos(w (t - at)) at the point's sample
+        reading = Math.max(reading, Math.abs(Math.cos(a) * re - Math.sin(a) * im));
+      }
+      worst = Math.min(worst, reading);
+    }
+  }
+  assert.ok(-dB(worst) <= TRUE_PEAK_MARGIN_DB, `reads up to ${(-dB(worst)).toFixed(3)} dB low`);
 });
 
 check('audio under the ceiling passes unchanged, only delayed by the lookahead', () => {

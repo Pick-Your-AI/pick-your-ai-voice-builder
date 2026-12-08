@@ -699,6 +699,15 @@
         accent-color: var(--accent);
         cursor: pointer;
       }
+      /* Touch: the row and its slider are a 44 px target. */
+      @media (pointer: coarse) {
+        .mi.vol {
+          min-height: 44px;
+        }
+        .mi.vol input {
+          height: 44px;
+        }
+      }
       .mi.vol .mi-s {
         min-width: 4ch;
         padding-left: 0;

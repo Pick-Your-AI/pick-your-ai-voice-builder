@@ -3,12 +3,12 @@
 // front end. Enforces same-origin checks and Cloudflare Access JWT verification before touching
 // any paid upstream service, and disables server-side session recording and dictionary writes.
 import seedDictionary from '../../app/dictionary.json' with { type: 'json' };
+import { requestSpeech, ttsFormat } from '../../app/tts-upstream.mjs';
 import { verifyAccessRequest } from './access.js';
 
 const DEFAULT_STT_MODEL = 'scribe_v2_realtime';
 const DEFAULT_VOICE_ID = 'SAz9YHcvj6GT2YYXdXww';
 const DEFAULT_TTS_MODEL = 'eleven_flash_v2_5';
-const DEFAULT_TTS_FORMAT = 'mp3_44100_128'; // mp3 only: the page plays audio/mpeg
 const DEFAULT_JEV_MODEL = 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
 const TTS_MAX_CHARS = 1000;
@@ -137,17 +137,13 @@ async function speak(request, env, fetchImpl) {
       status: 400,
     });
   }
-  const voiceId = env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID;
-  const ttsModel = env.ELEVENLABS_TTS_MODEL || DEFAULT_TTS_MODEL;
-  const ttsFormat = env.ELEVENLABS_TTS_FORMAT || DEFAULT_TTS_FORMAT;
-  const upstream = await fetchImpl(
-    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=${ttsFormat}`,
-    {
-      method: 'POST',
-      headers: { 'xi-api-key': apiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: ttsModel }),
-    },
-  );
+  const upstream = await requestSpeech(fetchImpl, {
+    apiKey,
+    voiceId: env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID,
+    model: env.ELEVENLABS_TTS_MODEL || DEFAULT_TTS_MODEL,
+    format: ttsFormat(env.ELEVENLABS_TTS_FORMAT), // mp3 only: the page plays audio/mpeg
+    text,
+  });
   if (!upstream.ok) {
     const detail = (await upstream.text().catch(() => '')).slice(0, 500);
     return json({ error: `ElevenLabs text to speech failed (${upstream.status})`, detail }, 502);
