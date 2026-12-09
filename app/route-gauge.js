@@ -50,7 +50,8 @@ function ladderOf(mc, plus) {
   const step = (amount, per, exact) => ({
     amount,
     per,
-    text: `${(exact ? money : approx)(amount, mc.currency ?? 'USD')}${plus}`,
+    // Energy at full power around the clock is an upper bound (D6): "up to", never "+".
+    text: `${mc.upper ? 'up to ' : ''}${(exact ? money : approx)(amount, mc.currency ?? 'USD')}${plus}`,
   });
   return [
     step(mc.amount / DAYS_PER_MONTH, 'a day', false),
@@ -123,7 +124,7 @@ export function routeCost(x) {
       text: `${lead}${costFigureText(said)}${energy}`,
       // Phones: one short figure ("$444K + $4.7K+/mo", r9 V-10), rounded; a month with a range
       // shows the range ("$73.1K + $1.0–1.7K/mo", D-1).
-      short: `${said.free ? '$0 free tier or ' : ''}${up ? `${brief(up.amount, up.currency ?? mc.currency)} + ` : ''}${mc.total ? briefRange(mc.total.low, mc.total.high, mc.currency) : brief(mc.amount, mc.currency, estimated(mc))}${said.partial ? '+' : ''}/mo${x.kind === 'system' && !mc.total ? ' energy' : ''}`,
+      short: `${said.free ? '$0 free tier or ' : ''}${up ? `${brief(up.amount, up.currency ?? mc.currency)} + ` : ''}${mc.upper && !mc.total ? 'up to ' : ''}${mc.total ? briefRange(mc.total.low, mc.total.high, mc.currency) : brief(mc.amount, mc.currency, estimated(mc))}${said.partial ? '+' : ''}/mo${x.kind === 'system' && !mc.total ? ' energy' : ''}`,
       note: said.sub ?? '',
       source: s && sourceOf(s.url, s.checked ?? null, s.label ?? 'price'),
       ladder: up ? [] : ladderOf(mc, plus),

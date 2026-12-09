@@ -244,7 +244,8 @@ check('energy is named energy, never "cost"', () => {
     );
     assert.match(
       h.text,
-      rent ? /a month: energy about .+ colocation rent/ : /a month for energy/,
+      // The energy part is an upper bound (D6): "up to".
+      rent ? /a month: energy up to .+ colocation rent/ : /a month for energy/,
       `${route}: ${h.text}`,
     );
     assert.match(
@@ -266,7 +267,7 @@ check('energy is named energy, never "cost"', () => {
     if (c.candidate)
       assert.match(
         routeCost(c.candidate).text,
-        rent ? /: energy about \$[\d,]+ \+ colocation rent$/ : /energy$/,
+        rent ? /: energy up to \$[\d,]+ \+ colocation rent$/ : /energy$/,
       );
   }
 });

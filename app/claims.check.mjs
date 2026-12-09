@@ -355,7 +355,13 @@ check('a hybrid applies a requirement only to the leg it belongs to', () => {
         // The public-text leg being picked: only what was said for it binds it.
         legPicks++;
         assert.deepEqual([...c.hardRequirements].sort(), said, where);
-        assert.ok(!c.requirementChips.some((x) => x.locked), `${where}: a locked chip`);
+        // The must-haves question is the whole build's: its class's requirements show locked on
+        // (D3), yet never bind this leg (above).
+        assert.deepEqual(
+          c.requirementChips.filter((x) => x.locked).map((x) => x.key),
+          impliedRequirements(dataClass),
+          `${where}: locked chips`,
+        );
         for (const r of impliedRequirements(dataClass).filter((k) => !said.includes(k))) {
           const label = phrasebook[`req.label.${r}`];
           for (const x of c.notConfirmed)

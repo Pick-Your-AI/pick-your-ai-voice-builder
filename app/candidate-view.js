@@ -249,7 +249,7 @@ export const monthRangeFigure = (mc) =>
  * the month's own range stands beside it): "energy about $998 + colocation rent $1,330–$2,970".
  */
 export const rentPartsText = (mc, withRange = true) =>
-  `energy about ${approx(mc.amount, mc.currency ?? 'USD')} + colocation rent${withRange ? ` ${approx(mc.rent.low, 'USD')}–${approx(mc.rent.high, 'USD')}` : ''}`;
+  `energy ${mc.upper ? 'up to' : 'about'} ${approx(mc.amount, mc.currency ?? 'USD')} + colocation rent${withRange ? ` ${approx(mc.rent.low, 'USD')}–${approx(mc.rent.high, 'USD')}` : ''}`;
 const rentSub = (mc) => `Energy${rentPartsText(mc).slice('energy'.length)} (${mc.rent.basis})`;
 /** What is left out of a monthly figure on purpose (a hardware purchase paid up front). */
 const excludeText = (x) =>
@@ -299,9 +299,17 @@ export function measuredSpeedText(f) {
         : `${lo} to ${hi} tokens/s over ${n} readings${on} (median ${mid})`,
   };
 }
-/** A free tier's price as shown beside the paid one (D-4): "$0 on the free tier (trains on prompts)". */
+/**
+ * A free tier as shown beside the paid price (D-4): "$0 on the free tier (limits not published;
+ * trains on prompts)". Its limits are never published as numbers (D5): past regular use
+ * (`ft.beyond`, the requests a day) it is not priced at all, only said to be unlikely to cover it.
+ */
 export const freeTierText = (ft) =>
-  `$0 on the free tier${ft.trainsOnPrompts ? ' (trains on prompts)' : ''}`;
+  ft.beyond
+    ? `free tier: limits not published, unlikely to cover ${ft.beyond.toLocaleString('en-US')} requests a day${ft.trainsOnPrompts ? ' (trains on prompts)' : ''}`
+    : `$0 on the free tier (limits not published${ft.trainsOnPrompts ? '; trains on prompts' : ''})`;
+/** The words an energy month at full power around the clock carries (D6): an upper bound. */
+export const UPPER_ENERGY = 'energy at full power around the clock, an upper bound';
 /**
  * A cost (costText) as one figure: the month, or with a free tier "$0 on the free tier (trains on
  * prompts) or $2.40/month paid", the free way first.
@@ -315,7 +323,9 @@ export const costFigureText = (cost) =>
  * the reason), `partial` (a known subtotal with named unknowns), `amount` and `currency` for
  * comparisons, `complete` when a difference may be worded against another complete cost,
  * `community` when its rates are models.dev community data (communityPriceText), `free` when the
- * vendor also has a free tier for it (mc.freeTier, freeTierText).
+ * vendor also has a free tier for it that may cover this use (mc.freeTier, freeTierText), else
+ * `freeNote` when it is unlikely to. `upper`: the month is energy at full power around the clock
+ * (mc.upper), an upper bound: "up to", never "+" (D6).
  * `mc.excludes` (a purchase paid up front) is always named as not included.
  */
 export function costText(mc, market = null) {
@@ -352,15 +362,19 @@ export function costText(mc, market = null) {
       ? `intro price until ${dayText(mc.promo.until)}, then ${costFigure(mc, mc.regular.amount)}${mc.partial || unknowns.length ? '+' : ''}/month`
       : null;
   const community = communityPriceText(mc.sources);
-  const free = mc.freeTier ? freeTierText(mc.freeTier) : null;
+  const free = mc.freeTier && !mc.freeTier.beyond ? freeTierText(mc.freeTier) : null;
+  const freeNote = mc.freeTier?.beyond ? freeTierText(mc.freeTier) : null;
+  const upper = mc.upper === true;
+  const lead = [upper ? `Upper bound: ${UPPER_ENERGY}` : null, freeNote].filter(Boolean);
   if (mc.partial || unknowns.length)
     return {
-      main: `${figure}+`,
+      main: upper ? (range ?? `up to ${figure}`) : `${figure}+`,
       period: '/month',
-      sub: `${range ? `${rentSub(mc)}; not` : 'Known so far; not'} included: ${left.length ? left.join(', ') : 'some costs'}`,
+      sub: `${lead.length ? `${lead.join('; ')}. ` : ''}${range ? `${rentSub(mc)}; not` : 'Known so far; not'} included: ${left.length ? left.join(', ') : 'some costs'}`,
       basis: basisOf(mc.basis),
       billing: billingText(mc),
-      partial: true,
+      partial: !upper,
+      ...(upper ? { upper: true } : {}),
       amount: range ? mc.total.low : mc.amount,
       ...(range ? { high: mc.total.high } : {}),
       currency: mc.currency,
@@ -368,20 +382,23 @@ export function costText(mc, market = null) {
       ...(then ? { then } : {}),
       ...(community ? { community } : {}),
       ...(free ? { free } : {}),
+      ...(freeNote ? { freeNote } : {}),
     };
   return {
-    main: figure,
+    main: upper && !range ? `up to ${figure}` : figure,
     period: '/month',
-    sub: excludes.length ? `Not included: ${excludes.join(', ')}` : basisOf(mc.basis),
+    sub: `${lead.length ? `${lead.join('; ')}. ` : ''}${excludes.length ? `Not included: ${excludes.join(', ')}` : basisOf(mc.basis)}`,
     basis: basisOf(mc.basis),
     billing: billingText(mc),
     amount: mc.amount,
     currency: mc.currency,
     // A monthly figure that leaves a purchase out is complete as a month, never as a total.
     complete: true,
+    ...(upper ? { upper: true } : {}),
     ...(then ? { then } : {}),
     ...(community ? { community } : {}),
     ...(free ? { free } : {}),
+    ...(freeNote ? { freeNote } : {}),
   };
 }
 
@@ -471,7 +488,7 @@ export function purchaseText(cand) {
           ? `${moneyOverYears(t.amount, t.currency)}${plus} over ${t.years} years`
           : null,
     month: range
-      ? `${range}${mc.partial || mc.unknowns?.length ? '+' : ''}/month: ${rentPartsText(mc, false)}`
+      ? `${range}${!mc.upper && (mc.partial || mc.unknowns?.length) ? '+' : ''}/month: ${rentPartsText(mc, false)}`
       : null,
   };
 }
@@ -649,7 +666,7 @@ export const costSources = (x) => (x?.sources ?? []).filter((s) => s?.url);
  * the data states no terms (free plans, other markets).
  */
 export const termText = (t, currency) =>
-  `${money(t.value, currency)}/${t.perSeat ? 'seat/' : ''}month ${t.label}${t.promoText ? `, ${t.promoText}` : ''}`;
+  `${t.promo?.upTo ? 'from ' : ''}${money(t.value, currency)}/${t.perSeat ? 'seat/' : ''}month ${t.label}${t.promoText ? `, ${t.promoText}` : ''}`;
 export const billingText = (mc) =>
   (mc?.terms ?? []).map((t) => termText(t, mc.currency)).join('; ');
 /** The privacy record's source, and each of its fields' own sources when they are facts. */
@@ -852,8 +869,8 @@ function historyLine(history, label) {
 /**
  * A popover's sources as rows, one per page cited (S-2): sources citing the same URL share one
  * row ({ url, items, parts }) in their first one's place; `parts` splits its items by the day
- * checked and the status ([{ checked, status, items }]), one when they agree. A source without a
- * URL keeps a row of its own.
+ * checked, the status and the day a price is from ([{ checked, status, priceDate, items }]), one
+ * when they agree. A source without a URL keeps a row of its own.
  */
 export function sourceRows(sources) {
   const rows = [];
@@ -866,9 +883,12 @@ export function sourceRows(sources) {
       if (s.url) byUrl.set(s.url, row);
     }
     row.items.push(s);
-    const part = row.parts.find((p) => p.checked === s.checked && p.status === s.status);
+    const priceDate = s.priceDate ?? null;
+    const part = row.parts.find(
+      (p) => p.checked === s.checked && p.status === s.status && p.priceDate === priceDate,
+    );
     if (part) part.items.push(s);
-    else row.parts.push({ checked: s.checked, status: s.status, items: [s] });
+    else row.parts.push({ checked: s.checked, status: s.status, priceDate, items: [s] });
   }
   return rows;
 }
@@ -938,8 +958,11 @@ export function createSourcePop(doc = document) {
               const words = entry.sources.length > 1 ? rowLabel(of) : '';
               return words ? `<p class="src-l">${esc(words)}</p>` : '';
             };
+            // A price's own date (a maker's launch) is said apart from the day it was checked (D7).
             const checks = (p) =>
-              `<dl class="src-dl"><dt>Checked</dt><dd>${esc(dayText(p.checked) ?? 'unknown')}</dd>` +
+              `<dl class="src-dl">` +
+              (p.priceDate ? `<dt>Price dated</dt><dd>${esc(dayText(p.priceDate))}</dd>` : '') +
+              `<dt>Checked</dt><dd>${esc(dayText(p.checked) ?? 'unknown')}</dd>` +
               `<dt>Status</dt><dd data-status="${esc(p.status ?? 'unknown')}">${esc(statusWord(p.status))}</dd></dl>`;
             const link = `<a class="src-a" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(hostPath(url))}<span class="src-sr"> (opens in a new tab)</span></a>`;
             const notes = [...new Set(items.map((s) => s.note).filter(Boolean))];

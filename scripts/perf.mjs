@@ -7,9 +7,9 @@
 //
 // Needs Chrome and playwright-core: `npm i --no-save playwright-core`, or point PLAYWRIGHT_CORE at
 // its index.mjs (a path or file:// URL). Without --url it starts app/server.mjs on PERF_PORT
-// (default 5321) unless something already answers there. /api/tts, /api/stt-token, /api/decide
-// and /api/trace are answered 503 by the harness (no paid call, no recording); talk is never
-// pressed.
+// (default 5321) unless something already answers there. /api/tts, /api/stt-token, /api/decide,
+// /api/trace and /api/consent are answered 503 by the harness (no paid call, no recording); talk
+// is never pressed.
 //
 // Profiles: desktop 1440x900 unthrottled; mobile 390x844 (DPR 3, touch) with 4x CPU throttling and
 // DevTools' Fast 4G (9 Mbps down, 1.5 Mbps up, 165 ms latency). Cache disabled in both.
@@ -33,7 +33,7 @@
 //               16 ms threshold reports no entry and counts as 16 ms)
 //   frame       the click's input timestamp to the frame after the rail shows the next question
 // and the JS heap after the walk (after GC), and console errors/warnings. Browser "Failed to load
-// resource" lines for the four stubbed endpoints are the harness's own 503s and are counted apart.
+// resource" lines for the stubbed endpoints are the harness's own 503s and are counted apart.
 /* global document, window, requestAnimationFrame, self */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -53,7 +53,7 @@ const PROFILES = (
   opt('profile', 'desktop,mobile') === 'both' ? 'desktop,mobile' : opt('profile', 'desktop,mobile')
 ).split(',');
 const JSON_OUT = opt('json', null);
-const STUBBED = ['/api/tts', '/api/stt-token', '/api/decide', '/api/trace'];
+const STUBBED = ['/api/tts', '/api/stt-token', '/api/decide', '/api/trace', '/api/consent'];
 const OPTION = '.rg .rt[data-action^="set:"]';
 
 const PROFILE = {

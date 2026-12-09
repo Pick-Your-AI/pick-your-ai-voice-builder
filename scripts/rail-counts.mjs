@@ -8,7 +8,8 @@
 //
 // Needs Chrome and playwright-core, as scripts/perf.mjs does (PLAYWRIGHT_CORE may point at its
 // index.mjs). Without --url it starts app/server.mjs on RAIL_PORT (default 5322) unless something
-// already answers there. /api/tts, /api/stt-token, /api/decide and /api/trace are answered 503.
+// already answers there. /api/tts, /api/stt-token, /api/decide, /api/trace and /api/consent are
+// answered 503.
 //
 // Per profile (desktop 1440x900, mobile 390x844):
 //   settled  after every pick, once the leave animation is over, each "Show all (n)" on screen says
@@ -30,7 +31,7 @@ const opt = (name, fallback) => {
 const PORT = Number(process.env.RAIL_PORT || 5322);
 const URL_ = opt('url', `http://127.0.0.1:${PORT}/`);
 const PROFILES = opt('profile', 'desktop,mobile').split(',');
-const STUBBED = /\/api\/(tts|stt-token|decide|trace)$/;
+const STUBBED = /\/api\/(tts|stt-token|decide|trace|consent)$/;
 const CONTEXT = {
   desktop: { viewport: { width: 1440, height: 900 } },
   mobile: {

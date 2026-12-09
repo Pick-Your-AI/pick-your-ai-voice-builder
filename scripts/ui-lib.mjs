@@ -1,6 +1,6 @@
 // Shared harness of the browser guards (scripts/ui-walk.mjs, scripts/tour-check.mjs): Chrome
-// through playwright-core, app/server.mjs started when nothing answers, the four voice and
-// reader endpoints answered 503 (as a visitor without keys sees them), both sizes and both themes,
+// through playwright-core, app/server.mjs started when nothing answers, the voice, reader and
+// consent endpoints answered 503 (as a visitor without keys sees them), both sizes and both themes,
 // and the routes walked to a plan by their click actions (data-action), never by wording.
 //
 // Needs Chrome and playwright-core, as scripts/perf.mjs does (PLAYWRIGHT_CORE may point at its
@@ -18,7 +18,7 @@ export const opt = (name, fallback) => {
 };
 const PORT = Number(process.env.UI_PORT || 5324);
 export const URL_ = opt('url', `http://127.0.0.1:${PORT}/`);
-const STUBBED = /\/api\/(tts|stt-token|decide|trace)$/;
+const STUBBED = /\/api\/(tts|stt-token|decide|trace|consent)$/;
 
 export const PROFILES = {
   desktop: { viewport: { width: 1440, height: 900 } },

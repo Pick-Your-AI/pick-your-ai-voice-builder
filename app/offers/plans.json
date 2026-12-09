@@ -4639,9 +4639,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
-        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4651,9 +4651,9 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
-          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
         },
         {
           "kind": "promo",
@@ -4664,8 +4664,10 @@
           "active": true,
           "until": null,
           "term": "first 3 months",
+          "upTo": true,
+          "percentOff": 50,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
           "note": "limited-time offer; the page gives no end date"
         }
@@ -4674,7 +4676,7 @@
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -4788,7 +4790,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "supports": "prices"
         },
         {
@@ -4798,7 +4800,7 @@
         }
       ],
       "priceAudit": {
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
       }
     },
@@ -4817,9 +4819,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
-        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4829,9 +4831,9 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
-          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
         },
         {
           "kind": "promo",
@@ -4842,8 +4844,10 @@
           "active": true,
           "until": null,
           "term": "first 3 months",
+          "upTo": true,
+          "percentOff": 50,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
           "note": "limited-time offer; the page gives no end date"
         }
@@ -4852,7 +4856,7 @@
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -4958,7 +4962,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "supports": "prices"
         },
         {
@@ -4968,7 +4972,7 @@
         }
       ],
       "priceAudit": {
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
       }
     },
@@ -4987,9 +4991,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
-        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4999,9 +5003,9 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
-          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout.\" The plan card: \"50% off for 3 months\". Footnote: \"Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months.\" The offer varies by visit (review r11 rendered \"up to 30% off … $4.90\" for Starter the same day), so it is said as \"up to\". Flexible (monthly) price not on the static page."
         },
         {
           "kind": "promo",
@@ -5012,8 +5016,10 @@
           "active": true,
           "until": null,
           "term": "first 3 months",
+          "upTo": true,
+          "percentOff": 50,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "status": "sourced",
           "note": "limited-time offer; the page gives no end date"
         }
@@ -5022,7 +5028,7 @@
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -5128,7 +5134,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-07",
+          "checked": "2026-12-09",
           "supports": "prices"
         },
         {
@@ -5138,7 +5144,7 @@
         }
       ],
       "priceAudit": {
-        "checked": "2026-12-07",
+        "checked": "2026-12-09",
         "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
       }
     },

@@ -1467,6 +1467,7 @@
       "kind": "choice",
       "static": true,
       "multi": true,
+      "locked": "requirementsLocked",
       "relevant": {
         "op": "any",
         "args": [

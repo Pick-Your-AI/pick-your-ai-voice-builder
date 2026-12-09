@@ -1884,12 +1884,15 @@ function planCandidate(p, market) {
       'plan',
     ),
     // An annual-only plan is paid up front: cash due now is the year for every billed seat (the
-    // same seats, people or minimum the monthly cost bills), not the monthly equivalent.
+    // same seats, people or minimum the monthly cost bills), not the monthly equivalent; with a
+    // promotion on its yearly billing, the first year as offers.js costs it (D1: the promotion's
+    // months at its price, the rest at list).
     upfront:
       price?.annualOnly && price.value != null && !market.unknown
         ? {
-            amount:
-              (price.period === 'year' ? price.value : price.value * 12) * (p.billedUnits ?? 1),
+            amount: p.monthlyCost?.terms?.some((t) => t.kind === 'annual' && t.promo)
+              ? p.monthlyCost.year.amount
+              : (price.period === 'year' ? price.value : price.value * 12) * (p.billedUnits ?? 1),
             currency: price.currency,
             basis: null,
             basisCode: 'annual',
@@ -2203,6 +2206,11 @@ function contextVerdict(contextLimit, s) {
   return { eligibility: a.eligibility, reason };
 }
 
+// The API free tiers publish no daily limits (Google: rate limits are shown per project in AI
+// Studio). Past the Regular use's requests a day (schema.json use presets), one is said to be
+// unlikely to cover the use and is never priced at $0 (D5).
+const FREE_TIER_REGULAR_REQUESTS = 1000;
+
 function apiCandidates(values, market) {
   const s = scenarioOf(values);
   const boundary = values.dataBoundary ?? 'any';
@@ -2235,8 +2243,17 @@ function apiCandidates(values, market) {
         const eligibility = boundary === 'device_only' ? 'excluded' : ctx.eligibility;
         // A free tier for this model (offers.js apiModels): $0 at its terms, beside the paid
         // month (costText), with its source; not offered when no training on your data is required.
+        // Its daily limits are not published (D5): past regular use it is never priced at $0,
+        // only said to be unlikely to cover that many requests.
+        const reqs = numberOr(s.requestsPerDay);
         const freeTier =
-          m.freeTier && !(m.freeTier.trainsOnPrompts && noTraining) ? m.freeTier : null;
+          m.freeTier && !(m.freeTier.trainsOnPrompts && noTraining)
+            ? {
+                ...m.freeTier,
+                limitsPublished: false,
+                beyond: reqs != null && reqs > FREE_TIER_REGULAR_REQUESTS ? reqs : null,
+              }
+            : null;
         return {
           key: `api:${m.id}`,
           route: 'model_api',
@@ -3146,8 +3163,16 @@ function localCandidate(values, own) {
             // A card-only price (scope 'gpu') covers this many graphics cards and nothing else:
             // the rest of the computer is unpriced, said as unknown wherever the total is (D-2).
             cards: price.scope === 'gpu' ? (own.hw.gpus ?? 1) * (own.hw.machines ?? 1) : null,
+            // The day the price is from (a maker's launch) apart from the day the record was
+            // checked (D7).
             sources: [
-              { label: 'price', url: price.source, checked: price.date, status: 'sourced' },
+              {
+                label: 'price',
+                url: price.source,
+                checked: own.hw.checked ?? null,
+                priceDate: price.date ?? null,
+                status: 'sourced',
+              },
             ],
           }
         : null,
@@ -3644,7 +3669,11 @@ function facilityFor(values, itKw, itKwStatus, colo) {
   };
 }
 
-/** A facility bill as a candidate cost: energy at the stated tariff, the rest named as unknown. */
+/**
+ * A facility bill as a candidate cost: energy at the stated tariff, the rest named as unknown.
+ * The energy is the machine's power rating drawn every hour of the month (D6): an upper bound,
+ * said "up to", never a floor with "+".
+ */
 const facilityCostOf = (facility, market) =>
   priced(
     {
@@ -3652,6 +3681,7 @@ const facilityCostOf = (facility, market) =>
       currency: facility.monthly.amount == null ? null : 'USD',
       basis: null,
       partial: facility.monthly.amount != null,
+      upper: Boolean(facility.monthly.upper),
       unknowns: facility.monthly.unknowns,
       // Each figure beside its own page (D-3): the price per kWh of each energy line (EIA), and
       // the PUE where it is the sourced data-centre average (the Uptime Institute survey).
@@ -4120,12 +4150,20 @@ export const legShareOf = (v, share) =>
 
 /** The decided values as one leg sees them: its route, and the traffic scaled to its share. */
 function legValues(values, leg) {
+  const pub = leg.dataClass === 'public';
+  // The must-haves the data class locks on (health: BAA), answered for the whole build (D3).
+  const locked = pub ? OFFERS.impliedRequirements(dataClassOf(values) ?? 'none') : [];
+  const kept = listOf(values.requirements).filter((r) => !locked.includes(r));
   const out = {
     ...values,
     route: leg.route,
     // The data class said (health, legal …) is the restricted data's: a public-text leg carries
-    // none, so its must-haves (a BAA for health data) never remove that leg's options.
-    dataClass: leg.dataClass === 'public' ? 'none' : values.dataClass,
+    // none, so its must-haves (a BAA for health data) never remove that leg's options, nor do the
+    // ones that class locked on.
+    dataClass: pub ? 'none' : values.dataClass,
+    ...(locked.length && values.requirements != null
+      ? { requirements: kept.length ? kept.join(',') : 'none' }
+      : {}),
   };
   for (const id of LEG_SCALED) out[id] = legShareOf(values[id], leg.share);
   return out;
@@ -4556,7 +4594,10 @@ function routesOf(values, own, ownFor, talk = {}, onTops = null) {
   // The must-haves of the leg being picked (a hybrid's public-text leg carries no data class, so
   // health data's BAA binds only the restricted leg); otherwise of the whole build.
   const hard = hardOf(at);
-  const implied = OFFERS.impliedRequirements(dataClassOf(at) ?? 'none');
+  // The must-haves the build's data class locks on (health: BAA): the question is the whole
+  // build's, a hybrid's too, whichever leg is being picked (D3); legValues keeps them off a
+  // public-text leg.
+  const implied = OFFERS.impliedRequirements(dataClassOf(values) ?? 'none');
   return {
     route,
     legsDeviceOnly: values.dataBoundary === 'device_only',
@@ -4599,12 +4640,19 @@ function routesOf(values, own, ownFor, talk = {}, onTops = null) {
     evidence: focus ? focus.evidence : evidenceOf(null, values),
     ...hybrid,
     baaRequired: implied.includes('baa'),
+    // Done on the must-haves with nothing else picked answers them with these (engine.js skip):
+    // chosen, named in the reply, never "skipped" (D3).
+    requirementsLocked: implied,
     // A requirement the data class implies (health: BAA) is locked in as a must-have: pressed and
-    // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it.
+    // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it. It
+    // leads the chips: the question opens on the page with it and the others it asks about, never
+    // on a later page with the first ones behind "Previous" (rail.js shows the current pick's page).
     requirementChips: toggles(
       'requirements',
       values.requirements,
-      implied.length ? requirementKeys : [...requirementKeys, 'none'],
+      implied.length
+        ? [...implied, ...requirementKeys.filter((k) => !implied.includes(k))]
+        : [...requirementKeys, 'none'],
       implied,
     ),
     // The must-haves the question still offers: those not picked yet, nor locked on (S-5).
@@ -4614,7 +4662,7 @@ function routesOf(values, own, ownFor, talk = {}, onTops = null) {
     niceChips: toggles(
       'niceToHave',
       values.niceToHave,
-      requirementKeys.filter((k) => !hard.includes(k)),
+      requirementKeys.filter((k) => !hard.includes(k) && !implied.includes(k)),
     ),
   };
 }
@@ -5105,6 +5153,8 @@ function machinePrice(hw) {
     // A maker's launch or recommended price: said with "current street prices vary, not tracked".
     priceMaker: priceUsd != null && p.kind === 'maker',
     priceKey: priceScope ?? p?.status ?? 'unknown',
+    // The day the record (its price among it) was checked, apart from the price's own date (D7).
+    priceChecked: hw.checked ?? null,
   };
 }
 

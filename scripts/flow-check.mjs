@@ -9,6 +9,10 @@
 // - S-5: the guided tour keeps the visitor's build: closing it puts every answer back.
 // - r9 S-5: the last pick made from the keyboard moves the focus to the plan's heading, as every
 //   earlier pick moves it to the next question's.
+// - r11 S1: "What it is for" (a figure part; on phones a button under the plan) shows the
+//   question with its options, its heading in focus; "Back to my build" brings the plan back.
+// - r11 S2: a term's "More about …" moves the focus to the Explain panel's heading, and its Close
+//   back to the term (WCAG 2.4.3).
 // Usage:
 //   node scripts/flow-check.mjs                                  starts app/server.mjs if needed
 //   node scripts/flow-check.mjs --url http://127.0.0.1:5871/     a server that is already up
@@ -23,7 +27,7 @@ import {
 } from './ui-lib.mjs';
 
 /* global document, window */
-const STUBBED = /\/api\/(tts|stt-token|decide|trace)$/;
+const STUBBED = /\/api\/(tts|stt-token|decide|trace|consent)$/;
 const failures = [];
 const server = await ensureServer();
 const browser = await launch();
@@ -173,6 +177,103 @@ try {
           .catch(() => {});
         await page.waitForTimeout(600);
       } else if (profile === 'desktop') failures.push(`${at}: no figure part to focus`);
+
+      // r11 S1: the purpose question, reopened from the figure (desktop: its part; phones: the
+      // button under the plan).
+      const opened = await page.evaluate((desk) => {
+        const el = desk
+          ? document.querySelector('#bench .bench-bay[data-slot="purpose"][tabindex="0"]')
+          : [...document.querySelectorAll('#rail [data-action="focus:purpose"]')].find(
+              (b) => b.offsetParent,
+            );
+        el?.focus();
+        return Boolean(el);
+      }, profile === 'desktop');
+      if (!opened) failures.push(`${at}: no "What it is for" to open`);
+      else {
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(1200);
+        const asked = await page.evaluate(() => {
+          const g = [...document.querySelectorAll('#rail .rg[data-slot="purpose"]')].find(
+            (x) => !x.hidden && !x.classList.contains('leaving'),
+          );
+          const at = document.activeElement;
+          return {
+            options: [...(g?.querySelectorAll('.rt[data-action^="set:purpose:"]') ?? [])].filter(
+              (b) => b.offsetParent,
+            ).length,
+            focus: Boolean(g && at?.matches('.rg-q') && g.contains(at)),
+            at: `${at?.tagName}.${at?.className} ${(at?.textContent ?? '').trim().slice(0, 40)}`,
+          };
+        });
+        if (asked.options < 2)
+          failures.push(`${at}: "What it is for" shows ${asked.options} options`);
+        if (!asked.focus) failures.push(`${at}: "What it is for" left the focus on ${asked.at}`);
+        // Not answering it: the step bar's "Back to my build" brings the plan back.
+        const done = page.locator('#rail .st-b[data-action="close"]').filter({ visible: true });
+        if (!(await done.count())) failures.push(`${at}: "What it is for" has no way back`);
+        else {
+          await done.first().focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(900);
+        }
+        const plan = await page.evaluate(() =>
+          [...document.querySelectorAll('#rail .rg[data-slot="complete"]')].some(
+            (g) => !g.hidden && !g.classList.contains('leaving'),
+          ),
+        );
+        if (!plan) failures.push(`${at}: the plan did not come back from "What it is for"`);
+      }
+
+      // r11 S2: "More about …" and Close, from the keyboard.
+      const term = await page.evaluate(() => {
+        const t = [...document.querySelectorAll('#rail .term')].find(
+          (x) => x.offsetParent && !x.closest('[hidden], .leaving, [inert]'),
+        );
+        t?.focus();
+        return t?.dataset.term ?? null;
+      });
+      if (!term) failures.push(`${at}: no term on the plan`);
+      else {
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(400);
+        const more = page.locator('.term-pop .term-more').filter({ visible: true }).first();
+        if (!(await more.count())) failures.push(`${at}: the term ${term} opened no popover`);
+        else {
+          await more.focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(1200);
+          const onHead = await page.evaluate(() => {
+            const at = document.activeElement;
+            return {
+              ok: Boolean(
+                at?.matches('#rail .rg-q') &&
+                at.closest('.rg')?.querySelector('[data-key="kx-close"]'),
+              ),
+              at: `${at?.tagName}.${at?.className} ${(at?.textContent ?? '').trim().slice(0, 40)}`,
+            };
+          });
+          if (!onHead.ok)
+            failures.push(
+              `${at}: "More about" left the focus on ${onHead.at}, not the panel's heading`,
+            );
+          const close = page
+            .locator('#rail [data-key="kx-close"]')
+            .filter({ visible: true })
+            .first();
+          await close.focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(1200);
+          const back = await page.evaluate(
+            (id) => ({
+              ok: Boolean(document.activeElement?.matches(`.term[data-term="${id}"]`)),
+              at: `${document.activeElement?.tagName}.${document.activeElement?.className}`,
+            }),
+            term,
+          );
+          if (!back.ok) failures.push(`${at}: Close left the focus on ${back.at}, not the term`);
+        }
+      }
       const kept = await stepsNow(page);
 
       // S-5
@@ -195,5 +296,5 @@ try {
 }
 report(
   failures,
-  'early words held and read, figure parts keep the focus, the plan takes the focus, the tour keeps the build',
+  'early words held and read, figure parts keep the focus, "What it is for" asks with its options, "More about" and Close move the focus, the plan takes the focus, the tour keeps the build',
 );

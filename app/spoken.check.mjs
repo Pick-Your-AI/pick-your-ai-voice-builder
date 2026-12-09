@@ -29,6 +29,7 @@ import {
   jargonIn,
   MAX_LINE_WORDS,
   MAX_WORDS,
+  numbersIn,
   sentencesOf,
   spokenLine,
   spokenSentences,
@@ -252,6 +253,29 @@ try {
 } catch (error) {
   failed += 1;
   console.log(`FAIL format names\n     ${error.message}`);
+}
+
+// A GPU's or a CPU's model number is a name: never said round nor counted as a figure, wherever
+// it stands in a sentence ("RTX 5090: 34.3 GB" was said "RTX about 5,100").
+try {
+  for (const name of ['RTX 5090', 'RX 9060 XT', 'M5 Max', 'B580'])
+    for (const [line, figures] of [
+      [`${name}: 34.3 GB`, 1],
+      [`${name}.`, 0],
+      [`Got it: ${name}, 1,999 dollars.`, 1],
+      [`Okay, ${name} at 11.8 tok/s.`, 1],
+      [`Two ${name} cards.`, 0],
+      [`It runs on the ${name}.`, 0],
+    ]) {
+      const heard = phrases.speakable(line);
+      assert.ok(heard.includes(name), `"${line}" is said "${heard}"`);
+      assert.equal(numbersIn(line), figures, `"${line}": figures counted`);
+    }
+  assert.equal(phrases.speakable('RTX 5090: 34.3 GB'), 'RTX 5090: about 34 gigabytes');
+  console.log('ok   GPU and CPU model numbers are names: never rounded nor counted');
+} catch (error) {
+  failed += 1;
+  console.log(`FAIL model numbers\n     ${error.message}`);
 }
 
 console.log(`${failed ? 'FAIL' : 'ok  '} ${turns} replies, ${failed} breaking the voice's rules`);

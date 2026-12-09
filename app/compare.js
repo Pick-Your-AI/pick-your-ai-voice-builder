@@ -686,7 +686,9 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
                 {
                   label: m.hw?.price?.kind === 'maker' ? "Maker's price" : 'List price',
                   url: r.hardwareUsdSource,
-                  checked: m.hw?.price?.date ?? null,
+                  // The record's check apart from the day the price is from (D7).
+                  checked: m.hw?.checked ?? null,
+                  priceDate: m.hw?.price?.date ?? null,
                   status: 'sourced',
                 },
               ]

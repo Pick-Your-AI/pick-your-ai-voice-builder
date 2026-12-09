@@ -151,7 +151,8 @@ export function termsLine(terms, label = 'Words used here:') {
 }
 
 /**
- * The popover every term opens (once per page). `onMore(id)`: open the full Explain panel.
+ * The popover every term opens (once per page). `onMore(id, term)`: open the full Explain panel
+ * (`term`: the term it was opened from, for focus to go back to when that panel closes).
  * Escape, a tap outside or the term again closes it; focus returns to the term.
  */
 export function installTerms({ onMore }) {
@@ -210,8 +211,10 @@ export function installTerms({ onMore }) {
       }
       const more = t?.closest('.term-more');
       if (more) {
+        // The term goes with it: the Explain panel hands focus back to it on Close (S2).
+        const term = from;
         close({ focus: false });
-        onMore(more.dataset.more);
+        onMore(more.dataset.more, term);
         return;
       }
       if (t?.closest('.term-x')) return close();

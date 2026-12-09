@@ -1099,7 +1099,11 @@ export function createRail(
     const slot = group.slot;
     if (advanced || !FOLDS.has(sec.type) || items.length < 2 || items.some((it) => it.kind))
       return null;
-    if (!items.every((it) => setParts(it.action)?.slot === slot)) return null;
+    // A step's options only; a step of several answers' only pick toggles off as `clear:<slot>`
+    // (one layout before and after the first tap, r11 S3).
+    const own = (it) =>
+      setParts(it.action)?.slot === slot || (it.action === `clear:${slot}` && SLOT(slot)?.multi);
+    if (!items.every(own)) return null;
     return [otherFold(slot, items.length)];
   };
   function navTiles(sec, group) {
@@ -1777,9 +1781,10 @@ export function createRail(
       (a, b) => slotOrder(a) - slotOrder(b),
     );
     if (now && !ids.includes(now)) ids.push(now);
-    // Reopened an earlier step: the question it returns to comes last, as "up next"; with every
-    // step decided, "Back to my build".
-    const reopened = Boolean(now && decided.has(now));
+    // Reopened an earlier step, or one only speech asks ("What it is for") with every step
+    // decided: the question it returns to comes last, as "up next"; with every step decided,
+    // "Back to my build" (S1: never a question with no way back but answering it).
+    const reopened = Boolean(now && (decided.has(now) || vm.complete));
     const upNext = reopened && vm.openStep && !ids.includes(vm.openStep) ? vm.openStep : null;
     if (upNext) ids.push(upNext);
     else if (reopened && !vm.openStep) ids.push(DONE);
@@ -1799,6 +1804,12 @@ export function createRail(
       const p = decided.get(id);
       if (p) {
         const pick = chipValue(p.chip ?? p.label, id);
+        // A pick no question of its own asks again ("Help me choose"): its words, not a control
+        // (a tap would bring an empty rail, S1).
+        if (p.fixed)
+          return li(
+            `<span class="st-b is-fixed" title="${esc(`${name}: ${pick}`)}"><span class="rail-sr">${esc(name)}: ${esc(pick)}</span><span class="st-v" aria-hidden="true">${esc(chipShort(p.chip ?? p.label, id))}</span></span>`,
+          );
         // A machine or RAM taken as an example for a bare name ("a gaming PC") says so until the
         // visitor names their own.
         const said = p.assumed ? 'ui.steps.change_assumed' : 'ui.steps.change';
@@ -5634,6 +5645,15 @@ export function createRail(
     // once the frame that draws them is done, so moving it reads no layout of its own (the new
     // rail's is done by then). Focus put somewhere else meanwhile stays. An open details popover
     // follows its row.
+    // The Explain panel opened with focus lost (a term's "More about …": its popover closed):
+    // focus goes to the panel's heading (S2, WCAG 2.4.3).
+    const lost = () => !document.activeElement || document.activeElement === document.body;
+    if (kxTurn === 'open' && lost()) refocus = true;
+    // Closed: back to the term it was opened from, where it still shows.
+    const back = kxTurn === 'close' ? kxFrom : null;
+    if (kxTurn === 'close') kxFrom = null;
+    if (back && lost()) refocus = true;
+    kxTurn = null;
     if (refocus) {
       refocus = false;
       const toHead = stepMoved;
@@ -5642,6 +5662,8 @@ export function createRail(
           refocusTask = null;
           const at = document.activeElement;
           if (at && at !== document.body && !at.closest('.leaving, [inert]')) return;
+          const term = back && termOf(back);
+          if (term) return void term.focus({ preventScroll: true });
           const staying = (el) => !el.closest('.leaving, [hidden]');
           const head = toHead
             ? [
@@ -5661,10 +5683,23 @@ export function createRail(
     if (pop.dataset.for && (!details.has(pop.dataset.for) || !anchor?.isConnected)) hide();
     else if (pop.dataset.for) show(pop.dataset.for, anchor, pinned);
   }
-
   let lastFront = null;
   // The step in front changed since the last draw: focus moving off a pick goes to its heading.
   let stepMoved = false;
+  // The Explain panel's turn this draw ('open', 'close' or null), and the term whose "More about"
+  // opened it ({ el, id }: explainFrom), for focus to go back to on Close (S2).
+  let kxTurn = null;
+  let kxFrom = null;
+  /** The term to go back to: the one that opened the panel, else one for the same concept. */
+  const termOf = ({ el, id }) => {
+    const shown = (t) => t?.isConnected && t.getClientRects().length && !t.closest('[inert]');
+    if (shown(el)) return el;
+    return [...document.querySelectorAll(`.term[data-term="${CSS.escape(id)}"]`)].find(shown);
+  };
+  /** The term whose "More about …" is opening the Explain panel (terms.js onMore). */
+  function explainFrom(term) {
+    kxFrom = term?.dataset?.term ? { el: term, id: term.dataset.term } : null;
+  }
   function update(vm) {
     // A new question in front brings the rail's first panel back to the front.
     const front = `${vm.displayed?.[0] ?? ''}|${vm.explain ? 'kx' : ''}|${vm.sections[0]?.key ?? ''}`;
@@ -5673,6 +5708,8 @@ export function createRail(
       foldAway();
       stepMoved = lastFront != null;
     }
+    kxTurn =
+      vm.explain && !lastVm?.explain ? 'open' : !vm.explain && lastVm?.explain ? 'close' : null;
     // The last pick made, or a shared link that opens with every step decided: the plan comes to
     // the front ("Your plan"), not a "Next:" link to it.
     if (hasPlan(vm) && !hasPlan(lastVm)) lead = 'g-complete';
@@ -5870,5 +5907,5 @@ export function createRail(
     fontsSet.add(key);
   }
 
-  return { update, showOverview, page, fit, figureActions, warm, shownActions };
+  return { update, showOverview, page, fit, figureActions, warm, shownActions, explainFrom };
 }

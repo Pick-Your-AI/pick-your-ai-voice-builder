@@ -170,6 +170,26 @@ export const context = (state) =>
  */
 export const buildContext = (state) =>
   makeContext(fullValues(state), detailOf(state), memberOf(state), 0, talkOf(state));
+/**
+ * The context of the build the plan will be (D4): while the version or the engine of the member
+ * in view is still open, the one its step suggests (what simple mode fills in, turns.js DEFAULTED),
+ * the version first, as the engine's suggestion depends on it. The gauge reads this, so it never
+ * shows a version or an engine that neither the step's suggestion nor the plan has.
+ */
+export function planContext(state) {
+  let c = context(state);
+  let values = fullValues(state);
+  for (const id of REPICKED) {
+    const slot = SLOT(id);
+    if ((c.values[id] != null && c.values[id] !== '') || !slot.inRoute(c)) continue;
+    const pick = optionsOf(slot, c).find((o) => o.recommended && !o.disabled);
+    if (!pick) break;
+    const k = memberOf(state);
+    values = embed(values, k, { ...project(values, k), [id]: pick.value });
+    c = makeContext(values, detailOf(state), k, k, talkOf(state));
+  }
+  return c;
+}
 
 const keyOf = (slotId, value) => `${slotId}_${String(value)}`.replace(/[^A-Za-z0-9_]/g, '_');
 
@@ -257,6 +277,8 @@ export function viewModel(state) {
         ...(String(state.assumed?.[slot.id]) === String(c.values[slot.id])
           ? { assumed: true }
           : {}),
+        // No question of its own to reopen ("Help me choose", "From my code"): words only (S1).
+        ...(slot.reopens ? {} : { fixed: true }),
         action: `clear:${slot.id}`,
       });
   }
@@ -1879,11 +1901,19 @@ export function applyTurn(state, actions) {
   const deferredClears = [];
   const deferredAliases = []; // "the newest one that fits": resolved once this turn's other answers apply
   // Steps skipped with the rail's Next link, by member key (S-3); answering one or going back to it
-  // brings it back.
+  // brings it back. A step with answers another answer locked on (health data's BAA among the
+  // must-haves) is not skipped: those answers are its answer, set and acknowledged by name (D3).
   const skip = (ids) => {
-    const keys = ids.map((id) => keyFor(id, memberOf(next)));
+    const c = context(next);
+    const locked = ids.filter((id) => SLOT(id)?.locked(c).length);
+    queue.unshift(
+      ...locked.map((id) => ({ type: 'set', slot: id, value: SLOT(id).locked(c).join(',') })),
+    );
+    const rest = ids.filter((id) => !locked.includes(id));
+    if (!rest.length) return;
+    const keys = rest.map((id) => keyFor(id, memberOf(next)));
     next.skipped = [...new Set([...(next.skipped ?? []), ...keys])];
-    events.push({ type: 'skip', slots: ids });
+    events.push({ type: 'skip', slots: rest });
   };
   const unskip = (id) => {
     const key = keyFor(id, memberOf(next));

@@ -141,9 +141,11 @@ function costWords(cost, scope) {
         : estimated(cost)
           ? 'cost.about'
           : 'cost.month';
-  // A free tier for it (an API model's, D-4) comes first: "$0 on the free tier (trains on
-  // prompts) or about $2.40 a month paid".
-  const free = cost.freeTier ? freeTierText(cost.freeTier) : null;
+  // A free tier for it (an API model's, D-4) comes first: "$0 on the free tier (limits not
+  // published; trains on prompts) or about $2.40 a month paid". Past regular use it is not priced
+  // at $0 (D5): the paid month, then that the free tier's unpublished limits unlikely cover it.
+  const ft = cost.freeTier ?? null;
+  const free = ft && !ft.beyond ? freeTierText(ft) : null;
   const words = phrases.say(free ? `${key}_paid` : key, {
     ...scope,
     amount: costFigure(cost),
@@ -154,6 +156,7 @@ function costWords(cost, scope) {
     cost.promo && cost.regular?.amount != null
       ? `${words}${phrases.say(cost.partial || unknowns.length ? 'cost.intro_then_about' : 'cost.intro_then', { until: dayText(cost.promo.until), regular: costFigure(cost, cost.regular.amount) })}`
       : words;
+  if (ft?.beyond) return `${said}; ${freeTierText(ft)}`;
   return free ? phrases.say('cost.free_tier_or', { free, paid: said }) : said;
 }
 
@@ -453,16 +456,26 @@ function planCardWords(c) {
   // its first clause, so the seat count shows on the plan, not the billing alone (D-2).
   const term = (t) => {
     const units = (t.value > 0 ? Math.round(t.amount / t.value) : null) ?? seats ?? 1;
-    return say1('plan.card.term', {
+    const words = {
       count: `${units.toLocaleString('en-US')} ${units === 1 ? per : `${per}s`}`,
       label: t.label,
       units,
       per,
-      price: money(t.value),
+      price: `${t.promo?.upTo ? 'from ' : ''}${money(t.value)}`,
       month: money(t.amount),
-      year: money(Math.round(t.amount * 1200) / 100),
+      // The first year on this term (offers.js yearAmount): a promotion's months at its price,
+      // the rest at list (D1).
+      year: money(t.yearAmount ?? Math.round(t.amount * 1200) / 100),
       promo: t.promoText ? `, ${t.promoText}` : '',
-    });
+    };
+    const months = t.promo?.months;
+    return months != null && months < 12
+      ? say1('plan.card.term_promo', {
+          ...words,
+          months: `${months} month${months === 1 ? '' : 's'}`,
+          list: money(t.list),
+        })
+      : say1('plan.card.term', words);
   };
   const terms = mc.terms ?? [];
   const seatsLine = terms.length
@@ -589,12 +602,14 @@ function costHeadline(c) {
         amount: mc.total?.low ?? mc.amount,
         figure: monthRangeFigure(mc) ?? approx(mc.amount, mc.currency ?? 'USD'),
         estimate: true,
-        partial: Boolean(mc.partial || mc.unknowns?.length),
+        // Energy at full power around the clock is an upper bound (D6): never a "+".
+        upper: Boolean(mc.upper),
+        partial: !mc.upper && Boolean(mc.partial || mc.unknowns?.length),
         energy: mc.total ? 'rent' : 'all',
         energyAmount: mc.amount,
         parts: mc.total
           ? {
-              energy: approx(mc.amount, mc.currency ?? 'USD'),
+              energy: `${mc.upper ? 'up to' : 'about'} ${approx(mc.amount, mc.currency ?? 'USD')}`,
               rent: `${approx(mc.rent.low, 'USD')}–${approx(mc.rent.high, 'USD')}`,
             }
           : null,
@@ -672,7 +687,8 @@ function costHeadline(c) {
       amount: fm.amount,
       figure: approx(fm.amount, 'USD'),
       estimate: true,
-      partial: Boolean(fm.partial || fm.unknowns?.length),
+      upper: Boolean(fm.upper),
+      partial: !fm.upper && Boolean(fm.partial || fm.unknowns?.length),
       energy: 'all',
       unknowns: unknownWords(fm),
     };
@@ -705,7 +721,11 @@ function headlineWords(up, month, monthText) {
     rest: restSaid ? `, ${restSaid},` : '',
     restEnd: restSaid ? `; ${restSaid}` : '',
   };
-  const about = (m) => `${m.estimate ? 'about ' : ''}${m.figure}`;
+  // Energy at full power around the clock is an upper bound (D6): "up to", never "about … +".
+  const about = (m) =>
+    m.upper && m.energy === 'all'
+      ? `up to ${m.figure}`
+      : `${m.estimate ? 'about ' : ''}${m.figure}`;
   const unknownsKey = (key) => (month.unknowns?.length ? `${key}_partial` : key);
   const mText = month
     ? month.energy === 'all'
@@ -763,11 +783,11 @@ function headlineWords(up, month, monthText) {
   const cards = up?.rest ? (up.scope === 'gpu' ? ' card' : ' cards') : '';
   const short =
     up?.figure != null && month
-      ? `${up.figure}${cards} + ${month.figure}${plus}/mo${tail}`
+      ? `${up.figure}${cards} + ${month.upper && energy ? 'up to ' : ''}${month.figure}${plus}/mo${tail}`
       : up?.figure != null
         ? `${up.figure}${cards} up front`
         : month
-          ? `${month.figure}${plus}/mo${tail}`
+          ? `${month.upper && energy ? 'up to ' : ''}${month.figure}${plus}/mo${tail}`
           : 'cost unknown';
   return {
     text,
@@ -1276,7 +1296,11 @@ export function renderSections(slot, specs, c, r, scope) {
   return out;
 }
 
-/** A fact's page as a source row: { label, url, checked, status, note }; null without a URL. */
+/**
+ * A fact's page as a source row: { label, url, checked, status, note, priceDate }; null without a
+ * URL. `priceDate` is the day a price is from (a maker's launch), apart from the day the record
+ * was checked (D7).
+ */
 const sourceRow = (url, extra = {}) =>
   url
     ? {
@@ -1285,6 +1309,7 @@ const sourceRow = (url, extra = {}) =>
         checked: extra.checked ?? null,
         status: extra.status ?? 'sourced',
         ...(extra.note ? { note: extra.note } : {}),
+        ...(extra.priceDate ? { priceDate: extra.priceDate } : {}),
       }
     : null;
 /** Source rows, one per page and label, in order. */
@@ -1300,12 +1325,16 @@ const uniqueSources = (rows) => {
 /** A cost's own source rows (offers.js `sources`: rates, prices, tariffs). */
 const costRows = (mc) =>
   (mc?.sources ?? []).map((s) => sourceRow(s.url, { ...s, label: s.label ?? 'price' }));
-/** A machine price (providers.js machinePrice) as a source row: the maker's page and its date. */
+/**
+ * A machine price (providers.js machinePrice) as a source row: the maker's page, the day the price
+ * is from and the day the record was checked, never one for the other (D7).
+ */
 const priceRow = (p) =>
   p?.price?.source
     ? sourceRow(p.price.source, {
         label: `price: ${p.price.basis ?? 'list price'}`,
-        checked: p.price.checked ?? p.price.date ?? null,
+        checked: p.priceChecked ?? p.price.checked ?? null,
+        priceDate: p.price.date ?? null,
       })
     : null;
 /**
@@ -1500,6 +1529,10 @@ function finalLegs(value) {
   return canonical === String(value) ? canonical : undefined;
 }
 const FINAL_VALUES = { legs: finalLegs };
+// A step only speech asks (no rail render of its own: what it is for, users, the market) reopened
+// by its chip or a figure part: its options under its question, so the rail never stands empty
+// with the voice asking (S1).
+const REOPENED = [{ type: 'chips', from: 'options', item: { label: '{option.label}', w: 170 } }];
 
 function buildSlot(spec) {
   const listed = new WeakMap(); // context → its options
@@ -1527,6 +1560,9 @@ function buildSlot(spec) {
       (spec.static === true || holds(spec.static, envOf(c))),
     // Several answers at once ("I pay for ChatGPT Plus and Claude Pro"), stored joined by commas.
     multi: Boolean(spec.multi),
+    // Answers another answer locks on (health data's BAA among the must-haves): the context key
+    // listing them. Done with nothing else picked answers the step with them; it is never skipped.
+    locked: (c) => (spec.locked ? (c?.[spec.locked] ?? []) : []),
     // Cap on options sent to Jev for this step (word overlap picks them, engine.js candidates).
     maxOptions: spec.maxOptions ?? null,
     // Typed questions about how the step was spoken of (schema `stance`: chosen / compared /
@@ -1640,11 +1676,18 @@ function buildSlot(spec) {
         shares ? say1('pill.leg_shares', { label, legs: shares.join(' · ') }) : label;
       return { ...pill, label: withShares(pill.label), chip: withShares(plain) };
     },
+    // A chip or a figure part reopens the step: it has a question of its own to show (S1).
+    reopens: Boolean(spec.render?.length || spec.question),
     render: (c, r) => {
       const scope = slotScope(slot, c, {
         revisiting: r.focused ? phrases.say('word.revisiting') : '',
       });
-      return renderSections(slot, spec.render ?? [], c, r, scope);
+      if (spec.render?.length || !r.focused || !spec.question)
+        return renderSections(slot, spec.render ?? [], c, r, scope);
+      return [
+        { type: 'heading', key: `${slot.id}-heading`, text: slot.question(c) },
+        ...renderSections(slot, REOPENED, c, r, scope),
+      ];
     },
   };
   if (spec.unsupported)

@@ -99,14 +99,16 @@ check('D-2: a colocation plan counts its rent: the month is a range, on screen a
   assert.ok(x?.monthlyCost?.rent, 'rent range');
   const { low, high } = x.monthlyCost.total;
   assert.ok(low > x.monthlyCost.amount && high > low);
-  assert.match(c.headline.text, /\$[\d,]+–\$[\d,]+ a month: energy about .* colocation rent/);
+  // The energy part is full power around the clock: an upper bound, "up to" (D6).
+  assert.match(c.headline.text, /\$[\d,]+–\$[\d,]+ a month: energy up to .* colocation rent/);
   assert.match(c.headline.spoken, /up front, from \$[\d,]+ a month with rent$/);
   assert.match(purchaseText(x).total, /–/);
   // The plan, the row and the gauge (its long and its phone line) give the same range and the
-  // same energy part, labelled the same way.
+  // same energy part, labelled the same way. The energy part is an upper bound (D6): "up to",
+  // and no "+" on the month.
   const said = (t) => {
     const m =
-      /(\$[\d,]+–\$[\d,]+)\+? ?(?:a month|\/month|\/mo): energy about (\$[\d,]+) \+ colocation rent/.exec(
+      /(\$[\d,]+–\$[\d,]+) ?(?:a month|\/month|\/mo): energy up to (\$[\d,]+) \+ colocation rent/.exec(
         t,
       );
     assert.ok(m, t);

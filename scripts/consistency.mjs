@@ -49,9 +49,11 @@ const QWEN = ['set:family:qwen', 'set:model:q36'];
  * The builds. `list`: the steps to the list the build is picked from (`finish`: the first option
  * of every question left, until the plan shows; `advanced`: the Advanced switch); `pick`: its
  * option (an action prefix: the first that matches); `then`: steps after it (else the first
- * option of every question left, until the plan shows). `planSheet`: the sheet is read from the
- * plan, not the option's row. `sessions`: the sessions the figures are for. `need`: figure → the
- * screens that must show it.
+ * option of every question left, until the plan shows). `early`: the gauge is also read once
+ * `then` is done, before the questions left are answered (`gauge-early`): while the version and
+ * the engine are open it shows the ones the plan will have (D4). `planSheet`: the sheet is read
+ * from the plan, not the option's row. `sessions`: the sessions the figures are for. `need`:
+ * figure → the screens that must show it.
  */
 const BUILDS = [
   {
@@ -77,6 +79,29 @@ const BUILDS = [
     then: ['set:ram:64'],
     sessions: 1,
     need: { each: ['plan', 'gauge', 'sheet'], price: ['plan'] },
+  },
+  // The gauge before the version and the engine are picked (D4): the build the plan will be, the
+  // version and the engine their steps suggest, never another version (a build that spills to RAM:
+  // the speed and the spill both differ by version). Simple mode reads it on "How will you use
+  // it?", Advanced on the version step. The gauge says how much spills only where it has the
+  // room (desktop Advanced): wherever it does, it agrees with the plan.
+  {
+    id: 'own-early',
+    list: [...QWEN, 'tab:PC · AMD or Intel'],
+    pick: 'set:hw:rx9060xt',
+    then: ['set:ram:32'],
+    early: true,
+    sessions: 1,
+    need: { each: ['gauge-early', 'plan', 'gauge'], spill: ['plan'] },
+  },
+  {
+    id: 'own-early-adv',
+    list: [...QWEN, 'advanced', 'tab:PC · AMD or Intel'],
+    pick: 'set:hw:rx9060xt',
+    then: ['set:ram:32', 'set:usage:chat'],
+    early: true,
+    sessions: 1,
+    need: { each: ['gauge-early', 'plan', 'gauge'], spill: ['plan'] },
   },
   {
     // Two models on one Mac (Advanced: Models on this machine, then Add model): the second one's
@@ -150,7 +175,8 @@ const BUILDS = [
       'next',
       'set:task:conversation',
       'set:use:regular',
-      'set:apiModel:anthropic:claude-sonnet',
+      // The public-text leg's shortlist: health data stays on the own server, so no BAA (D3).
+      'set:apiModel:anthropic:claude-haiku',
       ...QWEN,
     ],
     pick: 'set:solutions:',
@@ -209,8 +235,12 @@ async function reveal(page, action) {
   for (let turn = 0; turn < 12 && !(await target.isVisible().catch(() => false)); turn++) {
     const all = page.locator(`${LIVE} .pg-all:not([hidden])`).first();
     const next = page.locator(`${LIVE} ${NEXT}`).first();
+    // Simple mode's "Other … (n)" after a list of a step's options: the rest of them, from where
+    // it says (a shortlist's "Other" asks a narrowing instead, and has no `data-from`).
+    const other = page.locator(`${LIVE} .rt-nav[data-from]`).first();
     if (await next.isVisible().catch(() => false)) await next.click();
     else if (await all.isVisible().catch(() => false)) await all.click();
+    else if (await other.isVisible().catch(() => false)) await other.click();
     else return null;
     await settle(page);
   }
@@ -358,8 +388,9 @@ const FIGURES = {
   ],
   upfront: [new RegExp(`\\$${N} up front`, 'g')],
   // A month with colocation rent names its parts, the same words on every screen (D-2): its
-  // energy ("energy about $2,000 + colocation rent") and, where it says it, the rent's range.
-  energy: [new RegExp(`\\benergy about \\$${N} \\+ colocation rent`, 'gi')],
+  // energy, an upper bound (D6: "energy up to $2,000 + colocation rent"), and, where it says it,
+  // the rent's range.
+  energy: [new RegExp(`\\benergy up to \\$${N} \\+ colocation rent`, 'gi')],
   rent: [new RegExp(`colocation rent \\$${MONEY}`, 'gi')],
 };
 /** Your compare column, row by row: only the rows that state this build's own figures. */
@@ -426,7 +457,7 @@ function monthOf(where, t) {
     // The month after anything paid up front ("COST $229,000 up front for 33 nodes + about $1,250
     // a month for energy"): one headline names both (D-1).
     const m = new RegExp(
-      `\\b(?:COST|ENERGY|KNOWN SO FAR|TOGETHER|Cost|Energy|Known so far|Together)\\b:? (?:[^+\\n]*? up front[^+\\n]*?\\+ )?(?:about )?\\$${MONEY}\\+? (?:a|per) month`,
+      `\\b(?:COST|ENERGY|KNOWN SO FAR|TOGETHER|Cost|Energy|Known so far|Together)\\b:? (?:[^+\\n]*? up front[^+\\n]*?\\+ )?(?:about |up to )?\\$${MONEY}\\+? (?:a|per) month`,
     ).exec(t);
     if (m) return [figOf(m, true)];
     // A free plan (D-2 can lead with one): its cost row (FREE_ROW), the card "$0/month".
@@ -446,7 +477,7 @@ function priceOf(where, t) {
         : where === 'card'
           ? // Not a month, a total over years, the price up front, nor a month's parts.
             new RegExp(
-              `(?<!(?:energy about|colocation rent) )\\$${N}(?![\\d,.]*(?:–\\$[\\d,.]+)?\\+?(?:/(?:month|mo|h)| up front| over))`,
+              `(?<!(?:energy about|energy up to|colocation rent) )\\$${N}(?![\\d,.]*(?:–\\$[\\d,.]+)?\\+?(?:/(?:month|mo|h)| up front| over))`,
             )
           : null;
   const m = re?.exec(t);
@@ -478,7 +509,9 @@ function fitOf(t) {
   return [{ v, s: m[0] }];
 }
 
-function figuresIn(where, raw) {
+function figuresIn(screen, raw) {
+  // The gauge read early (before the version and the engine are picked) reads as the gauge.
+  const where = screen === 'gauge-early' ? 'gauge' : screen;
   let t = raw.replace(/[ \t\u00a0]+/g, ' ').replace(/\n+/g, where === 'compare' ? '\n' : ' ');
   for (const re of ASIDE) t = t.replace(re, '');
   const out = {};
@@ -658,15 +691,18 @@ async function walkBuild(browser, profile, theme, build) {
     await settle(page);
     for (const action of build.then ?? [])
       if (!(await click(page, action))) return stuck(`step ${action} not found`);
-    if (!(await finish(page))) return stuck('the plan never showed');
     // The speedometer; on a phone, its line in the figure card (gauges.css). Its box may be
     // `display: contents`: the parts that show are read.
-    shown.gauge = await page.evaluate(() => {
-      const el = document.querySelector('#speedo');
-      if (!el || el.hidden) return null;
-      const parts = [...el.children].filter((ch) => ch.getClientRects().length);
-      return parts.length ? parts.map((ch) => ch.innerText).join('\n') : null;
-    });
+    const gauge = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('#speedo');
+        if (!el || el.hidden) return null;
+        const parts = [...el.children].filter((ch) => ch.getClientRects().length);
+        return parts.length ? parts.map((ch) => ch.innerText).join('\n') : null;
+      });
+    if (build.early) shown['gauge-early'] = await gauge();
+    if (!(await finish(page))) return stuck('the plan never showed');
+    shown.gauge = await gauge();
     // The plan's own sheet and comparison (before its pages turn, while they show).
     const sheet = page.locator('.rail [data-export]:visible').first();
     if (!shown.sheet && (await sheet.isVisible().catch(() => false)))

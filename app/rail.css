@@ -2799,6 +2799,10 @@ ul.cap-list {
   color: var(--r-muted);
   font-weight: 500;
 }
+/* A pick no question asks again ("Help me choose"): its words only, not a control. */
+.st-b.is-fixed {
+  cursor: default;
+}
 /* "N earlier answers" (rail.js foldSteps) leads the bar: the earliest chips past its three lines
    wait behind it; the chip in front (now, up next, a needed pick) always shows. */
 .st.is-folded {

@@ -1537,7 +1537,7 @@ export function candidateSheetSvg(
   let ly = y + 32;
   const size8 = square ? 7.5 : 8;
   for (const [i, src] of sources.entries()) {
-    const line = `[${i + 1}] ${src.url} · checked ${dayText(src.checked) ?? 'unknown'} · ${statusWord(src.status).split(' (')[0].toLowerCase()}`;
+    const line = `[${i + 1}] ${src.url}${src.priceDate ? ` · price dated ${dayText(src.priceDate)}` : ''} · checked ${dayText(src.checked) ?? 'unknown'} · ${statusWord(src.status).split(' (')[0].toLowerCase()}`;
     for (const part of wrap(line, listW, size8, true)) {
       if (ly > H - 46) break;
       s += text(M, ly, part, { size: size8, fill: MUTED, font: MONO });
@@ -1748,7 +1748,7 @@ export function evidenceRequestHtml(
   const srcList = sources
     .map(
       (s, i) =>
-        `<li id="src-${i + 1}"><a href="${esc(s.url)}">${esc(s.url)}</a> · checked ${esc(DAY(s.checked))} · ${esc(statusWord(s.status).split(' (')[0].toLowerCase())}${s.label ? ` · ${esc(s.label)}` : ''}</li>`,
+        `<li id="src-${i + 1}"><a href="${esc(s.url)}">${esc(s.url)}</a>${s.priceDate ? ` · price dated ${esc(DAY(s.priceDate))}` : ''} · checked ${esc(DAY(s.checked))} · ${esc(statusWord(s.status).split(' (')[0].toLowerCase())}${s.label ? ` · ${esc(s.label)}` : ''}</li>`,
     )
     .join('');
   const title = `Decision and evidence request: ${who}`;

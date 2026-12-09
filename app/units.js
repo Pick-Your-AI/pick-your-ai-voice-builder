@@ -108,7 +108,8 @@ export const NUMBER = /\$?\d[\d,]*(?:\.\d+)?%?/g;
 /**
  * Whether the number at `at` in `text` is part of a name, not a quantity: "M4", "35B", "8-bit",
  * "RTX 5090", "Qwen 3.5" (after a capitalised word inside a sentence, a colon's words included:
- * "That's it: Qwen 3.8 …"), or a year.
+ * "That's it: Qwen 3.8 …"), a product line in capitals anywhere, a sentence's first word included
+ * ("RTX 5090: 34.3 GB", "RX 9060 XT"), or a year.
  */
 export function namedNumber(text, at, token) {
   const before = text.slice(0, at);
@@ -117,6 +118,7 @@ export function namedNumber(text, at, token) {
     return true;
   const prev = /(\S+)\s+$/.exec(before);
   if (!prev || !/^\p{Lu}/u.test(prev[1]) || /[,.;:!?]$/.test(prev[1])) return false;
+  if (/^\p{Lu}{2,}$/u.test(prev[1])) return true;
   const start = before.slice(0, prev.index).trim();
   return Boolean(start) && !/[.!?]$/.test(start);
 }

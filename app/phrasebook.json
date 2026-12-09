@@ -676,8 +676,8 @@
   "cost.headline.spoken.rest.computer": "the rest of the computer isn't priced",
   "cost.headline.energy": "{amount} a month for energy",
   "cost.headline.energy_partial": "{amount} a month for energy, not counting {unknowns|list}",
-  "cost.headline.rent": "{amount} a month: energy about {energy} + colocation rent {rent} (published rate cards, not a quote)",
-  "cost.headline.rent_partial": "{amount} a month: energy about {energy} + colocation rent {rent} (published rate cards, not a quote), not counting {unknowns|list}",
+  "cost.headline.rent": "{amount} a month: energy {energy} + colocation rent {rent} (published rate cards, not a quote)",
+  "cost.headline.rent_partial": "{amount} a month: energy {energy} + colocation rent {rent} (published rate cards, not a quote), not counting {unknowns|list}",
   "cost.headline.month": "{amount} a month",
   "cost.headline.spoken.upfront_energy": "{upfront} up front{what} and {amount} a month for energy{restEnd}",
   "cost.headline.spoken.upfront_rent": "{upfront} up front{what}, {amount} a month with rent{restEnd}",
@@ -763,7 +763,7 @@
   "src.derived.hours": "the hourly rate above × your {hours|int} hours a month.",
   "src.derived.seats": "the price per seat above × {seats|plural:seat}.",
   "src.derived.nodes": "Up front: {each} each × {nodes|plural:node}.",
-  "src.derived.energy": "Energy: {kw} kW × a PUE of {pue} × {cents}¢/kWh (the tariff above) × 730 hours a month.",
+  "src.derived.energy": "Energy: {kw} kW × a PUE of {pue} × {cents}¢/kWh (the tariff above) × 730 hours a month, at full power every hour: an upper bound.",
   "src.derived.speed": [
     {
       "text": "an estimate from the model's size and number format and the hardware's memory bandwidth. To see each input, switch on Advanced, then choose Formula.",
@@ -807,6 +807,7 @@
   "summary.route.next": "Start from the official link; nothing is bought here.",
   "plan.card.seats": "Seats: {terms}",
   "plan.card.term": "{count} {label}, {units} × {price} a {per} a month = {month} a month, {year} a year{promo}",
+  "plan.card.term_promo": "{count} {label}, {units} × {price} a {per} a month for the first {months}, then {list} = {year} the first year{promo}",
   "plan.card.seats_unpriced": "Seats: {seats|plural:seat}; the price a seat is not published",
   "plan.card.quote": "To get a price: ask {vendor}'s sales team for a quote; the pricing page on {host} has Contact sales.",
   "plan.card.quote_seats": "To get a price: ask {vendor}'s sales team for a quote for {seats|plural:seat}; the pricing page on {host} has Contact sales.",

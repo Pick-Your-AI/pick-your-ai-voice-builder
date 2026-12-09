@@ -151,6 +151,25 @@ const TERM_LABEL = { annual: 'billed annually', monthly: 'billed monthly' };
 const PROMO_FRESH_DAYS = 14;
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 const billedOn = (t, price) => t.kind !== 'promo' && (t.list ?? t.value) === price.value;
+/**
+ * The months of a year a promotion's term covers: "first 3 months" 3, "first year" 12; null when
+ * the term says no length (the year is then costed at the list price, never at the promotion).
+ */
+export function promoMonthsOf(term) {
+  const s = String(term ?? '').toLowerCase();
+  const months = /(\d+)\s*months?\b/.exec(s);
+  if (months) return Math.min(12, Number(months[1]));
+  const years = /(?:(\d+)\s*)?years?\b/.exec(s);
+  return years ? Math.min(12, 12 * Number(years[1] ?? 1)) : null;
+}
+/**
+ * A total over `months` whose first `promoMonths` are at `promo` and the rest at `list` (D1): a
+ * promotion lowers only its own months, never the whole year. `promoMonths` null: all at list.
+ */
+export function splitTotal(promo, list, promoMonths, months = 12) {
+  const p = promoMonths == null ? 0 : Math.min(Math.max(promoMonths, 0), months);
+  return promo * p + list * (months - p);
+}
 function billingTerms(plan, price, count, today) {
   if (price.value === 0) return [];
   const active = (b) =>
@@ -159,24 +178,37 @@ function billingTerms(plan, price, count, today) {
     (b.until ? b.until >= today : b.checked && daysBetween(b.checked, today) <= PROMO_FRESH_DAYS);
   const promos = (plan.billing ?? []).filter((b) => active(b) && b.value != null);
   // Said on the term itself, never in brackets a short row drops (D-6): what it is, until when,
-  // and the list price it lowers.
+  // and the list price it lowers. A promotion the page says only "up to" is said so, with the day
+  // it was read (D2), as is one with no end date.
   const promoWords = (p, list) =>
-    `${p.term ? `${String(p.term).replace(/\s+/g, '-')} ` : ''}promo${p.until ? ` until ${dayText(p.until)}` : ', end date not published'}, list ${usd(list)}`;
+    `${p.term ? `${String(p.term).replace(/\s+/g, '-')} ` : ''}promo${p.upTo ? ` of up to ${p.percentOff != null ? `${p.percentOff}%` : usd(list - p.value)} off` : ''}${p.until ? ` until ${dayText(p.until)}` : ', end date not published'}${p.upTo || !p.until ? `, checked ${dayText(p.checked)}` : ''}, list ${usd(list)}`;
   const terms = (plan.billing ?? [])
     .filter((b) => b.value != null && b.period === 'month' && TERM_LABEL[b.kind])
     .map((b) => {
       const promo = promos.find((p) => p.appliesTo === b.kind && p.value < b.value) ?? null;
       const at = promo ?? b;
+      const months = promo ? promoMonthsOf(promo.term) : null;
       return {
         kind: b.kind,
         label: TERM_LABEL[b.kind],
         ...(promo ? { promoText: promoWords(promo, b.value) } : {}),
         value: at.value,
         ...(promo
-          ? { list: b.value, promo: { until: promo.until, term: promo.term ?? null } }
+          ? {
+              list: b.value,
+              promo: {
+                until: promo.until,
+                term: promo.term ?? null,
+                months,
+                upTo: promo.upTo === true,
+                checked: promo.checked ?? null,
+              },
+            }
           : {}),
         perSeat: Boolean(b.perSeat),
         amount: cents(at.value * count),
+        // The first year on this term (D1): the promotion's months at its price, the rest at list.
+        yearAmount: cents(splitTotal(at.value, b.value, promo ? months : 12) * count),
         source: at.source ?? null,
         checked: at.checked ?? null,
         status: at.status ?? null,
@@ -186,6 +218,19 @@ function billingTerms(plan, price, count, today) {
   // The term the price (and so the monthly figure) is billed on comes first.
   const used = terms.find((t) => billedOn(t, price));
   return used ? [used, ...terms.filter((t) => t !== used)] : terms;
+}
+
+/**
+ * A promoted term's first year in words (D1): "first 3 months at the promo price, then 9 at
+ * list" ("up to" one: "at best"), a whole-year promotion as itself; '' without a promotion.
+ */
+export function promoYearWords(t) {
+  const p = t?.promo;
+  if (!p) return '';
+  const best = p.upTo ? ' (at best)' : '';
+  if (p.months == null) return 'promo length not published, so costed at list';
+  if (p.months >= 12) return `${String(p.term).replace(/\s+/g, '-')} promo${best}`;
+  return `first ${p.months} month${p.months === 1 ? '' : 's'} at the promo price${best}, then ${12 - p.months} at list`;
 }
 
 function planCost(plan, seats, us, today) {
@@ -230,18 +275,19 @@ function planCost(plan, seats, us, today) {
   ]
     .filter(Boolean)
     .join(', ');
-  // A year (D-3): at the cheapest annual billing the plan publishes (its promotion while active,
-  // said so), else twelve months at the monthly rate, said so; never the monthly rate unnamed.
-  const annual = terms.filter((t) => t.kind === 'annual').sort((a, b) => a.value - b.value)[0];
+  // A year (D-3): at the cheapest annual billing the plan publishes, else twelve months at the
+  // monthly rate, said so; never the monthly rate unnamed. A promotion lowers only its own months
+  // (D1): "first 3 months" is 3 at the promo price and 9 at list, said so.
+  const annual = terms
+    .filter((t) => t.kind === 'annual')
+    .sort((a, b) => a.yearAmount - b.yearAmount)[0];
   const year =
     price.value === 0
       ? null
       : annual
         ? {
-            amount: cents(annual.value * count * 12),
-            label: annual.promo
-              ? `billed yearly, ${annual.promo.term ? `${String(annual.promo.term).replace(/\s+/g, '-')} ` : ''}promo`
-              : 'billed yearly',
+            amount: annual.yearAmount,
+            label: annual.promo ? `billed yearly, ${promoYearWords(annual)}` : 'billed yearly',
             source: annual.source,
             checked: annual.checked,
           }
@@ -534,6 +580,10 @@ function ratesOn(m, today = todayYmd()) {
  */
 export const rankCost = (mc) => (mc?.regular ? (mc.regular.amount ?? null) : (mc?.amount ?? null));
 
+/** The months from `today` an intro price still runs (to its regular rates' first day), 0–12. */
+export const introMonthsOf = (promo, today = todayYmd()) =>
+  promo?.from ? Math.min(12, Math.max(0, daysBetween(today, promo.from) / DAYS_PER_MONTH)) : 0;
+
 /** A rate fact's note while it is an intro price: its last day and the regular rate after. */
 const introNote = (promo, after) =>
   promo && after?.value != null
@@ -768,7 +818,22 @@ export function apiQuote({
       currency: CURRENCY,
       partial: unknowns.length > 0 && amount != null,
       ...(regular
-        ? { regular: { amount: regularAmount, from: on.promo.from }, promo: { ...on.promo } }
+        ? {
+            regular: { amount: regularAmount, from: on.promo.from },
+            promo: { ...on.promo },
+            // A year from today (D1): the months left at the intro price, the rest at the
+            // regular rates it ends in; never twelve months of the intro price.
+            ...(amount != null && regularAmount != null
+              ? {
+                  year: {
+                    amount: exact(
+                      splitTotal(amount, regularAmount, introMonthsOf(on.promo, today)),
+                    ),
+                    label: `intro price until ${dayText(on.promo.until)}, then the regular rates`,
+                  },
+                }
+              : {}),
+          }
         : {}),
       unknowns,
     },
@@ -1783,6 +1848,10 @@ export function energyRate({ state, tariff, pue, home = false, colo = false } = 
   };
 }
 
+// The energy is the IT load's power rating drawn every hour counted, never scaled by a duty cycle
+// (none is published): an upper bound, said so wherever its formula is written out (D6).
+const ENERGY_UPPER_NOTE = 'at full power every hour: an upper bound';
+
 /**
  * Monthly facility energy for `itKw` of IT load: itKw × PUE × hours × the EIA average price for
  * `state` (a state code or 'US') and `tariff`. Lines split IT energy and the PUE overhead; with
@@ -1926,7 +1995,15 @@ export function facilityCost({
   return {
     state: code,
     tariff: tariffKey,
-    monthly: { amount, currency: CURRENCY, partial: amount != null, unknowns },
+    // The IT load (the machine's power rating) drawn every hour counted (D6): an upper bound on
+    // the energy, never a floor; no duty cycle is published to scale it down.
+    monthly: {
+      amount,
+      currency: CURRENCY,
+      partial: amount != null,
+      upper: amount != null,
+      unknowns,
+    },
     lines,
     assumptions,
   };
@@ -2034,6 +2111,17 @@ export function apiRates(modelId, inputTokens = null, today = todayYmd()) {
     input: { ...rates.input, unit: PER_M },
     output: { ...rates.output, unit: PER_M },
     cachedInput: { ...rates.cachedInput, unit: PER_M },
+    // Today's standard rates are an intro price: the rates it ends in, and when (D1).
+    ...(!lc && on.regular
+      ? {
+          regular: {
+            input: { ...on.regular.input, unit: PER_M },
+            output: { ...on.regular.output, unit: PER_M },
+            cachedInput: { ...on.regular.cachedInput, unit: PER_M },
+          },
+          promo: { ...on.promo },
+        }
+      : {}),
   };
 }
 
@@ -2313,6 +2401,8 @@ export function ownershipCost({
   rentUnknowns = [],
   apiMonthly,
   apiUnknowns = [],
+  // The API at an intro price (D1): { months it still runs, regularMonthly after it }.
+  apiIntro = null,
 } = {}) {
   const cx = owned ? 0 : finite(capex);
   const energy = finite(energyMonthly);
@@ -2327,10 +2417,12 @@ export function ownershipCost({
     'support contracts and spare parts',
     'staff time',
   ].filter(Boolean);
-  const total = (monthly, unknowns, n, upfront = 0) => {
+  const total = (monthly, unknowns, n, upfront = 0, intro = null) => {
     const m = finite(monthly);
+    const months =
+      m == null ? 0 : intro ? splitTotal(m, intro.regularMonthly, intro.months, n) : m * n;
     return {
-      amount: m == null && !upfront ? null : cents((upfront ?? 0) + (m ?? 0) * n),
+      amount: m == null && !upfront ? null : cents((upfront ?? 0) + months),
       partial: unknowns.length > 0 && (m != null || Boolean(upfront)),
       unknowns: m == null && !unknowns.length ? ['monthly cost'] : [...unknowns],
     };
@@ -2355,7 +2447,7 @@ export function ownershipCost({
             : null,
       },
       rent: total(rentMonthly, rentUnknowns, n),
-      api: total(apiMonthly, apiUnknowns, n),
+      api: total(apiMonthly, apiUnknowns, n, 0, apiIntro),
     };
   });
 }
@@ -2422,6 +2514,24 @@ export function economicsFor(cand, ctx = {}) {
   const apiMonthly =
     refReq.amount != null && finite(s.requestsPerDay) != null
       ? refReq.amount * s.requestsPerDay * DAYS
+      : null;
+  // The reference API at an intro price (D1): the month at the regular rates it ends in and the
+  // months the intro still runs, so cash over years never counts every month at the intro price.
+  const refApi = ref?.kind === 'api' ? apiRates(ref.id, s.inputTokens) : null;
+  const regularReq = refApi?.regular
+    ? requestCost({
+        inputRate: refApi.regular.input?.value,
+        outputRate: refApi.regular.output?.value,
+        cachedInputRate: refApi.regular.cachedInput?.value,
+        ...shape,
+      })
+    : null;
+  const apiIntro =
+    apiMonthly != null && regularReq?.amount != null
+      ? {
+          months: introMonthsOf(refApi.promo),
+          regularMonthly: regularReq.amount * s.requestsPerDay * DAYS,
+        }
       : null;
   const apiUnknowns = [
     ...refReq.unknowns,
@@ -2525,6 +2635,7 @@ export function economicsFor(cand, ctx = {}) {
           rentMonthly: perMtok.monthly,
           rentUnknowns: cand.monthlyCost?.unknowns ?? [],
           apiMonthly,
+          apiIntro,
           apiUnknowns,
         }).map(({ years: y, rent, api }) => ({ years: y, own: null, rent, api })),
         inputs: perMtok.inputs,
@@ -2547,7 +2658,7 @@ export function economicsFor(cand, ctx = {}) {
     const pue = facility.pue ?? facility.assumptions?.find((a) => a.key === 'pue')?.value ?? null;
     energy = mul(itKw, pue, hours, rate);
     price = rate;
-    energyNote = `${itKw ?? '?'} kW × PUE ${pue ?? '?'} × $${rate ?? '?'}/kWh × ${hours ?? '?'} h`;
+    energyNote = `${itKw ?? '?'} kW × PUE ${pue ?? '?'} × $${rate ?? '?'}/kWh × ${hours ?? '?'} h, ${ENERGY_UPPER_NOTE}`;
   } else if (itKw != null) {
     // The audience's one basis (energyRate): a home's or a company's rate, with no data-centre
     // overhead on its own site. A caller without `home` says it through the tariff.
@@ -2562,7 +2673,7 @@ export function economicsFor(cand, ctx = {}) {
     const f = facilityCost({ ...args, itKw, hoursPerMonth: hours ?? undefined });
     price = f.lines[0].rate;
     energy = hours == null ? null : f.monthly.amount;
-    energyNote = `${itKw} kW${b.pue != null && b.pue !== 1 ? ` × PUE ${b.pue}` : ''} × $${price ?? '?'}/kWh (${f.state} ${f.tariff} average, ${b.short}) × ${hours ?? '?'} h${b.pue === 1 ? `; no data-centre overhead ${home ? 'at home' : 'on your own site'}` : ''}`;
+    energyNote = `${itKw} kW${b.pue != null && b.pue !== 1 ? ` × PUE ${b.pue}` : ''} × $${price ?? '?'}/kWh (${f.state} ${f.tariff} average, ${b.short}) × ${hours ?? '?'} h, ${ENERGY_UPPER_NOTE}${b.pue === 1 ? `; no data-centre overhead ${home ? 'at home' : 'on your own site'}` : ''}`;
   }
   const colo = kind === 'system';
   const coloLineOf = facility?.lines?.find((l) => l.key === 'colo') ?? null;
@@ -2639,6 +2750,7 @@ export function economicsFor(cand, ctx = {}) {
           ? (rent.monthlyCost?.unknowns ?? [])
           : [`a rental sized for ${sessions} ${sessions === 1 ? 'session' : 'sessions'} at once`],
         apiMonthly,
+        apiIntro,
         ownUnknowns: facilityUnknowns,
         apiUnknowns,
       }),

@@ -21,6 +21,7 @@ import {
   shareOf,
   buildContext,
   context,
+  planContext,
   historyReply,
   initialState,
   frontier,
@@ -644,42 +645,45 @@ const routeView = (raw) =>
  * the gauge's label; on a route that sizes no machine, `route`, the option's own speed and cost
  * (route-gauge.js). The what-if preview passes its own state; everything else passes the build.
  * `base` and `current` are the figures' capacityOf() input: the build, and the context and the
- * sessions it is sized for (in a hybrid, its leg's share).
+ * sessions it is sized for (in a hybrid, its leg's share). The figures are the plan's (`plan`,
+ * engine.js planContext): while the version or the engine is open, the one its step suggests, so
+ * the gauge never shows a build the plan will not be (D4). `c` is the build as answered.
  */
 function gaugeOf(s) {
   const c = context(s);
-  const base = capacityBaseOf(c.values);
+  const plan = planContext(s);
+  const base = capacityBaseOf(plan.values);
   const current = {
     // Unanswered: the context the build is sized for (a phone's own default, else the catalog's).
     contextTokens: Number(
-      c.opts?.contextTokens ?? c.values.ctx ?? CATALOG.assumptions.defaultContextTokens,
+      plan.opts?.contextTokens ?? plan.values.ctx ?? CATALOG.assumptions.defaultContextTokens,
     ),
-    concurrency: Number(c.concurrency ?? c.values.concurrency ?? 1),
+    concurrency: Number(plan.concurrency ?? plan.values.concurrency ?? 1),
   };
-  const mix = base ? mixGauge(c) : null;
+  const mix = base ? mixGauge(plan) : null;
   const label = base
     ? [
-        base.count > 1 ? `${base.count}${NB}×${NB}${c.hw?.short}` : c.hw?.short,
-        c.engine?.name,
+        base.count > 1 ? `${base.count}${NB}×${NB}${plan.hw?.short}` : plan.hw?.short,
+        plan.engine?.name,
         `${Math.round(current.contextTokens / 1024)}K${NB}×${NB}${current.concurrency}`,
       ]
         .filter(Boolean)
         .join(`${NB}· `)
     : '';
-  const result = mix ? mix.result : base ? buildFiguresOf(c) : null;
+  const result = mix ? mix.result : base ? buildFiguresOf(plan) : null;
   // Routes that size no machine here: the option's own speed and cost (route-gauge.js).
   const route = base ? null : routeGauge(c);
-  return { c, base, current, mix, result, label: mix ? mix.label : label, route };
+  return { c, plan, base, current, mix, result, label: mix ? mix.label : label, route };
 }
 // Phones: the sheets (gauges.css) stand where the rail shows its options.
 const PHONE = matchMedia('(max-width: 700px)');
 function renderGauges(s = preview?.state ?? state) {
   // The model in view: with several on the machine, the one the conversation is about.
-  const { c, base, current, mix, result, label, route } = gaugeOf(s);
+  const { c, plan, base, current, mix, result, label, route } = gaugeOf(s);
   speedo.update(result ?? route, {
     label: route ? route.label : label,
     concurrency: route ? route.concurrency : mix ? null : current.concurrency,
-    ttft: route ? null : c.ttft,
+    ttft: route ? null : plan.ttft,
     // One build, one speed: the machine's card range while the engine or RAM is open (DEP-5).
     span: base && !mix ? buildSpeedSpanOf(c) : null,
   });
@@ -3169,8 +3173,14 @@ if (shared)
     'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.',
   );
 // Jargon on screen (terms.js): a tap opens its plain explanation; "More about …" opens the full
-// Explain panel, the same as asking for it.
-installTerms({ onMore: (id) => onClick(`explain:${id}`) });
+// Explain panel, the same as asking for it: focus goes to its heading, and back to the term when
+// it closes (rail.js explainFrom, S2).
+installTerms({
+  onMore: (id, term) => {
+    rail.explainFrom(term);
+    onClick(`explain:${id}`);
+  },
+});
 // Guided tour (tour.js, "Take the tour" or ?tour=1): its steps click the real controls, or commit
 // the same click action where a step has no control on screen.
 later(

@@ -24,9 +24,11 @@ import {
   outputTokensPerMonth,
   ownershipCost,
   plansFor,
+  promoMonthsOf,
   rentalGpus,
   rentalsFor,
   requestCost,
+  splitTotal,
   teamPlansFor,
 } from './offers.js';
 import {
@@ -1071,8 +1073,59 @@ check('plan promotions: shown on their term with the list price until they end',
   const starter = (today) =>
     plansFor({ seats: 5, today }).find((p) => p.id === 'workspace-business-starter').monthlyCost
       .terms[0];
-  assert.match(starter('2026-12-10').promoText, /promo, end date not published, list \$7$/);
+  assert.match(
+    starter('2026-12-10').promoText,
+    /^first-3-months promo of up to 50% off, end date not published, checked 9 Dec 2026, list \$7$/,
+  );
   assert.equal(starter('2027-02-01').value, 7);
+});
+
+check('D1: a promotion lowers only its own months of the first year', () => {
+  assert.equal(promoMonthsOf('first 3 months'), 3);
+  assert.equal(promoMonthsOf('first year'), 12);
+  assert.equal(promoMonthsOf('limited time'), null);
+  assert.equal(splitTotal(3.5, 7, 3), 73.5);
+  assert.equal(splitTotal(3.5, 7, null), 84);
+  const seats = 5;
+  const plan = (id, today) => plansFor({ seats, today }).find((p) => p.id === id).monthlyCost;
+  // Workspace Starter, "up to 50% off your first 3 months": 3 × $3.50 + 9 × $7 a seat.
+  const ws = plan('workspace-business-starter', '2026-12-10');
+  const annual = ws.terms.find((t) => t.kind === 'annual');
+  assert.equal(annual.yearAmount, (3 * 3.5 + 9 * 7) * seats);
+  assert.equal(ws.year.amount, (3 * 3.5 + 9 * 7) * seats);
+  assert.match(ws.year.label, /first 3 months at the promo price \(at best\), then 9 at list/);
+  assert.ok(annual.promo.upTo);
+  // Microsoft 365 Copilot Business, "promotional pricing applies to the first year only": 12 × $18.
+  const cb = plan('m365-copilot-business', '2026-12-07');
+  assert.equal(cb.terms.find((t) => t.kind === 'annual').yearAmount, 18 * 12 * seats);
+  // Every term of every plan: the first year is never twelve months of a shorter promotion.
+  for (const p of plansFor({ seats, today: '2026-12-10' }))
+    for (const t of p.monthlyCost.terms ?? []) {
+      const months = t.promo ? (t.promo.months ?? 0) : 12;
+      assert.equal(
+        t.yearAmount,
+        Math.round(
+          (t.value * months + (t.list ?? t.value) * (12 - months)) * (t.amount / t.value) * 100,
+        ) / 100,
+        `${p.id} ${t.kind}`,
+      );
+    }
+});
+
+check('D1: an intro API price runs only to its end in a year and in cash over years', () => {
+  const intro = apiModels({ today: '2026-12-09' }).find((m) => m.promo);
+  assert.ok(intro, 'no API model on an intro price to check');
+  const shape = { requestsPerDay: 1000, inputTokens: 2000, outputTokens: 500 };
+  const q = apiQuote({ modelId: intro.id, ...shape, today: '2026-12-09' });
+  const months =
+    (Date.parse(intro.promo.from) - Date.parse('2026-12-09')) / 86_400_000 / DAYS_PER_MONTH;
+  const want = q.monthly.amount * months + q.monthly.regular.amount * (12 - months);
+  assert.ok(Math.abs(q.monthly.year.amount - want) < 0.01, `${q.monthly.year.amount} vs ${want}`);
+  assert.ok(
+    q.monthly.year.amount > q.monthly.amount * 12 || q.monthly.regular.amount <= q.monthly.amount,
+  );
+  const r = apiRates(intro.id, shape.inputTokens, '2026-12-09');
+  assert.ok(r.regular && r.promo.from === intro.promo.from);
 });
 
 check('usage costs: sub-cent bills stay exact and read as themselves', () => {
