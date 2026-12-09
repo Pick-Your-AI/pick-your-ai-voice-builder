@@ -274,19 +274,20 @@ export function litPoints(layout, focus, out) {
  * light. Light paper: a darker mint ramp drawn over the paper, every stop at least 3:1 on it.
  */
 export const PALETTES = {
+  // Brand kit palette: the page backgrounds and the teal/mint scale (kit decision 0001).
   dark: {
-    bg: '#0d0d0f',
-    ramp: ['#0f5a4f', '#1f9e7d', '#69e5bd', '#a2f5da'],
-    spark: '#e6fff6',
-    ink: '#8fe9c8',
+    bg: '#080e16',
+    ramp: ['#115e59', '#28b899', '#69e5bd', '#5eead4'],
+    spark: '#f0fdfa',
+    ink: '#69e5bd',
     cover: 0.75, // mostly over, a little added: glowing points add light
     halo: 0.03,
   },
   light: {
-    bg: '#f5f2eb',
-    ramp: ['#1a8a68', '#137a5b', '#0f6a50', '#0c5a48'],
-    spark: '#0a3d35',
-    ink: '#1b7350',
+    bg: '#f4f8f7',
+    ramp: ['#0e846a', '#13775e', '#0f766e', '#115e59'],
+    spark: '#042f2e',
+    ink: '#13775e',
     cover: 1, // plain ink over paper
     halo: 0.035,
   },
