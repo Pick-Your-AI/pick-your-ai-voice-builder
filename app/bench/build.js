@@ -3,13 +3,15 @@
 // shuttle's track, so Node can render any build offline and bench.js only animates.
 import * as k from './iso-kit.js';
 import {
+  communityPriceText,
   dataClassWord,
   facilityText,
   factValue,
-  money,
   privacyText,
   shareText,
 } from '../candidate-view.js';
+// One formatter per quantity (DE-9): the card's sizes, speeds and prices as the plan prints them.
+import { fmtGb as gb1, fmtTps as tok, money } from '../units.js';
 
 // The frame is WIDTH wide; its height comes from the layout (340 for the card, taller when the
 // figure fills the left of a wide screen). The bench is re-fitted to every frame.
@@ -34,12 +36,31 @@ let ZONE = BOARD_ZONE;
 let STRIP_Y = BASE_STRIP_Y;
 let PURPOSE_PLATE = { x: -200, y: STRIP_Y + 1, w: 62, d: 14, r: 1.4 };
 
-// `extra` is how far the bench has grown toward the front; the rack scene reports RACK_FIT instead,
-// and is also fitted to the racks standing on the room floor behind the bench, up to their caps.
-const RACK_FIT = -1;
+// `extra` is how far the bench has grown toward the front; a server scene reports it plus
+// SITE_FIT (COLO_FIT in colocation), and is also fitted to its facility: the mains feed at the
+// back and, in colocation, the cage around the machines up to its top.
+const SITE_FIT = 1000;
+const COLO_FIT = 2000;
+// The facility of a server scene (servers you run): the mains feed standing at the bench's back
+// edge, the power strip in front of it, and in colocation a cage around the board zone.
+const FEED = { x: 46, y: -99, w: 24, d: 5, r: 1 };
+const FEED_H = 18;
+const PDU = { x: 10, y: -92, w: 96, d: 9, r: 1.4 };
+const PDU_H = 6;
+const CALLOUT_ROOM = 70;
+const CAGE_H = 58;
+const cageOf = (grown) => ({
+  x: BOARD_ZONE.x - 3,
+  y: BOARD_ZONE.y - 3,
+  w: BOARD_ZONE.w + 6,
+  d: BOARD_ZONE.d + grown + 6,
+  r: 2,
+});
 // Fit to the bench and the tallest things that can stand on it (DIMMs, the GPU, the engine, the screen).
 const fitPoints = (extra) => {
-  const grown = extra === RACK_FIT ? 0 : extra;
+  const colo = extra >= COLO_FIT;
+  const site = extra >= SITE_FIT;
+  const grown = extra - (colo ? COLO_FIT : site ? SITE_FIT : 0);
   const points = [
     ...k.boxCorners({ ...BASE_BENCH, d: BASE_BENCH.d + grown }, -BENCH_H - FOOT_H, 0),
     [-126, -82, 36],
@@ -50,7 +71,16 @@ const fitPoints = (extra) => {
     [146, 9, 57],
     [200, 9, 57],
   ];
-  if (extra === RACK_FIT) points.push(...k.boxCorners(ROOM, 0, rackTop() + 3));
+  // A server scene calls out its servers, their power and their site: room for those tags is
+  // kept under the bench (deeper with the cage's words), so none has to sit on a part.
+  if (site)
+    points.push(
+      ...k.boxCorners(FEED, 0, FEED_H),
+      ...k
+        .corners({ ...BASE_BENCH, d: BASE_BENCH.d + grown }, 0)
+        .map(([x, y]) => [x, y, colo ? -CALLOUT_ROOM * 1.4 : -CALLOUT_ROOM]),
+    );
+  if (colo) points.push(...k.boxCorners(cageOf(grown), 0, CAGE_H));
   return points;
 };
 const projections = new Map();
@@ -134,6 +164,7 @@ export function layoutOf(c) {
     return { extra: (hw.gpus - 1) * SLOT_PITCH, units: null, cards: hw.gpus };
   const n = hw.machines ?? 1;
   const cards = hw.gpusPerMachine ?? 1;
+  if (c.nodes?.compact) return { extra: 0, units: null, cards, compact: true };
   if (n <= 1) return { extra: 0, units: null, cards };
   const W = SWITCH.x - 4 - BOARD_ZONE.x;
   let best = null;
@@ -181,6 +212,185 @@ const frontPlane = (y) => k.sideMatrix([0, y], 0, P, 'left');
 const sidePlane = (x) => k.sideMatrix([x, 0], 0, P, 'right');
 /** Local (u, v) → the horizontal face at z: u along world x, v along world y. */
 const topPlane = (z) => k.topMatrix([0, 0], z, P, 'x');
+
+// ---------- readable labels ----------
+// Engraved words sit on the part they name at the part's own size: decoration (the parts layer is
+// aria-hidden; the figure's text description says the same), drawn only where they read
+// (faceText). The words a scene is about are also set as callouts, flat tags at least LABEL_PX
+// tall on screen, painted above every part (calloutsSvg) and kept clear of each other. PX is the
+// screen px per frame unit, set by the live figure; 0 (static figures, the stacked thumbnail)
+// asks for no callouts. A live figure too small for callouts over it (phones) draws none: its
+// callouts' words are listed as HTML keys under it instead (calloutKeys, bench.js).
+let PX = 0;
+let REGION = frameRegion(); // the live figure's fitting region: callouts stay inside it
+const LABEL_PX = 12; // the page's floor for words a visitor reads (ui-walk.mjs type)
+const CALLOUT_LEAST = 1; // px per frame unit below which a callout would cover the drawing
+const calloutsOn = () => PX > 0;
+const calloutsDrawn = () => PX >= CALLOUT_LEAST;
+let CALLOUTS = [];
+// Engraved words are decoration (the callouts and keys say them at full size): each is drawn only
+// where it reads, at least FACE_PX tall on screen (ui-walk.mjs type), else left off. A static
+// figure (PX 0: no screen scale known, a thumbnail) draws none.
+const FACE_PX = 10;
+/** The scale of the plane a transform starts with (its leading matrix), 1 without one. */
+function planeScale(transform = '') {
+  const m = /^\s*matrix\(([^)]+)\)/.exec(transform);
+  if (!m) return 1;
+  const [a, b, c, d] = m[1]
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  return Math.sqrt(Math.abs(a * d - b * c));
+}
+function faceText(transform, text, { scale = planeScale(transform), ...opts } = {}) {
+  return (opts.size ?? 3) * scale * PX >= FACE_PX ? k.faceTextSvg(transform, text, opts) : '';
+}
+/**
+ * The words of the last live build's callouts, one string per callout, when the figure is too
+ * small to draw them (bench.js lists them under it); null when they are drawn or none were asked.
+ */
+export function calloutKeys() {
+  return calloutsOn() && !calloutsDrawn() ? CALLOUTS.map((c) => c.key ?? c.lines.join(' ')) : null;
+}
+/**
+ * Ask for a callout at frame point `pt`, one line per entry of `lines`: centred on it, or with
+ * `start` its left edge there (beside what it names). `key`: its words as one line when they are
+ * listed under a small figure (lines of several things joined with separators), else the lines
+ * joined. Returns '' (calloutsSvg draws them all).
+ */
+function callout(pt, lines, { start = false, key = null } = {}) {
+  if (!calloutsOn() || !lines.length) return '';
+  const fs = LABEL_PX / PX;
+  const pad = fs * 0.45;
+  // A monospace advance (0.6em) plus the face text's letter spacing.
+  const w = Math.max(...lines.map((t) => String(t).length)) * fs * 0.62 + pad * 2.4;
+  const h = (lines.length - 1) * fs * 1.3 + fs + pad * 2;
+  CALLOUTS.push({ ax: pt[0], ay: pt[1], w, h, lines, start, key });
+  return '';
+}
+/**
+ * The plate's lowest outline point at screen x (frame units): the front edges of the slab and
+ * its feet seen from the current side; null outside the plate. Every pair of the slab's corners
+ * (top and underside) spans the outline, so the largest y over the pairs that cross x is it.
+ */
+function plateLowAt(corners, x) {
+  let low = null;
+  for (let i = 0; i < corners.length; i++)
+    for (let j = i + 1; j < corners.length; j++) {
+      const [a, b] = [corners[i], corners[j]];
+      if (a[0] === b[0] || (a[0] - x) * (b[0] - x) > 0) continue;
+      const y = a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+      if (low == null || y > low) low = y;
+    }
+  return low;
+}
+/**
+ * The callouts asked for in this frame. Each stands in the free room under the plate's front
+ * edges, as near below what it names as the frame allows, with a leader line up to it: a tag
+ * never covers a part, an engraving or another tag. One that finds no room there (a short frame)
+ * stays on what it names, moved the least up or down to clear the others.
+ */
+function calloutsSvg() {
+  if (!CALLOUTS.length) return '';
+  const fs = LABEL_PX / PX;
+  const pad = fs * 0.45;
+  const gap = fs * 0.4;
+  const corners = [0, -BENCH_H - FOOT_H].flatMap((z) =>
+    k.corners(BENCH, 0).map(([x, y]) => at([x, y, z])),
+  );
+  const xs = corners.map(([x]) => x);
+  const left = REGION.x + gap;
+  const right = REGION.x + REGION.w - gap;
+  const bottom = REGION.y + REGION.h - gap;
+  /** The plate's lowest point over [x0, x1]: its ends and any corner between them. */
+  const lowOver = (x0, x1) => {
+    const ys = [x0, x1, ...xs.filter((x) => x > x0 && x < x1)]
+      .map((x) => plateLowAt(corners, x))
+      .filter((y) => y != null);
+    return ys.length ? Math.max(...ys) : null;
+  };
+  const placed = [];
+  const hit = (a) =>
+    placed.find(
+      (b) =>
+        a.x < b.x + b.w + gap &&
+        b.x < a.x + a.w + gap &&
+        a.y < b.y + b.h + gap &&
+        b.y < a.y + a.h + gap,
+    );
+  // A leader runs from what a tag names to the tag's top edge; it never crosses another tag.
+  const leaderOf = (t) => [t.ax, t.ay, Math.max(t.x + pad, Math.min(t.x + t.w - pad, t.ax)), t.y];
+  const crosses = ([x0, y0, x1, y1], b) => {
+    for (let i = 0; i <= 16; i++) {
+      const x = x0 + ((x1 - x0) * i) / 16;
+      const y = y0 + ((y1 - y0) * i) / 16;
+      if (x > b.x - gap && x < b.x + b.w + gap && y > b.y - gap && y < b.y + b.h + gap) return true;
+    }
+    return false;
+  };
+  const clear = (t) =>
+    !hit(t) &&
+    !placed.some((b) => crosses(leaderOf(t), b) || (b.leader && crosses(leaderOf(b), t)));
+  const step = fs * 1.5;
+  for (const c of [...CALLOUTS].sort((a, b) => a.ax - b.ax)) {
+    const home = c.start ? c.ax : c.ax - c.w / 2;
+    let best = null;
+    for (let i = 0; i < 80 && !best; i++) {
+      const dx = (i % 2 ? -1 : 1) * Math.ceil(i / 2) * step;
+      const x = Math.max(left, Math.min(right - c.w, home + dx));
+      const low = lowOver(x, x + c.w);
+      if (low == null) continue;
+      // As near under the plate as the tags already there allow.
+      for (let y = low + gap * 2.5; y + c.h <= bottom && !best; y += c.h + gap) {
+        const t = { ...c, x, y, leader: true };
+        if (clear(t)) best = t;
+      }
+    }
+    if (!best) {
+      // No room under the plate: on what it names, clear of the tags placed so far.
+      for (const down of [true, false]) {
+        const t = { ...c, x: home, y: c.ay - c.h / 2, leader: false };
+        for (let i = 0; i < 8; i++) {
+          const o = hit(t);
+          if (!o) break;
+          t.y = down ? o.y + o.h + gap : o.y - t.h - gap;
+        }
+        if (!hit(t) && (!best || Math.abs(t.y - c.ay) < Math.abs(best.y - c.ay))) best = t;
+      }
+      best ??= { ...c, x: home, y: c.ay - c.h / 2, leader: false };
+    }
+    placed.push(best);
+  }
+  // Every leader under every tag.
+  const leaders = placed
+    .filter((t) => t.leader)
+    .map((t) => {
+      const [x0, y0, x1, y1] = leaderOf(t);
+      return (
+        `<path class="bench-leader" d="M${fx(x0)} ${fx(y0)}L${fx(x1)} ${fx(y1)}"/>` +
+        `<circle class="bench-leader-dot" cx="${fx(x0)}" cy="${fx(y0)}" r="${fx(fs * 0.2)}"/>`
+      );
+    })
+    .join('');
+  return (
+    (leaders ? `<g class="bench-callout">${leaders}</g>` : '') +
+    placed
+      .map(({ x, y, w, h, lines, start }) => {
+        const tx = fx(start ? x + pad * 1.2 : x + w / 2);
+        const rows = lines
+          .map(
+            (t, i) =>
+              `<tspan x="${tx}" y="${fx(y + pad + fs * 0.8 + i * fs * 1.3)}">${esc(t)}</tspan>`,
+          )
+          .join('');
+        return (
+          `<g class="bench-callout"><rect x="${fx(x)}" y="${fx(y)}" width="${fx(w)}" height="${fx(h)}" rx="${fx(pad * 0.7)}"/>` +
+          `<text class="iso-face-text" data-tone="hi" font-size="${fx(fs)}" text-anchor="${start ? 'start' : 'middle'}">${rows}</text></g>`
+        );
+      })
+      .join('')
+  );
+}
 const rectPath = (x, y, w, h, r = 0) =>
   k.pathOf(k.roundedPlan({ x, y, w, d: h, r }, r ? 3 : 1), true);
 const screws = (plan, inset, z, size = 0.5) =>
@@ -905,12 +1115,15 @@ function dimms(c) {
       parts.push(
         `<g transform="${frontPlane(face + 0.7)}">${wells.join('')}<g class="bench-fills">${fills.join('')}</g></g>`,
       );
+      // The capacity: engraved on the stick, and called out above it where the figure is large.
       parts.push(
-        k.faceTextSvg(
-          `${frontPlane(stick.y + 1.8)} translate(${stick.x + 5} ${-(z0 + h - 1.6)})`,
-          `${gb} GB`,
-          { size: 2.6, tone: 'mid' },
-        ),
+        calloutsOn()
+          ? callout(at([stick.x + stick.w / 2, stick.y, z0 + h + 10]), [`${gb1(gb)} GB RAM`])
+          : faceText(
+              `${frontPlane(stick.y + 1.8)} translate(${stick.x + 5} ${-(z0 + h - 1.6)})`,
+              `${gb1(gb)} GB`,
+              { size: 2.6, tone: 'mid' },
+            ),
       );
     }
     out.push(`<g data-accent-for="ram">${parts.join('')}</g>`);
@@ -1235,7 +1448,7 @@ function phoneOf(hw) {
 }
 /** The memory a phone has in words: its size from the catalog, never a made-up number. */
 function phoneMemoryText(hw) {
-  return hw.capacityGb > 0 ? `${Math.round(hw.capacityGb)} GB memory` : 'memory not published';
+  return hw.capacityGb > 0 ? `${gb1(hw.capacityGb)} GB memory` : 'memory not published';
 }
 
 function phoneBody(c) {
@@ -1290,7 +1503,7 @@ function phoneBody(c) {
     `<g data-accent-for="hw">${S(slab(die, z0 + 0.8, 1.4, 2, 0.4), { tone: 'hi', crease: 'lo' })}</g>`,
   );
   out.push(
-    k.faceTextSvg(`${topPlane(z0)} translate(${fx(soc.x)} ${fx(soc.y + pk + 5)})`, 'SoC', {
+    faceText(`${topPlane(z0)} translate(${fx(soc.x)} ${fx(soc.y + pk + 5)})`, 'SoC', {
       size: 3.6,
       tone: 'hi',
     }),
@@ -1317,7 +1530,7 @@ function phoneBody(c) {
     );
   } else
     out.push(
-      k.faceTextSvg(
+      faceText(
         `${topPlane(mz)} translate(${fx(mem.x + mem.w / 2)} ${fx(mem.y + mem.d / 2 + 1.4)})`,
         '?',
         {
@@ -1328,9 +1541,9 @@ function phoneBody(c) {
       ),
     );
   out.push(
-    k.faceTextSvg(
+    faceText(
       `${topPlane(z0)} translate(${fx(mem.x)} ${fx(soc.y + pk + 5)})`,
-      known ? `${Math.round(hw.capacityGb)} GB` : 'MEMORY ?',
+      known ? `${gb1(hw.capacityGb)} GB` : 'MEMORY ?',
       { size: 3.6, tone: 'hi' },
     ),
   );
@@ -1360,11 +1573,12 @@ function phoneBody(c) {
   const tx = cut + 7;
   const room = plan.x + plan.w - PHONE_RIM - 6 - tx;
   let ty = plan.y + PHONE_RIM + 10;
+  const said = [];
   const write = (text, size, tone, gap = 0) => {
+    said.push(text);
+    if (calloutsOn()) return;
     for (const line of wrapWords(text, Math.floor(room / (size * 0.64)), 4)) {
-      out.push(
-        k.faceTextSvg(`${topPlane(gz)} translate(${fx(tx)} ${fx(ty)})`, line, { size, tone }),
-      );
+      out.push(faceText(`${topPlane(gz)} translate(${fx(tx)} ${fx(ty)})`, line, { size, tone }));
       ty += size * 1.45;
     }
     ty += gap;
@@ -1375,6 +1589,12 @@ function phoneBody(c) {
   if (hw.bandwidth) write(`bandwidth ${hw.bandwidth}`, 4, 'hi', 1.6);
   // The app runs on the device itself: named on its screen, with no engine box or monitor.
   if (c.engine) write(`app: ${c.engine.name}`, 4.6, 'hi');
+  out.push(
+    callout(
+      at([tx + room / 2, plan.y + plan.d / 2, gz]),
+      said.flatMap((t) => wrapWords(t, 26)),
+    ),
+  );
   return `<g data-phone="${esc(hw.id)}">${out.join('')}</g>`;
 }
 
@@ -1442,17 +1662,20 @@ function serverUnit(c, { headers = true, unit = 0 } = {}) {
       );
     out.push(L(fins.join(''), { tone: 'lo' }));
   }
-  // The GPU cards in a row, each a full-height card with its memory cells along its top edge.
+  // The GPU cards in a row, each a full-height card with its memory cells along its top edge;
+  // more than eight share the row's width (every card drawn, `data-gpu`).
   const cards = [];
+  const pitch = bank.n > 8 ? 113 / (bank.n - 1) : 15;
+  const cardW = Math.min(11, pitch * 0.73);
   for (let i = 0; i < bank.n; i++) {
-    const plan = { x: -194 + 15 * i, y: -76, w: 11, d: 78, r: 1 };
+    const plan = { x: -194 + pitch * i, y: -76, w: cardW, d: 78, r: Math.min(1, cardW / 3) };
     const strip = topStrip(plan, cells, { rows: 1, inset: 6, tail: 6, along: 'y' });
     cards.push(
-      S(slab(plan, floor, 27, 2, 0.5), {
+      `<g data-gpu="${i}">${S(slab(plan, floor, 27, 2, 0.5), {
         tone: 'hi',
         crease: 'lo',
         inner: L(k.sideSeam(plan, floor + 6, P, 2), { tone: 'faint' }),
-      }) + stripSvg(strip, floor + 27, bankSpans(c, cells, bank.share(i)), unit),
+      })}${stripSvg(strip, floor + 27, bankSpans(c, cells, bank.share(i)), unit)}</g>`,
     );
   }
   out.push(`<g data-accent-for="hw count">${cards.join('')}</g>`);
@@ -1844,11 +2067,11 @@ function parking(list) {
     const tx = stack.x + stack.w + 3;
     out.push(
       `<g data-accent-for="model" data-dep="${d.key}">${body.join('')}` +
-        k.faceTextSvg(`${topPlane(0)} translate(${tx} ${PARK.y + 9})`, deploymentName(d), {
+        faceText(`${topPlane(0)} translate(${tx} ${PARK.y + 9})`, deploymentName(d), {
           size,
           tone: 'mid',
         }) +
-        k.faceTextSvg(
+        faceText(
           `${topPlane(0)} translate(${tx} ${PARK.y + 9 + size * 1.6})`,
           reload != null ? `RELOAD ~${secondsText(reload)} S EST.` : 'SWAPPED OUT',
           { size: size * 0.86, tone: 'hi' },
@@ -1899,17 +2122,19 @@ function overflowOf(c) {
   );
   // The word label after the row: what it is, how much (an estimate).
   const tx = x0 + count * 7 + 3;
-  out.push(
-    k.faceTextSvg(`${topPlane(0)} translate(${tx} ${y0 + 4.4})`, "DOESN'T FIT", {
-      size: 3.8,
-      tone: 'hi',
-    }),
-    k.faceTextSvg(
-      `${topPlane(0)} translate(${tx} ${y0 + 8.6})`,
-      `+${over >= 10 ? Math.round(over) : over.toFixed(1)} GB EST.`,
-      { size: 3, tone: 'mid' },
-    ),
-  );
+  const words = ["DOESN'T FIT", `+${gb1(over)} GB EST.`];
+  if (calloutsOn()) out.push(callout(at([tx, y0 + 4, 0]), words, { start: true }));
+  else
+    out.push(
+      faceText(`${topPlane(0)} translate(${tx} ${y0 + 4.4})`, words[0], {
+        size: 3.8,
+        tone: 'hi',
+      }),
+      faceText(`${topPlane(0)} translate(${tx} ${y0 + 8.6})`, words[1], {
+        size: 3,
+        tone: 'mid',
+      }),
+    );
   return { over, svg: out.join('') };
 }
 
@@ -1952,7 +2177,7 @@ function engineBox(c) {
             `<circle class="bench-led" data-led="${i}" cx="${fx(x)}" cy="${-z}" r="1.3"/>`,
         )
         .join('') +
-      (e?.chatUi
+      (e && e.chat.kind !== 'none'
         ? L(rectPath(ENG.x + 37, -16, 11, 8, 1), { tone: 'lo' }) +
           L(`M${ENG.x + 39} -12.6H${ENG.x + 45}M${ENG.x + 39} -10.8H${ENG.x + 43}`, {
             tone: 'faint',
@@ -2093,7 +2318,17 @@ function purposePlate(c, label) {
   );
   if (label)
     out.push(
-      `<g data-accent-for="purpose">${k.faceTextSvg(`${topPlane(0.9)} translate(${plan.x + 7} ${plan.y + 9.4})`, label.toUpperCase(), { size: 4.4, tone: 'hi' })}</g>`,
+      `<g data-accent-for="purpose">${
+        calloutsOn()
+          ? callout(at([plan.x + 3, plan.y + plan.d / 2, 0.9]), [label.toUpperCase()], {
+              start: true,
+            })
+          : faceText(
+              `${topPlane(0.9)} translate(${plan.x + 7} ${plan.y + 9.4})`,
+              label.toUpperCase(),
+              { size: 4.4, tone: 'hi' },
+            )
+      }</g>`,
     );
   else
     out.push(
@@ -2131,8 +2366,21 @@ const ROUTE_WORD = {
 };
 /** Routes drawn as a rack in a room: servers someone operates on their own site or in a colo. */
 const RACK_ROUTES = new Set(['own_server', 'buy_or_colo']);
-/** The kind of thing the user holds, from the declared device (no device: a laptop, unnamed). */
+/**
+ * The kind of thing the user holds: the declared device, else the machine already chosen (a phone
+ * picked from the list is a phone); neither: a laptop, unnamed.
+ */
 const DEVICE_FORM = { phone: 'phone', windows: 'laptop', mac: 'laptop', gaming: 'desktop' };
+const DRAWING_FORM = { phone: 'phone', laptop: 'laptop', desktop: 'desktop', box: 'desktop' };
+/** The user's device in a scene: its form, its words, and whether it was said or chosen at all. */
+function deviceOf(c) {
+  const known = DEVICE_FORM[c.values?.device] ?? DRAWING_FORM[c.hw?.drawing] ?? null;
+  return {
+    form: known ?? 'laptop',
+    deviceWord: DEVICE_WORD[known ?? 'unknown'],
+    deviceKnown: c.values?.device != null || known != null,
+  };
+}
 const DEVICE_WORD = {
   phone: 'your phone',
   laptop: 'your laptop',
@@ -2142,6 +2390,63 @@ const DEVICE_WORD = {
 const factOf = (cand, key) => cand?.facts?.find((f) => f.key === key) ?? null;
 const factText = (f) => factValue(f);
 
+/** Seats of a team plan (more than one person), from the plan's licence or the stated count. */
+function seatsOf(c, cand) {
+  const n = Number(cand?.license?.seats ?? c.values?.seats);
+  return Number.isFinite(n) && n > 1 ? Math.round(n) : null;
+}
+
+/** Where an app plan's stated use stands against its limits (providers.js planFit `limit`). */
+const LIMIT_WORDS = {
+  within: 'within its published cap',
+  past: 'past its published cap',
+  likely: 'likely past the free limits',
+  unknown: 'limits not published',
+};
+/**
+ * The traffic on the link from your device to the vendor, and where it stands against the plan's
+ * limits (N-3): "20 messages a day · limits not published". An app plan's use is
+ * messages a day; an API's, requests a day, whose rate limits the data does not hold. Null on
+ * other routes, or before the use is answered.
+ */
+function usageLine(route, values, cand) {
+  const app = route === 'assistant_app';
+  if (!app && route !== 'model_api' && route !== 'hosted_weights') return null;
+  const n = Number(app ? values?.messagesPerDay : values?.requestsPerDay);
+  if (!(n > 0)) return null;
+  const traffic = `${n.toLocaleString('en-US')} ${app ? 'messages' : 'requests'} a day`;
+  return `${traffic} · ${LIMIT_WORDS[(app && cand?.fit?.limit) || 'unknown']}`;
+}
+
+/**
+ * Where the data is kept, as the two lines of the data-location sign: a rented machine's stated
+ * region, data residency a team plan's own evidence states, or a region fact; else not stated.
+ */
+export function whereLines(route, cand) {
+  if (!cand) return ['DATA LOCATION', 'NOT CHOSEN YET'];
+  const region = factText(factOf(cand, 'region'));
+  if (region) return [route === 'rented_gpu' ? 'MACHINE IN' : 'DATA IN', region];
+  const res = (cand.evidence?.met ?? []).find((m) => /^residency_/.test(m.req ?? ''));
+  if (res) return ['DATA RESIDENCY', `${res.req === 'residency_eu' ? 'EU' : 'US'} OFFERED`];
+  return ['DATA LOCATION', 'NOT STATED'];
+}
+
+/**
+ * An API's token prices from its own rate facts: two lines, or null when either is missing. A
+ * models.dev price says so on the second, with its date (r9 D-5).
+ */
+export function rateLines(cand) {
+  const i = factOf(cand, 'inputRate');
+  const o = factOf(cand, 'outputRate');
+  const per = /^USD (per .+)$/.exec(i?.unit ?? '')?.[1];
+  if (!per || i?.value == null || o?.value == null || o.unit !== i.unit) return null;
+  const community = communityPriceText([i, o]);
+  return [
+    `${money(i.value, 'USD')} IN · ${money(o.value, 'USD')} OUT`,
+    community ? `${per} · ${community}` : per,
+  ];
+}
+
 /** The scene for a route other than the own device, or null (own device, or no route yet). */
 export function sceneOf(c) {
   const route = c.route ?? null;
@@ -2150,23 +2455,33 @@ export function sceneOf(c) {
   if (RACK_ROUTES.has(route)) return rackScene(c);
   // A plan nobody has picked is not drawn as the pick: the figure shows the open choice.
   const cand = c.candidate ?? null;
-  const device = c.values?.device ?? null;
-  const form = DEVICE_FORM[device] ?? 'laptop';
-  const deviceWord = DEVICE_WORD[DEVICE_FORM[device] ?? 'unknown'];
   const privacy = cand ? privacyText(cand.privacy, cand) : null;
   const scene = {
     route,
     routeWord: ROUTE_WORD[route],
-    form,
-    deviceWord,
+    ...deviceOf(c),
     cand,
     chosen: Boolean(c.candidate),
     operator: cand
       ? (factText(factOf(cand, 'provider')) ?? cand.vendor ?? cand.subtitle ?? null)
       : null,
-    deviceKnown: device != null,
     privacy,
     rental: null,
+    // What the device's screen shows: the app's tile (an app plan), or the code that calls it.
+    screen: route === 'assistant_app' ? 'app' : 'code',
+    seats: route === 'assistant_app' ? seatsOf(c, cand) : null,
+    where: whereLines(route, cand),
+    rates: route === 'model_api' || route === 'hosted_weights' ? rateLines(cand) : null,
+    // The open model a provider serves or a rented machine runs (an API's model is its title).
+    model:
+      route === 'model_api'
+        ? (cand?.title ?? null)
+        : route === 'assistant_app'
+          ? null
+          : (c.model?.name ?? null),
+    quant: factText(factOf(cand, 'quantization')),
+    price: route === 'assistant_app' && cand ? (cand.costShort ?? cand.cost ?? null) : null,
+    usage: usageLine(route, c.values, cand),
   };
   if (route === 'rented_gpu') {
     const gpus = Number(factOf(cand, 'gpus')?.value) || 1;
@@ -2178,6 +2493,7 @@ export function sceneOf(c) {
       Number(/(\d+)\s*GB/i.exec(`${gpuName} ${cand?.title ?? ''}`)?.[1]) ||
       null;
     const h = cand?.hourly;
+    const hours = Number(factOf(cand, 'hours')?.value) || null;
     scene.rental = {
       gpus,
       vram,
@@ -2185,41 +2501,98 @@ export function sceneOf(c) {
       hourly: h?.amount != null ? `${money(h.amount, h.currency)}/h` : null,
       hourlySource: h?.source ?? null,
       hourlyChecked: h?.checked ?? null,
+      hours,
     };
   }
   return scene;
 }
 
-/** The words of the tag in front of the cloud block or rented server (two lines). */
+/**
+ * The words of the tag in front of the cloud block or rented server (one or two lines). Nothing
+ * picked yet: it says so, as every route's tag does; a picked offer that leaves a fact out: not
+ * stated. Line two names what line one does not: the offer (when the operator's name is not
+ * already it) and, for a provider's endpoint, the open model it serves and its format ("Qwen3.6
+ * 35B-A3B · FP8"), never the provider twice (r9 V-12).
+ */
 export function sceneTag(s) {
-  if (s.rental) {
+  if (s.rental && s.chosen) {
     const r = s.rental;
     return [
-      ['rented', s.operator ?? 'provider unknown', r.region ?? 'region unknown'].join(' · '),
-      r.hourly ? `${r.hourly}${r.gpus > 1 ? ` for ${r.gpus} GPUs` : ''}` : 'hourly rate unknown',
+      ['rented', s.operator ?? 'provider not stated', r.region ?? 'region not stated'].join(' · '),
+      r.hourly ? `${r.hourly}${r.gpus > 1 ? ` for ${r.gpus} GPUs` : ''}` : 'hourly rate not stated',
     ];
   }
-  return [
-    [s.operator ?? 'not chosen yet', s.routeWord].join(' · '),
-    s.cand ? s.cand.title : 'pick from the shortlist',
-  ];
+  const head = [s.operator ?? 'not chosen yet', s.routeWord].join(' · ');
+  if (!s.cand) return [head, 'pick from the shortlist'];
+  const title = head.toLowerCase().includes(String(s.cand.title).toLowerCase())
+    ? null
+    : s.cand.title;
+  const served = s.route === 'hosted_weights' ? [s.model, s.quant].filter(Boolean).join(' · ') : '';
+  const second = [title, served].filter(Boolean).join(' · ');
+  return second ? [head, second] : [head];
 }
 
-/** Words wrapped to `per` characters, at most `max` lines (the last one cut with an ellipsis). */
-function wrapWords(text, per, max) {
+/**
+ * Words wrapped to `per` characters: all of them (a callout, which grows to hold them), or at
+ * most `max` lines (an engraving, the last line cut with an ellipsis). The lines break where a
+ * phrase does (after a comma or a "·", before a bracket or a word that starts a phrase: "from the
+ * shortlist", "unless you …"), never inside brackets when they can, and run about as long as each
+ * other, in as few lines as hold them (V-7).
+ */
+function wrapWords(text, per, max = Infinity) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const n = words.length;
+  // best[i]: the cheapest lines for words[0, i), and where the last of them starts.
+  const best = [{ cost: 0, from: 0 }];
+  for (let i = 1; i <= n; i++) {
+    best[i] = { cost: Infinity, from: i - 1 };
+    for (let j = i - 1; j >= 0; j--) {
+      const len = words.slice(j, i).join(' ').length;
+      // A word longer than a line is a line of its own.
+      if (len > per && i - j > 1) break;
+      const slack = per - Math.min(len, per);
+      const cost =
+        best[j].cost + LINE_COST + slack * slack * 0.02 + (i < n ? breakCost(words, i) : 0);
+      if (cost < best[i].cost) best[i] = { cost, from: j };
+    }
+  }
   const lines = [];
+  for (let i = n; i > 0; i = best[i].from) lines.unshift(words.slice(best[i].from, i).join(' '));
+  // A "·" between two phrases set on two lines says nothing.
+  for (let i = 0; i < lines.length; i++) lines[i] = lines[i].replace(/^· | ·$/g, '');
+  if (lines.length <= max) return lines;
+  // More than `max` lines: as many words as each line holds, the last cut with an ellipsis.
+  const full = [];
   let line = '';
-  for (const word of String(text).split(/\s+/)) {
+  for (const word of words) {
     if (line && `${line} ${word}`.length > per) {
-      lines.push(line);
+      full.push(line);
       line = word;
     } else line = line ? `${line} ${word}` : word;
   }
-  if (line) lines.push(line);
-  if (lines.length <= max) return lines;
-  const kept = lines.slice(0, max);
+  if (line) full.push(line);
+  if (full.length <= max) return full;
+  const kept = full.slice(0, max);
   kept[max - 1] = `${kept[max - 1].slice(0, per - 1)}…`;
   return kept;
+}
+// wrapWords: a line more costs more than any break, so the fewest lines win.
+const LINE_COST = 100;
+// Words a phrase starts with: a line may begin with one, never end with it.
+const PHRASE_START =
+  /^(?:to|from|with|without|unless|until|on|in|into|for|of|and|or|but|at|by|per|than|that|when|while|where|so|if|as|via)$/i;
+/** What breaking a line before words[i] costs: least where a phrase ends. */
+function breakCost(words, i) {
+  const before = words[i - 1];
+  const after = words[i];
+  const open = words.slice(0, i).join(' ');
+  // Inside brackets ("(drawn / faded)"): only when nothing else holds.
+  if ((open.match(/\(/g) ?? []).length > (open.match(/\)/g) ?? []).length) return 60;
+  if (/[,;:]$/.test(before) || before === '·' || after === '·' || /^[(—–]/.test(after)) return 0;
+  if (PHRASE_START.test(after)) return 6;
+  // A line never ends on a word that leads into the next ("the", "a", "your").
+  if (/^(?:the|a|an|your|its|their|this|that|you|we|it)$/i.test(before)) return 40;
+  return 20;
 }
 
 // Where the scene stands on the bench (world units).
@@ -2229,8 +2602,8 @@ const FLOW_Y = -14;
 const FLOW_LABEL = { x: -20, y: FLOW_Y + 7, w: 124, r: 1.4 };
 const DEVICE_AT = { phone: 140, laptop: 108, desktop: 112 };
 
-/** A datacenter block: three rack cabinets on a raised floor, the route's word on the middle one. */
-function datacenter(s) {
+/** The datacenter's raised floor: a slab with a tile grid in front of whatever stands on it. */
+function dcFloor() {
   const out = [`<path class="iso-halo" d="${k.haloOf(DC, 0, 6, P)}"/>`];
   out.push(S(slab(DC, 0, 3, 4, 0.5), { tone: 'mid' }));
   const tiles = [];
@@ -2239,38 +2612,161 @@ function datacenter(s) {
   for (let y = DC.y + 94; y < DC.y + DC.d; y += 22)
     tiles.push(k.lineOnTop([DC.x + 2, y], [DC.x + DC.w - 2, y], 3, P));
   out.push(L(tiles.join(''), { tone: 'faint' }));
-  for (let i = 0; i < 3; i++) {
-    const cab = { x: DC.x + 6 + i * 57, y: DC.y + 6, w: 50, d: 62, r: 1.2 };
-    const top = 3 + 36;
-    const face = cab.y + cab.d;
-    out.push(
-      `<g data-accent-for="route">${S(slab(cab, 3, 36, 3, 0.6), { tone: 'hi', crease: 'lo' })}</g>`,
-    );
-    const units = [];
-    const leds = [];
-    for (let j = 0; j < 7; j++) {
-      const z = 7 + j * 4.4;
-      units.push(`M${fx(cab.x + 4)} ${fx(-z)}h${fx(cab.w - 8)}`);
-      leds.push(at([cab.x + cab.w - 6, face, z + 2.2]));
-    }
-    out.push(`<g transform="${frontPlane(face)}">${L(units.join(''), { tone: 'lo' })}</g>`);
-    out.push(D(leds, { size: 0.55, tone: 'hi', pulse: true }));
-    out.push(L(k.planOutline(k.insetPlan(cab, 4), top, P, 2), { tone: 'faint' }));
+  return out.join('');
+}
+
+/** One rack cabinet standing at z0: its slab, rack units and LEDs on the front, a lid outline. */
+function cabinet(cab, z0, h, units = 7) {
+  const out = [
+    `<g data-accent-for="route">${S(slab(cab, z0, h, 3, 0.6), { tone: 'hi', crease: 'lo' })}</g>`,
+  ];
+  const face = cab.y + cab.d;
+  const lines = [];
+  const leds = [];
+  const pitch = (h - 8) / units;
+  for (let j = 0; j < units; j++) {
+    const z = z0 + 4 + j * pitch;
+    lines.push(`M${fx(cab.x + 4)} ${fx(-z)}h${fx(cab.w - 8)}`);
+    leds.push(at([cab.x + cab.w - 6, face, z + pitch / 2]));
   }
-  const word =
-    s.route === 'assistant_app'
-      ? 'APP'
-      : s.route === 'model_api'
-        ? 'API'
-        : s.route === 'rented_gpu'
-          ? 'GPU'
-          : 'MODEL';
+  out.push(`<g transform="${frontPlane(face)}">${L(lines.join(''), { tone: 'lo' })}</g>`);
+  out.push(D(leds, { size: 0.55, tone: 'hi', pulse: true }));
+  out.push(L(k.planOutline(k.insetPlan(cab, 4), z0 + h, P, 2), { tone: 'faint' }));
+  return out.join('');
+}
+
+/** Text at most `w` wide at `size` (the mono face is about 0.62 em a character), or smaller. */
+const fitSize = (text, w, size, least = 3.6) =>
+  Math.max(least, Math.min(size, w / (Math.max(1, String(text).length) * 0.62)));
+
+/**
+ * An app's or a provider's datacenter: three rack cabinets on a raised floor, the operator's name
+ * engraved across their lids (words only, never a logo).
+ */
+function datacenter(s) {
+  const out = [dcFloor()];
+  for (let i = 0; i < 3; i++)
+    out.push(cabinet({ x: DC.x + 6 + i * 57, y: DC.y + 6, w: 50, d: 62, r: 1.2 }, 3, 36));
+  const word = String(s.operator ?? 'not chosen').toUpperCase();
   out.push(
-    k.faceTextSvg(`${topPlane(39)} translate(${DC.x + 63 + 8} ${DC.y + 6 + 36})`, word, {
-      size: 9,
-      tone: 'hi',
+    faceText(`${topPlane(39)} translate(${DC.x + 10} ${DC.y + 40})`, word, {
+      size: fitSize(word, 44, 9),
+      tone: s.operator ? 'hi' : 'mid',
     }),
   );
+  return out.join('');
+}
+
+// An API's or a provider's endpoint: one server on the datacenter's floor, its token prices on
+// its face. A model API answers for its own model (named on the lid); a provider endpoint serves
+// open weights, drawn as a cartridge in a slot in the lid with the model and its quantization.
+const ENDPOINT = { x: DC.x + 30, y: DC.y + 10, w: 116, d: 52, r: 1.4 };
+const ENDPOINT_H = 30;
+function endpointSvg(s) {
+  const out = [dcFloor(), cabinet(ENDPOINT, 3, ENDPOINT_H, 0)];
+  const face = ENDPOINT.y + ENDPOINT.d;
+  const top = 3 + ENDPOINT_H;
+  // A port where the requests arrive, a rack line and LEDs below the prices.
+  const port = rectPath(ENDPOINT.x + ENDPOINT.w - 20, -(top - 5), 12, 6, 1);
+  out.push(
+    `<g transform="${frontPlane(face)}"><path class="bench-port" d="${port}"/>${L(port, { tone: 'hi' })}` +
+      `${L(`M${fx(ENDPOINT.x + 4)} ${fx(-8)}h${fx(ENDPOINT.w - 30)}`, { tone: 'lo' })}</g>`,
+  );
+  out.push(
+    D(
+      [0, 1, 2].map((j) => at([ENDPOINT.x + ENDPOINT.w - 18 + j * 4, face, 8])),
+      { size: 0.55, tone: 'hi', pulse: true },
+    ),
+  );
+  const rates = s.rates ?? ['TOKEN PRICES', s.cand ? 'NOT LISTED' : 'NOT CHOSEN YET'];
+  rates.forEach((t, i) =>
+    out.push(
+      faceText(
+        `${frontPlane(face)} translate(${ENDPOINT.x + 5} ${-(top - (i ? 17 : 10))})`,
+        t.toUpperCase(),
+        { size: fitSize(t, ENDPOINT.w - 34, i ? 4.6 : 6.4), tone: i ? 'mid' : 'hi' },
+      ),
+    ),
+  );
+  const model = String(s.model ?? 'model not chosen').toUpperCase();
+  if (s.route === 'hosted_weights') {
+    // The weights cartridge: half in the lid's slot, the model's name on its front.
+    const cart = { x: ENDPOINT.x + 10, y: ENDPOINT.y + 22, w: 76, d: 7, r: 0.8 };
+    out.push(L(k.planOutline(k.insetPlan(cart, -1.6), top, P, 2), { tone: 'lo' }));
+    out.push(
+      `<g data-accent-for="model">${S(slab(cart, top, 16, 3, 0.4), { tone: 'hi', crease: 'lo' })}</g>`,
+    );
+    const words = [model, s.quant ? `${String(s.quant).toUpperCase()} WEIGHTS` : 'OPEN WEIGHTS'];
+    words.forEach((t, i) =>
+      out.push(
+        faceText(
+          `${frontPlane(cart.y + cart.d)} translate(${cart.x + 4} ${-(top + 11.4 - i * 6.4)})`,
+          t,
+          { size: fitSize(t, cart.w - 8, i ? 4.4 : 5.6), tone: i ? 'mid' : 'hi' },
+        ),
+      ),
+    );
+  } else
+    out.push(
+      faceText(`${topPlane(top)} translate(${ENDPOINT.x + 6} ${ENDPOINT.y + 30})`, model, {
+        size: fitSize(model, ENDPOINT.w - 12, 8),
+        tone: s.model ? 'hi' : 'mid',
+      }),
+    );
+  return out.join('');
+}
+
+/** A plate lying at height z (on the datacenter's floor): engraved lines, the first one brighter. */
+function plateAt(plan, z, lines, sizes = [6, 5]) {
+  const out = [S(slab(plan, z, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
+  out.push(L(k.planOutline(k.insetPlan(plan, 1.4), z + 0.9, P, 2), { tone: 'faint' }));
+  let y = plan.y + 3;
+  lines.forEach((t, i) => {
+    const size = fitSize(t, plan.w - 8, sizes[Math.min(i, sizes.length - 1)]);
+    y += size + 1.6;
+    out.push(
+      faceText(`${topPlane(z + 0.9)} translate(${plan.x + 4} ${y - 1.6})`, t, {
+        size,
+        tone: i === 0 ? 'hi' : 'mid',
+      }),
+    );
+  });
+  return out.join('');
+}
+
+// The data-location sign: two feet and a board standing on the datacenter's floor, front left.
+const WHERE = { x: DC.x + 6, y: DC.y + DC.d - 10, w: 70, d: 3, r: 0.6 };
+const WHERE_H = 20;
+function whereSign(lines) {
+  const foot = (x) => S(slab({ x, y: WHERE.y - 2.5, w: 5, d: 8, r: 1 }, 3, 3, 3), { tone: 'mid' });
+  const out = [foot(WHERE.x + 8), foot(WHERE.x + WHERE.w - 13)];
+  out.push(
+    `<g data-accent-for="where">${S(slab(WHERE, 6, WHERE_H, 3, 0.4), { tone: 'hi', crease: 'lo' })}</g>`,
+  );
+  const face = WHERE.y + WHERE.d;
+  // A location pin, drawn in lines, before the words.
+  const px = WHERE.x + 7;
+  const pz = 6 + WHERE_H - 6;
+  out.push(
+    `<g transform="${frontPlane(face)}">${L(
+      `M${fx(px)} ${fx(-(pz - 8))}L${fx(px - 3.6)} ${fx(-(pz - 2.2))}A3.8 3.8 0 1 1 ${fx(px + 3.6)} ${fx(-(pz - 2.2))}Z` +
+        `M${fx(px + 1.4)} ${fx(-pz + 0.2)}a1.4 1.4 0 1 1 -2.8 0a1.4 1.4 0 1 1 2.8 0`,
+      { tone: 'hi', free: true },
+    )}</g>`,
+  );
+  const words = lines.map((t) => String(t).toUpperCase());
+  if (calloutsOn())
+    out.push(callout(at([WHERE.x + WHERE.w / 2 + 4, face, 6 + WHERE_H / 2]), words));
+  else
+    words.forEach((text, i) =>
+      out.push(
+        faceText(
+          `${frontPlane(face)} translate(${WHERE.x + 14} ${-(6 + WHERE_H - 7.6 - i * 7.4)})`,
+          text,
+          { size: fitSize(text, WHERE.w - 18, i ? 5.4 : 4.6), tone: i ? 'hi' : 'mid' },
+        ),
+      ),
+    );
   return out.join('');
 }
 
@@ -2289,24 +2785,163 @@ function rentedServer(c, s) {
   return serverUnit({ ...c, hw, chosen: null, deployments: null }, { headers: false });
 }
 
-/** A slab-mounted tag in front of the cloud block or server: two lines of engraved words. */
-function tagPlate(lines) {
-  const out = [S(slab(TAG, 0, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
-  out.push(L(k.planOutline(k.insetPlan(TAG, 1.6), 0.9, P, 2), { tone: 'faint' }));
-  lines.forEach((t, i) =>
+// The rented machine's meter: a box beside the server whose display shows the hourly rate and the
+// hours a month it runs (both from the offer and the stated use), like a taxi's meter.
+const METER = { x: -12, y: 28, w: 40, d: 16, r: 2 };
+const METER_H = 28;
+export function meterLines(r, chosen = true) {
+  return [
+    r.hourly ? r.hourly.toUpperCase() : chosen ? 'RATE NOT STATED' : 'NOT CHOSEN YET',
+    r.gpus > 1 ? `FOR ${r.gpus} GPUS` : 'PER HOUR',
+    r.hours ? `× ${r.hours} H A MONTH` : 'HOURS NOT SET',
+  ];
+}
+function meterSvg(s) {
+  const out = [`<path class="iso-halo" d="${k.haloOf(METER, 0, METER_H, P)}"/>`];
+  out.push(
+    `<g data-accent-for="route">${S(slab(METER, 0, METER_H, 4, 0.6), { tone: 'hi', crease: 'lo' })}</g>`,
+  );
+  const face = METER.y + METER.d;
+  const win = { x: METER.x + 3, z: 5, w: METER.w - 6, h: METER_H - 8 };
+  const box = rectPath(win.x, -(win.z + win.h), win.w, win.h, 1.2);
+  out.push(
+    `<g transform="${frontPlane(face)}"><path class="bench-screen" d="${box}"/>${L(box, { tone: 'lo' })}</g>`,
+  );
+  meterLines(s.rental, s.chosen).forEach((t, i) =>
     out.push(
-      k.faceTextSvg(
-        `${topPlane(0.9)} translate(${TAG.x + 5} ${TAG.y + 8 + i * 7.6})`,
-        wrapWords(String(t).toUpperCase(), 44, 1)[0],
-        { size: 5.6, tone: i === 0 ? 'hi' : 'mid' },
+      faceText(
+        `${frontPlane(face)} translate(${win.x + 2.4} ${-(win.z + win.h - [7, 12.4, 17][i])})`,
+        t,
+        { size: fitSize(t, win.w - 4.8, i ? 3.8 : 6.4, 3), tone: i ? 'mid' : 'hi' },
       ),
     ),
   );
   return out.join('');
 }
 
-/** A screen face in a vertical plane: a chat on it (bubbles of ruled lines). */
-function chatFace(face, x, w, z0, z1) {
+/** A slab-mounted tag in front of the cloud block or server: two lines of engraved words. */
+function tagPlate(lines) {
+  const out = [S(slab(TAG, 0, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
+  out.push(L(k.planOutline(k.insetPlan(TAG, 1.6), 0.9, P, 2), { tone: 'faint' }));
+  // A callout holds every word (wrapped); the engraving on a small figure is cut to the tag.
+  if (calloutsOn()) {
+    out.push(
+      callout(
+        at([TAG.x + TAG.w / 2, TAG.y + TAG.d / 2, 0.9]),
+        lines.flatMap((t) => wrapWords(String(t).toUpperCase(), 34)),
+        { key: lines.join(' · ').toUpperCase() },
+      ),
+    );
+    return out.join('');
+  }
+  lines.forEach((t, i) =>
+    out.push(
+      faceText(
+        `${topPlane(0.9)} translate(${TAG.x + 5} ${TAG.y + 8.4 + i * 8})`,
+        wrapWords(
+          String(t).toUpperCase(),
+          Math.floor((TAG.w - 10) / ((i ? 5.8 : 6.6) * 0.62)),
+          1,
+        )[0],
+        { size: i === 0 ? 6.6 : 5.8, tone: i === 0 ? 'hi' : 'mid' },
+      ),
+    ),
+  );
+  return out.join('');
+}
+
+/**
+ * What a screen shows, in the screen's own plane (u right, v down, from its top-left corner):
+ * an app plan's tile with its name and price, or code calling a model, named at the top.
+ */
+function screenView(u, v, w, h, view, plane) {
+  // The words lie in the caller's plane: their size on screen is that plane's scale.
+  const scale = planeScale(plane);
+  const out = [];
+  if (view.kind === 'app') {
+    const narrow = w < 50;
+    const t = narrow ? 10 : 14;
+    const tile = rectPath(u, v, t, t, narrow ? 2.4 : 3.2);
+    // A generic chat glyph in the tile (a speech bubble): never a vendor's mark.
+    const g = t / 14;
+    out.push(
+      `<path class="bench-screen-ink" d="${tile}"/>`,
+      L(tile, { tone: 'hi', dashed: !view.chosen }),
+      L(
+        rectPath(u + 3.4 * g, v + 3.6 * g, 7.2 * g, 5 * g, 1.6 * g) +
+          `M${fx(u + 5 * g)} ${fx(v + 8.6 * g)}l${fx(-0.6 * g)} ${fx(2.4 * g)}l${fx(2.8 * g)} ${fx(-2.4 * g)}`,
+        { tone: 'hi', free: true },
+      ),
+    );
+    const size = narrow ? 3.9 : 5.2;
+    const tx = narrow ? u : u + t + 4;
+    const tw = narrow ? w : w - t - 4;
+    const title = view.title ? String(view.title).toUpperCase() : 'PICK A PLAN';
+    const lines = wrapWords(title, Math.max(6, Math.floor(tw / (size * 0.62))), 2);
+    let y = narrow ? v + t + 2 + size : v + size + 0.4;
+    for (const line of lines) {
+      out.push(
+        faceText(`translate(${fx(tx)} ${fx(y)})`, line, {
+          scale,
+          size,
+          tone: view.title ? 'hi' : 'mid',
+        }),
+      );
+      y += size + 1.2;
+    }
+    if (view.price) {
+      const ps = narrow ? 3.4 : 4.4;
+      const py = Math.max(y + 1, v + t + ps + 2.4);
+      // The cost's head only ("cost unknown", "$400 a month for 10 seats"): the reason is in the card.
+      const head = String(view.price).split(/[:(]/)[0].trim().toUpperCase();
+      const p = wrapWords(head, Math.floor(w / (ps * 0.62)), 1)[0];
+      if (py < v + h) out.push(faceText(`translate(${fx(u)} ${fx(py)})`, p, { scale, size: ps }));
+    }
+    return out.join('');
+  }
+  // Code: the model it calls at the top, then indented lines of a request.
+  const ms = w < 50 ? 3.6 : 4.8;
+  const model = String(view.model ?? 'model not chosen').toUpperCase();
+  out.push(
+    faceText(`translate(${fx(u)} ${fx(v + ms * 0.8)})`, 'CALLS', { scale, size: ms * 0.72 }),
+  );
+  out.push(
+    faceText(
+      `translate(${fx(u)} ${fx(v + ms * 2.1)})`,
+      wrapWords(model, Math.floor(w / (ms * 0.62)), 1)[0],
+      { scale, size: ms, tone: view.model ? 'hi' : 'mid' },
+    ),
+  );
+  const rows = [
+    [0, 0.42],
+    [1, 0.7],
+    [1, 0.5],
+    [2, 0.56],
+    [1, 0.34],
+    [0, 0.16],
+  ];
+  const d = [];
+  const step = 3.4;
+  for (let i = 0; i < rows.length; i++) {
+    const y = v + ms * 2.1 + 4 + i * step;
+    if (y > v + h - 1) break;
+    const [indent, frac] = rows[i];
+    d.push(`M${fx(u + indent * 4)} ${fx(y)}h${fx((w - indent * 4) * frac)}`);
+  }
+  out.push(L(d.join(''), { tone: 'mid', free: true }));
+  return out.join('');
+}
+
+/** A screen face in a vertical plane: a chat on it (bubbles of ruled lines), or a route's view. */
+function chatFace(face, x, w, z0, z1, view = null) {
+  const h = z1 - z0;
+  const frame = rectPath(x, -z1, w, h, 1.2);
+  if (view)
+    return (
+      `<g transform="${frontPlane(face)}"><path class="bench-screen" d="${frame}"/>` +
+      screenView(x + 4, -z1 + 4, w - 8, h - 8, view, frontPlane(face)) +
+      `${L(frame, { tone: 'lo' })}</g>`
+    );
   const bubble = (bx, z, bw, lines) =>
     `<path class="bench-screen-ink" d="${rectPath(bx, -(z + 3 + lines * 2.4), bw, 3 + lines * 2.4, 1.6)}"/>` +
     L(
@@ -2317,20 +2952,19 @@ function chatFace(face, x, w, z0, z1) {
       ).join(''),
       { tone: 'mid', free: true },
     );
-  const h = z1 - z0;
   return (
     `<g transform="${frontPlane(face)}">` +
-    `<path class="bench-screen" d="${rectPath(x, -z1, w, h, 1.2)}"/>` +
+    `<path class="bench-screen" d="${frame}"/>` +
     bubble(x + 3, z1 - h * 0.36, w * 0.5, 2) +
     bubble(x + w - 3 - w * 0.52, z1 - h * 0.62, w * 0.52, 1) +
     (h > 30 ? bubble(x + 3, z1 - h * 0.92, w * 0.56, 2) : '') +
-    L(rectPath(x, -z1, w, h, 1.2), { tone: 'lo' }) +
+    L(frame, { tone: 'lo' }) +
     `</g>`
   );
 }
 
 /** The user's device: a phone lying flat, a laptop open, or a monitor and a tower. */
-function deviceSvg(form) {
+function deviceSvg(form, view = null) {
   const x0 = DEVICE_AT[form];
   const out = [];
   if (form === 'phone') {
@@ -2344,17 +2978,23 @@ function deviceSvg(form) {
       `<path class="bench-screen" d="${k.planOutline({ ...scr, r: 3 }, 3.2, P, 4).replace(/Z?$/, 'Z')}"/>`,
     );
     out.push(L(k.planOutline({ ...scr, r: 3 }, 3.2, P, 4), { tone: 'lo' }));
-    // Chat bubbles on the screen, lying on its top face.
-    const bubbles = [
-      [scr.x + 3, scr.y + 8, 18, 7],
-      [scr.x + scr.w - 21, scr.y + 20, 18, 5],
-      [scr.x + 3, scr.y + 30, 22, 9],
-    ];
-    for (const [bx, by, bw, bd] of bubbles) {
-      const plan = { x: bx, y: by, w: bw, d: bd, r: 1.6 };
+    if (view)
       out.push(
-        `<path class="bench-screen-ink" d="${k.planOutline(plan, 3.25, P, 3).replace(/Z?$/, 'Z')}"/>`,
+        `<g transform="${topPlane(3.3)}">${screenView(scr.x + 2.4, scr.y + 4, scr.w - 4.8, scr.d - 10, view, topPlane(3.3))}</g>`,
       );
+    else {
+      // Chat bubbles on the screen, lying on its top face.
+      const bubbles = [
+        [scr.x + 3, scr.y + 8, 18, 7],
+        [scr.x + scr.w - 21, scr.y + 20, 18, 5],
+        [scr.x + 3, scr.y + 30, 22, 9],
+      ];
+      for (const [bx, by, bw, bd] of bubbles) {
+        const plan = { x: bx, y: by, w: bw, d: bd, r: 1.6 };
+        out.push(
+          `<path class="bench-screen-ink" d="${k.planOutline(plan, 3.25, P, 3).replace(/Z?$/, 'Z')}"/>`,
+        );
+      }
     }
     out.push(D([at([body.x + body.w / 2, body.y + body.d - 3.2, 3.3])], { size: 0.6, tone: 'hi' }));
     return out.join('');
@@ -2383,7 +3023,7 @@ function deviceSvg(form) {
     );
     const lid = { x: base.x, y: base.y - 4, w: base.w, d: 3, r: 1 };
     out.push(S(slab(lid, 0.6, 50, 2, 0.4), { tone: 'mid' }));
-    out.push(chatFace(lid.y + lid.d, lid.x + 4, lid.w - 8, 6, 47));
+    out.push(chatFace(lid.y + lid.d, lid.x + 4, lid.w - 8, 6, 47, view));
     return out.join('');
   }
   // desktop: a monitor on a stand and a tower beside it
@@ -2403,7 +3043,7 @@ function deviceSvg(form) {
   out.push(S(slab({ x: x0 + 25, y: -22, w: 8, d: 5, r: 1 }, 2, 18, 2, 0.3), { tone: 'mid' }));
   const scr = { x: x0 - 6, y: -18, w: 70, d: 5, r: 1.2 };
   out.push(S(slab(scr, 14, 40, 3, 0.6), { tone: 'mid' }));
-  out.push(chatFace(scr.y + scr.d, scr.x + 3, scr.w - 6, 17, 51));
+  out.push(chatFace(scr.y + scr.d, scr.x + 3, scr.w - 6, 17, 51, view));
   return out.join('');
 }
 
@@ -2424,14 +3064,40 @@ function flowLine(s) {
   );
 }
 function flowLabel(s) {
-  const lines = wrapWords(s.privacy ?? '', 30, 3);
-  if (!lines.length) return '';
-  const plan = { ...FLOW_LABEL, d: 5 + lines.length * 7.8 };
+  // A label stands alone: it starts with a capital ("Not checked: …"), as the reply's does.
+  const cap = (t) => String(t ?? '').replace(/^[a-z]/, (ch) => ch.toUpperCase());
+  const text = cap(s.privacy);
+  // The traffic on the link and where it stands against the plan's limits (N-3) follow it in
+  // the callout; the static figure's plate keeps the privacy words alone.
+  const said = [text, cap(s.usage)].filter(Boolean);
+  const lines = wrapWords(text, 30, 3);
+  if (!said.length || (!lines.length && !calloutsOn())) return '';
+  const plan = { ...FLOW_LABEL, d: 5 + Math.max(lines.length, 1) * 7.8 };
   const out = [S(slab(plan, 0, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
   out.push(L(k.planOutline(k.insetPlan(plan, 1.4), 0.9, P, 2), { tone: 'faint' }));
+  if (calloutsOn()) {
+    // A tag of one or two lines: the head of each statement (before its ":" or ";"), the
+    // privacy first; the whole of both is the plan's in the rail and the key's on phones. A head
+    // cut inside a bracket ("by default (paid tier; …)") ends before it: brackets stay whole.
+    const head = (t) => {
+      const h = String(t)
+        .split(/[:;]| · /)[0]
+        .trim();
+      const open = h.lastIndexOf('(');
+      return open > h.lastIndexOf(')') ? h.slice(0, open).trim() : h;
+    };
+    const first = wrapWords(head(text), 34, 2);
+    const tag =
+      first.length > 1 || !s.usage ? first : [...first, ...wrapWords(head(cap(s.usage)), 34, 1)];
+    return `<g data-accent-for="route">${out.join('')}${callout(
+      at([plan.x + plan.w / 2, plan.y + plan.d / 2, 0.9]),
+      tag,
+      { key: said.join('. ') },
+    )}</g>`;
+  }
   lines.forEach((t, i) =>
     out.push(
-      k.faceTextSvg(`${topPlane(0.9)} translate(${plan.x + 4} ${plan.y + 8.4 + i * 7.8})`, t, {
+      faceText(`${topPlane(0.9)} translate(${plan.x + 4} ${plan.y + 8.4 + i * 7.8})`, t, {
         size: 6,
         tone: 'hi',
       }),
@@ -2440,9 +3106,40 @@ function flowLabel(s) {
   return `<g data-accent-for="route">${out.join('')}</g>`;
 }
 
-function routeBench(c, s, frame) {
-  if (s.kind === 'rack') return rackBench(c, s, frame);
-  if (s.kind === 'hybrid') return hybridBench(c, s, frame);
+/** Seats of a team plan as people standing in front of your device (ten at most drawn). */
+const SEATS_DRAWN = 10;
+function seatRow(s) {
+  const n = s.seats;
+  const drawn = Math.min(n, SEATS_DRAWN);
+  const x0 = DEVICE_AT[s.form] - 4;
+  const spots = Array.from({ length: drawn }, (_, i) => [
+    x0 + 6 + (i % 5) * 14,
+    34 + Math.floor(i / 5) * 12,
+  ]);
+  const out = [];
+  for (const [x, y] of byDepth(spots)) {
+    out.push(S(k.cylinder(x, y, 3.6, 0, 1.2, P, 20), { tone: 'mid' }));
+    out.push(
+      `<g data-accent-for="seats">${S(k.cylinder(x, y, 2.5, 1.2, 6.4, P, 20), { tone: 'hi', crease: 'lo' })}` +
+        `${S(k.cylinder(x, y, 2.1, 8.4, 3.4, P, 20, 0.6), { tone: 'hi', crease: 'lo' })}</g>`,
+    );
+  }
+  out.push(
+    plateAt({ x: x0, y: 57, w: 72, d: 11, r: 1 }, 0, [
+      n > drawn ? `${n} SEATS · ${drawn} DRAWN` : `${n} SEATS`,
+    ]),
+  );
+  return out.join('');
+}
+
+/** What the device's screen shows on this route: the app's tile, or the code that calls it. */
+const screenOf = (s) =>
+  s.screen === 'app'
+    ? { kind: 'app', title: s.cand?.title ?? null, price: s.price, chosen: s.chosen }
+    : { kind: 'code', model: s.model };
+
+function* routeBench(c, s, frame) {
+  if (s.kind === 'hybrid') return yield* hybridBench(c, s, frame);
   setDepth(0);
   P = frame;
   cellHulls = [];
@@ -2452,12 +3149,20 @@ function routeBench(c, s, frame) {
   const add = (key, order, svg) => parts.push({ key, order, svg });
   add('bench', 0, bench(c, [true, Boolean(s.cand), c.values?.device != null]));
   const id = s.cand?.key ?? '-';
-  if (s.rental) add(`board:rent:${id}`, 10, rentedServer(c, s));
-  else add(`cloud:${s.route}:${id}`, 10, datacenter(s));
+  if (s.rental) {
+    add(`board:rent:${id}`, 10, rentedServer(c, s));
+    add('meter', 12, meterSvg(s));
+  } else if (s.route === 'assistant_app')
+    add(`cloud:${s.route}:${id}`, 10, datacenter(s) + whereSign(s.where));
+  else add(`endpoint:${s.route}:${id}`, 10, endpointSvg(s) + whereSign(s.where));
+  yield;
   add(`tag:${s.route}:${id}`, 11, tagPlate(sceneTag(s)));
-  add(`device:${s.form}`, 20, deviceSvg(s.form));
+  add(`device:${s.form}`, 20, deviceSvg(s.form, screenOf(s)));
+  yield;
+  if (s.seats) add('seats', 21, seatRow(s));
   add(`flow:${s.form}`, 5, flowLine(s));
-  if (s.privacy) add(`flowlabel:${id}`, 6, flowLabel(s));
+  if (s.privacy || s.usage) add(`flowlabel:${id}:${s.usage ?? ''}`, 6, flowLabel(s));
+  if (CALLOUTS.length && calloutsDrawn()) add('callouts', 99, calloutsSvg());
   parts.sort((a, b) => a.order - b.order);
   return { parts, shuttles: [], bays: routeBays(s), extra: 0 };
 }
@@ -2500,23 +3205,42 @@ function routeBays(s) {
   return bays;
 }
 
-/** Text alternative for a route scene. */
+/** Text alternative for a route scene: what each drawn part says. */
 export function describeScene(s) {
   if (s.kind === 'rack') return describeRack(s);
   if (s.kind === 'hybrid') return describeHybrid(s);
-  const where = s.rental
-    ? `a rented GPU server (${sceneTag(s).join(', ')})`
-    : `${s.cand ? `${s.cand.title} from ${s.operator ?? 'an unknown operator'}` : `${/^[aeiou]/i.test(s.routeWord) ? 'an' : 'a'} ${s.routeWord} not chosen yet`} in a datacenter`;
-  return `Your setup: ${s.deviceWord} connected to ${where}. Where your data goes: ${s.privacy ?? 'unknown until a candidate is chosen'}.`;
+  const op = s.operator ?? 'an unknown operator';
+  const where = s.where.join(' ').toLowerCase();
+  let what;
+  if (s.rental)
+    what = `a rented GPU server (${sceneTag(s).join(', ')}); its meter reads ${meterLines(s.rental, s.chosen).join(', ').toLowerCase()}`;
+  else if (s.route === 'assistant_app')
+    what = s.cand
+      ? `${s.cand.title}: its app tile on your screen${s.price ? ` (${s.price})` : ''}, served from ${op}'s datacenter; sign: ${where}`
+      : `an assistant app not chosen yet: an empty tile on your screen and an unnamed datacenter`;
+  else
+    what = s.cand
+      ? `code on your screen calling ${s.route === 'model_api' ? `${s.cand.title}, ${op}'s model API` : `${s.model ?? 'a model'} at ${s.cand.title}`}` +
+        `${s.route === 'hosted_weights' ? `, its open weights${s.quant ? ` (${s.quant})` : ''} in the provider's server` : ''}` +
+        `; token prices ${s.rates ? s.rates.join(' ') : 'not listed'}; sign: ${where}`
+      : `code on your screen calling ${s.model ?? 'a model'} at ${/^[aeiou]/i.test(s.routeWord) ? 'an' : 'a'} ${s.routeWord} not chosen yet`;
+  const seats = s.seats
+    ? ` ${s.seats} seats, drawn as people in front of your device${s.seats > SEATS_DRAWN ? ` (${SEATS_DRAWN} drawn)` : ''}.`
+    : '';
+  const usage = s.usage ? ` On the link: ${s.usage}.` : '';
+  return `Your setup: ${s.deviceWord} connected to ${what}.${seats} Where your data goes: ${s.privacy ?? 'unknown until a candidate is chosen'}.${usage}`;
 }
 
-// ---------- servers you run: a rack in a room, and the split across two ways ----------
-// own_server and buy_or_colo: the servers stand in racks on a raised floor, one unit per node; a
-// spare node is drawn dashed (outline only). In front, the count tag and the facility strip (IT
-// power × PUE × the tariff's price); beside it, a sign saying on site or colocation (quote
-// required, with the market reference as a reference). Hybrid: each leg's scene, scaled down,
-// joined to your device by its own data-flow line labelled with its data and share. Legs never
-// connect to each other: no fallback is allowed, so no line is drawn between them.
+// ---------- servers you run: the machine on your site or in a colocation rack; the split ----------
+// own_server and buy_or_colo draw the machine itself, as the own route does (its board, GPUs and
+// memory cells; several nodes as identical machines side by side, a spare one faded), with the
+// facility at the back: the mains feed from the site and the power strip every node plugs into,
+// called out with the power line (IT power × PUE × the tariff's price, and the month). In
+// colocation (quote required, the market reference as a reference) a rack cage stands around the
+// machines. Hybrid: each leg's own drawing, scaled down (the machine of a leg you run; the
+// endpoint, the app's datacenter or the rented server of the others), joined to your device by
+// its own data-flow line labelled with its data and share. Legs never connect to each other: no
+// fallback is allowed, so no line is drawn between them.
 
 /** A rack scene's servers: the node count (spare included), the spare, the server and engine. */
 function rackOf(c, cand) {
@@ -2533,23 +3257,133 @@ function rackOf(c, cand) {
   };
 }
 
+/**
+ * Machines a server scene draws one by one, as the machine itself (its board, cards and memory
+ * cells); more than that, and servers to buy (which stand in racks), are drawn as nodes (nodesSvg).
+ */
+const NODES_DETAILED = 4;
+
+/**
+ * A system's machine from its own GPU and memory facts, when the catalog has no machine for it: a
+ * server of its GPUs with the memory split evenly between them, or one accelerator holding all of
+ * it. null when either fact is not published, or there are more GPUs than one chassis drawing holds.
+ */
+function factMachine(cand) {
+  const gpus = Number(factOf(cand, 'gpus')?.value) || null;
+  const gb = Number(factOf(cand, 'memory')?.value) || null;
+  if (!gpus || !gb || gpus > 8) return null;
+  const base = {
+    id: cand.key,
+    label: cand.title,
+    short: cand.title,
+    countUnit: 'machine',
+    machines: 1,
+    ramGb: null,
+    capacityGb: gb,
+    memoryWord: 'accelerator memory',
+  };
+  return gpus > 1
+    ? { ...base, word: 'server', memory: 'dedicated', gpus, gpusPerMachine: gpus, split: 'tensor' }
+    : { ...base, word: 'system', drawing: 'box', memory: 'unified', gpuShare: 1, gpus: 1 };
+}
+
+/** Machines for `nodes` builds of `hw` (a build of several identical machines counts each one). */
+const machinesFor = (hw, nodes) =>
+  Math.max(1, nodes ?? 1) * (hw.countUnit === 'machine' ? (hw.machines ?? 1) : 1);
+
+/**
+ * Whether a server stands in a rack: its system states rack units, or it is a multi-GPU server
+ * (not a unified-memory box, a laptop or a desktop with one card).
+ */
+const rackMounted = (hw, cand) =>
+  Number(factOf(cand, 'rackUnits')?.value) > 0 ||
+  ((hw.gpusPerMachine ?? (hw.countUnit === 'machine' ? hw.gpus : 1) ?? 1) > 1 &&
+    hw.memory !== 'unified' &&
+    hw.drawing !== 'laptop');
+
+/**
+ * What a server route draws, as a context the own route's figure takes: `hw` the machine each
+ * node is (several nodes: that many identical machines, `spare` the faded one) and no route of its
+ * own; `nodes` how many machines stand there, all of them drawn: { n, compact (drawn as nodes in
+ * racks or rows, not machine by machine), rack (rack servers), spare }. Your own servers: the
+ * machine chosen, as many as counted, with its model, engine and use; servers to buy: the system's
+ * catalog machine, else one from its own facts, for every node the load needs (no version, engine
+ * or use is chosen on that route); no machine while none is known.
+ */
+function machineContext(c, route, cand, rack) {
+  const own = route === 'own_server' || route === 'own_device';
+  const hw = own ? (c.hw ?? null) : cand ? (cand.machine ?? factMachine(cand)) : null;
+  const base = own
+    ? { ...c, route: null, nodes: null }
+    : {
+        ...c,
+        route: null,
+        nodes: null,
+        hw: null,
+        chosen: null,
+        deployments: null,
+        engine: null,
+        values: { ...c.values, hw: hw?.id ?? null },
+      };
+  if (!hw) return base;
+  const n = own
+    ? hw.countUnit === 'machine'
+      ? Math.max(1, hw.machines ?? 1)
+      : 1
+    : machinesFor(hw, rack.nodes);
+  const nodes = {
+    n,
+    compact: route === 'buy_or_colo' || n > NODES_DETAILED,
+    rack: rackMounted(hw, cand),
+    spare: n > 1 && rack.spare > 0,
+  };
+  // One machine: as chosen (its own count step still applies on your own servers).
+  if (n <= 1) return { ...base, nodes, hw: own ? hw : { ...hw, countMax: 1 } };
+  const perMachine = hw.gpusPerMachine ?? hw.gpus ?? 1;
+  return {
+    ...base,
+    nodes,
+    hw: {
+      ...hw,
+      countUnit: 'machine',
+      machines: n,
+      ...(perMachine > 1 ? { gpusPerMachine: perMachine } : {}),
+      // The machines are the nodes the load needs, not a count to change on the bench.
+      countMax: 1,
+      spare: nodes.spare ? n - 1 : null,
+    },
+  };
+}
+
+/** What each node is, in words: its machine and memory (GPUs × their memory, system RAM). */
+export function machineWords(hw, name = hw?.short, { ram = true } = {}) {
+  if (!hw) return null;
+  const gb = (n) => (n > 0 ? `${gb1(n)} GB` : 'size not published');
+  let mem;
+  if (hw.memory === 'unified') mem = `${gb(hw.capacityGb)} ${hw.memoryWord ?? 'unified memory'}`;
+  else {
+    const gpus = hw.gpusPerMachine ?? hw.gpus ?? 1;
+    mem = `${gpus > 1 ? `${gpus} × ` : ''}${gb(cardsOf(hw).perGb)} ${hw.memoryWord ?? 'VRAM'}`;
+  }
+  return `${name}: ${mem}${ram && hw.ramGb != null ? ` + ${gb1(hw.ramGb)} GB RAM` : ''}`;
+}
+
 function rackScene(c) {
   const route = c.route;
   const list = c.shortlist ?? [];
   const cand = c.candidate ?? list.find((x) => x.route === route) ?? null;
-  const device = c.values?.device ?? null;
   const fac = cand?.facility ?? c.facility ?? null;
   const facility = facilityText(fac);
+  const rack = rackOf(c, cand);
   return {
     route,
     kind: 'rack',
     routeWord: ROUTE_WORD[route],
-    form: DEVICE_FORM[device] ?? 'laptop',
-    deviceWord: DEVICE_WORD[DEVICE_FORM[device] ?? 'unknown'],
-    deviceKnown: device != null,
+    ...deviceOf(c),
     cand,
     chosen: Boolean(c.candidate),
-    rack: rackOf(c, cand),
+    rack,
+    machine: machineContext(c, route, c.candidate ?? null, rack),
     facility,
     // On site (own_server, or colo stated false), colocation, or not decided yet.
     colo: fac?.colo ?? (route === 'own_server' ? false : null),
@@ -2559,18 +3393,28 @@ function rackScene(c) {
 }
 
 function hybridScene(c) {
-  const device = c.values?.device ?? null;
   const legs = (c.legs ?? []).map((leg, i) => {
     const cand = leg.candidate ?? null;
     const local = RACK_ROUTES.has(leg.route) || leg.route === 'own_device';
+    const rack = local ? rackOf(c, cand) : null;
     return {
       key: leg.key ?? `leg${i}`,
       route: leg.route ?? null,
       routeWord: ROUTE_WORD[leg.route] ?? 'way not chosen',
       cand,
       local,
-      rack: local ? rackOf(c, cand) : null,
+      rack,
+      machine: local ? machineContext(c, leg.route, cand, rack) : null,
+      rates: leg.route === 'model_api' || leg.route === 'hosted_weights' ? rateLines(cand) : null,
       share: shareText(leg.share),
+      // The stated share as a fraction (0..1), or null: legs and their flows are sized by it.
+      pct:
+        leg.share == null || !Number.isFinite(Number(leg.share))
+          ? null
+          : Math.min(
+              1,
+              Math.max(0, Number(leg.share) > 1 ? Number(leg.share) / 100 : Number(leg.share)),
+            ),
       data: dataClassWord(leg.dataClass),
       blocked: leg.blocked ?? null,
       unconfirmed: leg.unconfirmed ?? false,
@@ -2581,9 +3425,7 @@ function hybridScene(c) {
     route: 'hybrid',
     kind: 'hybrid',
     routeWord: ROUTE_WORD.hybrid,
-    form: DEVICE_FORM[device] ?? 'laptop',
-    deviceWord: DEVICE_WORD[DEVICE_FORM[device] ?? 'unknown'],
-    deviceKnown: device != null,
+    ...deviceOf(c),
     legs,
     blockedReason: c.legsBlockedReason ?? null,
     total: c.hybridTotal ?? null,
@@ -2594,178 +3436,251 @@ function hybridScene(c) {
   };
 }
 
-// Where the rack scene stands (world units).
-const ROOM = { x: -200, y: -92, w: 296, d: 110, r: 3 };
-const RACK = { w: 58, d: 66, pitch: 66, base: 4, unitH: 9, step: 11, per: 5, racks: 4 };
-const RACK_TAG = { x: -200, y: 22, w: 190, d: 20, r: 1.4 };
-const FAC_STRIP = { x: -200, y: 46, w: 400, d: 20, r: 1.4 };
-const SIGN = { x: 108, y: -24, w: 88, d: 4, r: 0.8 };
-const SIGN_H = 46;
-const rackTop = () => RACK.base + RACK.per * RACK.step + 1.2;
-
-/** The units of a rack scene, rack by rack: the last node is the spare when there is one. */
-function unitsOf(rack) {
-  const max = RACK.per * RACK.racks;
-  const n = Math.min(rack.nodes ?? 0, max);
-  const units = Array.from({ length: n }, (_, i) => ({ spare: rack.spare > 0 && i === n - 1 }));
-  const racks = [];
-  for (let i = 0; i < Math.max(1, Math.ceil(n / RACK.per)); i++)
-    racks.push(units.slice(i * RACK.per, (i + 1) * RACK.per));
-  return { racks, hidden: Math.max(0, (rack.nodes ?? 0) - max) };
+/** One machine of a server scene or a leg, as the own route draws it. */
+function machineBody(c, opts) {
+  const hw = c.hw;
+  if (hw.drawing === 'phone') return phoneBody(c);
+  if (hw.memory === 'unified') return unifiedBoard(c, opts);
+  if ((hw.gpusPerMachine ?? 1) > 1 || (hw.countUnit === 'gpu' && hw.gpus > 1))
+    return serverUnit(c, opts);
+  return towerUnit(c, opts);
 }
 
-/** One rack: plinth, back posts, its units bottom to top (a spare dashed), front posts, cap. */
-function rackSvg(plan, units, { unknown = false } = {}) {
-  const out = [`<path class="iso-halo" d="${k.haloOf(plan, 0, rackTop() + 2, P)}"/>`];
-  out.push(S(slab(plan, 0, RACK.base, 3, 0.4), { tone: 'mid' }));
-  const top = rackTop();
-  const post = ([x, y]) => k.pathOf([at([x, y, RACK.base]), at([x, y, top])]);
-  const [x0, y0, x1, y1] = [plan.x + 1, plan.y + 1, plan.x + plan.w - 1, plan.y + plan.d - 1];
-  out.push(L(post([x0, y0]) + post([x1, y0]), { tone: 'faint' }));
-  const inner = { x: plan.x + 3, y: plan.y + 3, w: plan.w - 6, d: plan.d - 6, r: 1 };
-  const face = inner.y + inner.d;
-  units.forEach((u, j) => {
-    const z = RACK.base + 0.6 + j * RACK.step;
-    if (u.spare) {
-      const g = slab(inner, z, RACK.unitH, 3, 0);
-      out.push(`<path class="bench-spare" d="${g.fill}"/>`);
-      out.push(`<g data-accent-for="spare">${L(g.outline, { tone: 'hi', dashed: true })}</g>`);
-      out.push(
-        k.faceTextSvg(`${frontPlane(face)} translate(${inner.x + 4} ${-(z + 2.4)})`, 'SPARE', {
-          size: 4.2,
-          tone: 'hi',
-        }),
+/**
+ * A one-GPU machine drawn whole (board, RAM and card) as one of several: its memory cells count
+ * as its own unit's, and only the first one calls out its RAM.
+ */
+function towerUnit(c, { unit = 0 } = {}) {
+  const hulls = cellHulls.length;
+  const said = CALLOUTS.length;
+  const out = [motherboard(c)];
+  if (c.hw.ramGb != null) out.push(dimms(c));
+  if (unit > 0) CALLOUTS.length = said;
+  out.push(gpuCard(c, 0, 1));
+  for (const h of cellHulls.slice(hulls)) h.unit = unit;
+  return out.join('');
+}
+
+/** Where a system is known by name only: its outline, dashed (what it holds is not published). */
+function ghostMachine() {
+  return `<g class="bench-ghost" data-accent-for="route">${L(slab(SERVER, 0, SERVER_H, 3, 0).outline, { tone: 'lo', dashed: true })}</g>`;
+}
+
+// ---------- nodes: servers in racks, machines in rows ----------
+// Servers to buy, and more machines than are drawn one by one (NODES_DETAILED), stand as nodes,
+// every one of them (`data-node`, the spare faded): rack servers stacked in cabinets, other
+// machines as boxes in rows on the bench. A schematic: it claims no rack height and no number of
+// servers a real cabinet takes, only how many nodes there are.
+
+/** Nodes stacked in one drawn cabinet at most. */
+const CAB_NODES = 8;
+const CAB_H = 50;
+const NODE_GAP = 0.8;
+
+/**
+ * Where `n` nodes stand in `zone`: `cabs` ({ plan, nodes: [{ i, z, h }] stacked bottom up, the
+ * first cabinets holding one more when they do not share evenly}) for rack servers, else `boxes`
+ * ({ i, plan, h }) in rows; `top` the height of the tallest.
+ */
+export function nodePlaces({ n, rack }, zone = BOARD_ZONE) {
+  const inner = k.insetPlan(zone, 4);
+  // `count` cells `ratio` deep for each unit wide, as large as fit (at most `most` wide), centred.
+  const grid = (count, ratio, gap, most) => {
+    let best = null;
+    for (let cols = 1; cols <= count; cols++) {
+      const rows = Math.ceil(count / cols);
+      const w = Math.min(
+        most,
+        (inner.w - (cols - 1) * gap) / cols,
+        (inner.d - (rows - 1) * gap) / rows / ratio,
       );
-      return;
+      if (!best || w > best.w + 1e-9) best = { cols, rows, w };
     }
-    out.push(
-      `<g data-accent-for="route">${S(slab(inner, z, RACK.unitH, 3, 0.4), { tone: 'hi', crease: 'lo' })}</g>`,
-    );
-    out.push(
-      `<g transform="${frontPlane(face)}">${L(
-        `M${fx(inner.x + 4)} ${fx(-(z + RACK.unitH / 2))}h${fx(inner.w - 16)}`,
-        { tone: 'lo' },
-      )}</g>`,
-    );
-    out.push(
-      D(
-        [
-          at([inner.x + inner.w - 6, face, z + RACK.unitH / 2]),
-          at([inner.x + inner.w - 9, face, z + RACK.unitH / 2]),
-        ],
-        { size: 0.55, tone: 'hi', pulse: true },
-      ),
-    );
+    const { cols, rows, w } = best;
+    const d = w * ratio;
+    const x0 = inner.x + (inner.w - (cols * w + (cols - 1) * gap)) / 2;
+    const y0 = inner.y + (inner.d - (rows * d + (rows - 1) * gap)) / 2;
+    return Array.from({ length: count }, (_, j) => ({
+      x: x0 + (j % cols) * (w + gap),
+      y: y0 + Math.floor(j / cols) * (d + gap),
+      w,
+      d,
+      r: Math.min(1.2, w / 10),
+    }));
+  };
+  if (rack) {
+    const count = Math.ceil(n / CAB_NODES);
+    const per = Math.ceil(n / count);
+    const h = Math.min(10, (CAB_H - 8 - per * NODE_GAP) / per);
+    // As tall as its nodes need (a few servers stand in a low cabinet), at most CAB_H.
+    const tall = Math.min(CAB_H, 2 + NODE_GAP + per * (h + NODE_GAP) + 6);
+    let i = 0;
+    const cabs = grid(count, 1.15, 6, 40).map((plan, j) => ({
+      plan,
+      h: tall,
+      nodes: Array.from({ length: Math.floor(n / count) + (j < n % count ? 1 : 0) }, (_, q) => ({
+        i: i++,
+        z: 2 + NODE_GAP + q * (h + NODE_GAP),
+        h,
+      })),
+    }));
+    return { cabs, boxes: null, top: tall };
+  }
+  const boxes = grid(n, 1, 4, 44).map((cell, i) => {
+    const s = cell.w * 0.8;
+    return {
+      i,
+      plan: { x: cell.x + (cell.w - s) / 2, y: cell.y + (cell.d - s) / 2, w: s, d: s, r: s / 10 },
+      h: s * 0.42,
+    };
   });
-  if (unknown)
+  return { cabs: null, boxes, top: boxes[0]?.h ?? 0 };
+}
+
+/** One drawn cabinet: plinth, four posts and a top frame, its nodes stacked between them. */
+function rackCabinet({ plan, h: tall, nodes }, node) {
+  const { x, y, w, d } = plan;
+  const post = (px, py) =>
+    S(slab({ x: px, y: py, w: 1.8, d: 1.8, r: 0.3 }, 0, tall, 2), { tone: 'mid' });
+  const out = [`<path class="iso-halo" d="${k.haloOf(plan, 0, tall, P)}"/>`];
+  out.push(S(slab(plan, 0, 2, 3, 0.3), { tone: 'mid', crease: 'lo' }));
+  out.push(post(x, y), post(x + w - 1.8, y));
+  const np = { x: x + 2.2, y: y + 2.2, w: w - 4.4, d: d - 3.2, r: 0.4 };
+  const face = np.y + np.d;
+  for (const nd of nodes) {
+    const zc = nd.z + nd.h / 2;
     out.push(
-      k.faceTextSvg(
-        `${frontPlane(face)} translate(${inner.x + 4} ${-(RACK.base + 12)})`,
-        'COUNT UNKNOWN',
-        { size: 4.2, tone: 'mid' },
+      node(
+        nd.i,
+        S(slab(np, nd.z, nd.h, 2, 0.25), { tone: 'hi', crease: 'lo' }) +
+          `<g transform="${frontPlane(face)}">${L(`M${fx(np.x + 2)} ${fx(-zc)}h${fx(np.w * 0.55)}`, { tone: 'lo' })}</g>` +
+          D([at([np.x + np.w - 3, face, zc])], { size: 0.5, tone: 'hi' }),
       ),
     );
-  out.push(L(post([x0, y1]) + post([x1, y1]), { tone: 'lo' }));
-  out.push(S(slab(plan, top, 2, 3, 0.4), { tone: 'mid' }));
+  }
+  out.push(post(x, y + d - 1.8), post(x + w - 1.8, y + d - 1.8));
+  out.push(L(k.planOutline(plan, tall, P, 2), { tone: 'lo' }));
   return out.join('');
 }
 
-/** The racks of a scene starting at (x, y), back to front, as keyed parts. */
-function racksParts(rack, at0, add, keyBase) {
-  const { racks } = unitsOf(rack);
-  const plans = racks.map((units, i) => ({
-    plan: { x: at0[0] + i * RACK.pitch, y: at0[1], w: RACK.w, d: RACK.d, r: 1.2 },
-    units,
-    i,
-  }));
-  [...plans]
-    .sort((a, b) => depth2([a.plan.x, a.plan.y]) - depth2([b.plan.x, b.plan.y]))
-    .forEach(({ plan, units, i }, rank) =>
-      add(
-        `${keyBase}:${i}:${units.map((u) => (u.spare ? 's' : 'n')).join('')}`,
-        10 + rank * 0.01,
-        rackSvg(plan, units, { unknown: rack.nodes == null }),
-      ),
-    );
-  return plans.map((p) => p.plan);
-}
-
-/** A plate lying on the bench with engraved lines (upper case, cut to fit). */
-function platePart(plan, lines, { size = 5.6, accent = '' } = {}) {
-  const per = Math.max(8, Math.floor((plan.w - 8) / (size * 0.62)));
-  const out = [S(slab(plan, 0, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
-  out.push(L(k.planOutline(k.insetPlan(plan, 1.6), 0.9, P, 2), { tone: 'faint' }));
-  lines.forEach((t, i) =>
-    out.push(
-      k.faceTextSvg(
-        `${topPlane(0.9)} translate(${plan.x + 5} ${plan.y + 8 + i * (size + 2)})`,
-        wrapWords(String(t).toUpperCase(), per, 1)[0] ?? '',
-        { size, tone: i === 0 ? 'hi' : 'mid' },
-      ),
-    ),
+/** One machine standing as a node in a row: a box with a status light on its front. */
+function nodeBox({ plan, h }) {
+  const face = plan.y + plan.d;
+  return (
+    `<path class="iso-halo" d="${k.haloOf(plan, 0, h, P)}"/>` +
+    S(slab(plan, 0, h, 3, 0.4), { tone: 'hi', crease: 'lo' }) +
+    `<g transform="${frontPlane(face)}">${L(`M${fx(plan.x + plan.w * 0.15)} ${fx(-h / 2)}h${fx(plan.w * 0.5)}`, { tone: 'lo' })}</g>` +
+    D([at([plan.x + plan.w * 0.85, face, h / 2])], { size: 0.5, tone: 'hi' })
   );
-  return accent ? `<g data-accent-for="${accent}">${out.join('')}</g>` : out.join('');
 }
 
-/** The raised floor of the room, with its tile grid. */
-function roomFloor(plan) {
-  const out = [`<path class="iso-halo" d="${k.haloOf(plan, 0, 3, P)}"/>`];
-  out.push(S(slab(plan, 0, 3, 4, 0.5), { tone: 'mid' }));
-  const tiles = [];
-  for (let x = plan.x + 24; x < plan.x + plan.w - 2; x += 24)
-    tiles.push(k.lineOnTop([x, plan.y + 2], [x, plan.y + plan.d - 2], 3, P));
-  for (let y = plan.y + 24; y < plan.y + plan.d - 2; y += 24)
-    tiles.push(k.lineOnTop([plan.x + 2, y], [plan.x + plan.w - 2, y], 3, P));
-  out.push(L(tiles.join(''), { tone: 'faint' }));
-  return out.join('');
+/** Every node (`nodes`: machineContext's) in `zone`, back to front; the spare faded. */
+function nodesSvg(nodes, zone = BOARD_ZONE) {
+  const lay = nodePlaces(nodes, zone);
+  const spareAt = nodes.spare ? nodes.n - 1 : -1;
+  const node = (i, svg) =>
+    i === spareAt
+      ? `<g data-node="${i}" class="bench-spare-unit" data-accent-for="spare">${svg}</g>`
+      : `<g data-node="${i}" data-accent-for="count">${svg}</g>`;
+  const back = (a, b) =>
+    depth2([a.plan.x + a.plan.w / 2, a.plan.y + a.plan.d / 2]) -
+    depth2([b.plan.x + b.plan.w / 2, b.plan.y + b.plan.d / 2]);
+  if (lay.cabs)
+    return [...lay.cabs]
+      .sort(back)
+      .map((cab) => rackCabinet(cab, node))
+      .join('');
+  return [...lay.boxes]
+    .sort(back)
+    .map((b) => node(b.i, nodeBox(b)))
+    .join('');
 }
 
-/** The sign beside the room: on site, colocation (quote required, market reference) or open. */
-function signLines(s) {
-  if (s.colo === true)
-    return [
-      'COLOCATION',
-      'QUOTE REQUIRED',
-      'MARKET REFERENCE',
-      s.facility?.coloRate ?? 'UNKNOWN',
-      '(NOT A QUOTE)',
-    ];
-  if (s.colo === false) return ['ON YOUR SITE', 'YOUR POWER', 'AND COOLING'];
-  return ['ON SITE OR', 'COLOCATION:', 'NOT DECIDED'];
-}
-function signSvg(s) {
-  const foot = (x) => S(slab({ x, y: SIGN.y - 2, w: 6, d: 8, r: 1 }, 0, 4, 3), { tone: 'mid' });
-  const out = [foot(SIGN.x + 10), foot(SIGN.x + SIGN.w - 16)];
-  out.push(
-    `<g data-accent-for="colo">${S(slab(SIGN, 4, SIGN_H, 3, 0.4), { tone: 'hi', crease: 'lo' })}</g>`,
+/** Where servers are still to be picked: an empty cabinet, dashed, with its shelves dashed. */
+function ghostRack() {
+  const { plan } = nodePlaces({ n: 1, rack: true }).cabs[0];
+  const shelves = [];
+  for (let z = 10; z < CAB_H - 4; z += 10)
+    shelves.push(`M${fx(plan.x + 3)} ${fx(-z)}h${fx(plan.w - 6)}`);
+  return (
+    `<g class="bench-ghost" data-accent-for="route">${L(slab(plan, 0, CAB_H, 2, 0).outline, { tone: 'mid', dashed: true })}` +
+    `<g transform="${frontPlane(plan.y + plan.d)}">${L(shelves.join(''), { tone: 'lo', dashed: true })}</g></g>`
   );
-  const face = SIGN.y + SIGN.d;
-  signLines(s)
-    .slice(0, 6)
-    .forEach((t, i) =>
-      out.push(
-        k.faceTextSvg(
-          `${frontPlane(face)} translate(${SIGN.x + 5} ${-(4 + SIGN_H - 8 - i * 7)})`,
-          String(t).toUpperCase(),
-          { size: 5, tone: i === 0 ? 'hi' : 'mid' },
-        ),
-      ),
-    );
-  return out.join('');
 }
 
-/** The count tag's two lines: servers (spare included and said), and what each one is. */
-export function rackTag(s) {
+/**
+ * The site's words: colocation (quote required, the market reference at its scale, else the
+ * published range at this load), your own site, or open.
+ */
+function siteLines(s) {
+  if (s.colo === true) {
+    const f = s.facility;
+    if (f?.coloRate)
+      return [
+        'COLOCATION: QUOTE REQUIRED',
+        `MARKET REFERENCE ${String(f.coloRate).toUpperCase()}`,
+        `${f.coloScope ? `${String(f.coloScope).toUpperCase()}, ` : ''}NOT A QUOTE`,
+      ];
+    if (f?.coloMonthly)
+      return [
+        'COLOCATION: QUOTE REQUIRED',
+        `PUBLISHED ${String(f.coloTier ?? 'rates').toUpperCase()}:`,
+        `${String(f.coloMonthly).toUpperCase()}, NOT A QUOTE`,
+      ];
+    return ['COLOCATION: QUOTE REQUIRED', 'NO PUBLISHED RATE', 'FOR THIS SIZE'];
+  }
+  if (s.colo === false) return ['ON YOUR OWN SITE:', 'YOUR POWER AND COOLING'];
+  return ['ON SITE OR COLOCATION:', 'NOT DECIDED'];
+}
+
+/**
+ * The power line, whole (wrapped short, never cut): IT power × PUE × price × hours, and the
+ * month; `key` the same in one line. The tariff and where it applies are in the strip's caption.
+ */
+function powerLines(s) {
+  const f = s.facility;
+  const [, month] = facilityLines(f);
+  const lines = f
+    ? [`power ${f.power} × PUE ${f.pue}`, `× ${f.rate} × ${f.hours}`, month]
+    : ['power, PUE and tariff not known yet', month];
+  return {
+    lines: lines.flatMap((t) => wrapWords(t.toUpperCase(), 26)),
+    key: (f ? [`${lines[0]} ${lines[1]}`, month] : lines).join(' · ').toUpperCase(),
+  };
+}
+
+/** Whether the drawing calls out the machine's RAM itself (a board with DIMMs, not a server). */
+const ramCalledOut = (hw) =>
+  hw?.memory === 'dedicated' && hw.ramGb != null && (hw.gpusPerMachine ?? 1) <= 1;
+
+/**
+ * The count tag's two lines: servers (every one drawn; the spare included and said), and what
+ * each one is. The count is the drawing's: the machines chosen, or the nodes the load needs.
+ */
+export function rackTag(s, { ram = true } = {}) {
   const r = s.rack;
-  if (r.nodes == null) return ['servers: count unknown', s.cand?.title ?? s.routeWord];
-  const what = [
-    r.perNode && r.server ? `${r.perNode} × ${r.server} each` : r.server,
-    r.engine,
-  ].filter(Boolean);
-  const { hidden } = unitsOf(r);
+  // Servers to buy before a system is picked: the shortlist is open, nothing is drawn as the pick.
+  if (s.route === 'buy_or_colo' && !s.chosen)
+    return ['servers not chosen yet', 'pick a system from the shortlist'];
+  const m = s.machine;
+  const hw = m?.hw ?? null;
+  // Your own servers before a setup is picked: the setups list is open.
+  if (s.route === 'own_server' && !hw)
+    return ['server count not known yet', 'pick a setup from the list'];
+  const n = m?.nodes?.n ?? r.nodes;
+  const name = s.route === 'buy_or_colo' ? (s.cand?.title ?? hw?.short) : hw?.short;
+  let what;
+  if (hw) what = `${machineWords(hw, name, { ram })}${(n ?? 1) > 1 ? ', each' : ''}`;
+  else if (s.cand) {
+    const gpus = Number(factOf(s.cand, 'gpus')?.value) || null;
+    const gb = Number(factOf(s.cand, 'memory')?.value) || null;
+    what = `${s.cand.title}: ${gpus ? `${gpus} GPU${gpus === 1 ? '' : 's'}` : 'GPU count not published'}, ${gb ? `${gb1(gb)} GB memory` : 'memory not published'}`;
+  } else what = r.perNode && r.server ? `${r.perNode} × ${r.server} each` : r.server;
   return [
-    `${r.nodes} ${r.nodes === 1 ? 'server' : 'servers'}${r.spare ? ', 1 spare (dashed)' : ''}${hidden ? `; ${hidden} not drawn` : ''}`,
-    what.join(' · ') || s.routeWord,
+    n == null
+      ? 'server count not known yet'
+      : `${n} ${n === 1 ? 'server' : 'servers'}${r.spare && n > 1 ? ', 1 spare (drawn faded)' : ''}`,
+    [what, r.engine].filter(Boolean).join(' · ') || s.routeWord,
   ];
 }
 
@@ -2780,41 +3695,144 @@ export function facilityLines(f) {
   ];
 }
 
-function rackBench(c, s, frame) {
-  setDepth(0);
-  P = frame;
-  cellHulls = [];
-  stations = [];
-  KINDS = FILL_KINDS;
-  const parts = [];
-  const add = (key, order, svg) => parts.push({ key, order, svg });
-  add('bench', 0, bench(c, [true, s.rack.nodes != null, s.facility != null]));
-  add('room', 2, roomFloor(ROOM));
-  const plans = racksParts(s.rack, [ROOM.x + 10, ROOM.y + 8], add, 'rack');
-  add(`racktag:${rackTag(s).join('|')}`, 11, platePart(RACK_TAG, rackTag(s), { accent: 'route' }));
-  add(
-    `facility:${facilityLines(s.facility).join('|')}`,
-    12,
-    platePart(FAC_STRIP, facilityLines(s.facility), { accent: 'facility' }),
+/** The mains feed at the back edge, the power strip the nodes plug into and its cable to them. */
+function powerSvg(s) {
+  const out = [`<path class="iso-halo" d="${k.haloOf(FEED, 0, FEED_H, P)}"/>`];
+  const fx0 = FEED.x + FEED.w / 2;
+  out.push(
+    `<g data-accent-for="colo">${S(slab(FEED, 0, FEED_H, 3, 0.4), { tone: 'mid', crease: 'lo' })}</g>`,
   );
-  add(`sign:${signLines(s).join('|')}`, 13, signSvg(s));
-  parts.sort((a, b) => a.order - b.order);
-  return { parts, shuttles: [], bays: rackBays(s, plans), extra: RACK_FIT };
+  out.push(
+    `<g transform="${frontPlane(FEED.y + FEED.d)}">${L(rectPath(FEED.x + 5, -(FEED_H - 4), FEED.w - 10, 6, 1), { tone: 'lo' })}</g>`,
+  );
+  out.push(
+    cableOnBench([
+      [fx0, FEED.y + FEED.d],
+      [fx0, PDU.y],
+    ]),
+  );
+  out.push(`<path class="iso-halo" d="${k.haloOf(PDU, 0, PDU_H, P)}"/>`);
+  out.push(
+    `<g data-accent-for="facility">${S(slab(PDU, 0, PDU_H, 3, 0.5), { tone: 'mid', crease: 'lo' })}</g>`,
+  );
+  const sockets = [];
+  for (let x = PDU.x + 8; x + 7 < PDU.x + PDU.w - 12; x += 11)
+    sockets.push(k.planOutline({ x, y: PDU.y + 2, w: 7, d: PDU.d - 4, r: 1 }, PDU_H, P, 2));
+  out.push(L(sockets.join(''), { tone: 'lo' }));
+  out.push(
+    D([at([PDU.x + PDU.w - 6, PDU.y + PDU.d / 2, PDU_H])], { size: 0.6, tone: 'hi', pulse: true }),
+  );
+  // The nodes' power cable: from the strip's left end into the machines' zone.
+  const y = PDU.y + PDU.d / 2;
+  out.push(
+    cableOnBench([
+      [PDU.x, y],
+      [ZONE.x + ZONE.w - 4, y],
+    ]),
+  );
+  out.push(shell({ x: PDU.x - 5, y: y - 2.5, w: 5, d: 5, r: 0.8 }, 4));
+  const power = powerLines(s);
+  out.push(
+    callout(at([PDU.x + PDU.w / 2, PDU.y + PDU.d / 2, PDU_H]), power.lines, { key: power.key }),
+  );
+  return out.join('');
 }
 
-/** Hit regions of the rack scene: the racks (the option), the facility strip, the sign. */
-function rackBays(s, plans) {
-  const bays = [];
+/**
+ * The colocation rack: a cage of four posts and top rails around the machines, mesh on its back
+ * and side. `front`: the near posts and rails (painted over the machines), else the far ones.
+ */
+function cageSvg(s, front) {
+  const g = { ...ZONE, x: ZONE.x - 3, y: ZONE.y - 3, w: ZONE.w + 6, d: ZONE.d + 6 };
+  const [x0, y0, x1, y1] = [g.x, g.y, g.x + g.w, g.y + g.d];
+  const post = ([x, y]) =>
+    S(slab({ x: x - 1.4, y: y - 1.4, w: 2.8, d: 2.8, r: 0.4 }, 0, CAGE_H, 2), { tone: 'mid' });
+  const rails = (pairs) =>
+    L(pairs.map(([a, b]) => k.lineOnTop(a, b, CAGE_H, P)).join(''), { tone: 'lo' });
+  const out = [];
+  if (!front) {
+    const mesh = [];
+    for (let x = x0 + 8; x < x1 - 4; x += 8) mesh.push(`M${fx(x)} ${fx(-2)}V${fx(-(CAGE_H - 2))}`);
+    out.push(`<g transform="${frontPlane(y0)}">${L(mesh.join(''), { tone: 'faint' })}</g>`);
+    const side = [];
+    for (let y = y0 + 8; y < y1 - 4; y += 8) side.push(`M${fx(-y)} ${fx(-2)}V${fx(-(CAGE_H - 2))}`);
+    out.push(`<g transform="${sidePlane(x0)}">${L(side.join(''), { tone: 'faint' })}</g>`);
+    out.push(post([x0, y0]), post([x1, y0]));
+    out.push(
+      rails([
+        [
+          [x0, y0],
+          [x1, y0],
+        ],
+        [
+          [x0, y0],
+          [x0, y1],
+        ],
+      ]),
+    );
+  } else {
+    out.push(post([x0, y1]), post([x1, y1]));
+    out.push(
+      rails([
+        [
+          [x0, y1],
+          [x1, y1],
+        ],
+        [
+          [x1, y0],
+          [x1, y1],
+        ],
+      ]),
+    );
+    // Called out from the near left post's top, left of the servers' and the power's tags.
+    out.push(callout(at([x0, y1, CAGE_H]), siteLines(s), { key: siteLines(s).join(' · ') }));
+  }
+  return `<g data-accent-for="colo">${out.join('')}</g>`;
+}
+
+/**
+ * The parts a server scene adds to the own route's figure: the facility (feed, power strip,
+ * callouts with the power line and the site), the cage in colocation, a system known by name only
+ * drawn as an outline, and the tag saying how many servers and what each one is.
+ */
+function siteParts(s) {
+  const parts = [];
+  const add = (key, order, svg) => parts.push({ key, order, svg });
+  if (s.colo === true) {
+    add('cage:back', 7, cageSvg(s, false));
+    add('cage:front', 26, cageSvg(s, true));
+  }
+  add('power', 8, powerSvg(s));
+  if (s.chosen && !s.machine?.hw) add(`ghost:${s.cand.key}`, 10, ghostMachine());
+  // Nothing picked yet: the rack waits empty, dashed.
+  else if (!s.machine?.hw) add('ghost:rack', 10, ghostRack());
+  // The tag also says where they stand, unless the cage's own callout does.
+  const tag = rackTag(s, { ram: !ramCalledOut(s.machine?.hw) });
+  const site = s.colo === true ? [] : siteLines(s);
+  add(
+    `racktag:${tag.join('|')}`,
+    27,
+    callout(
+      at([ZONE.x + ZONE.w / 2, ZONE.y + ZONE.d, 0]),
+      [...tag, ...site].flatMap((t) => wrapWords(String(t).toUpperCase(), 30)),
+      { key: [...tag, ...(site.length ? [site.join(' ')] : [])].join(' · ').toUpperCase() },
+    ),
+  );
+  return parts;
+}
+
+// Steps of the own route that servers to buy do not have: the system stands for the machine.
+const NOT_ON_COLO = new Set(['ram', 'count', 'engine', 'usage', 'purpose']);
+
+/**
+ * Hit regions of a server scene: the own route's (servers to buy: the machine stands for the
+ * system, and their steps only), the power strip (the tariff) and the mains feed (the way).
+ */
+function serverBays(own, s) {
+  const colo = s.route === 'buy_or_colo';
   const slot = s.cand?.action ? /^set:([^:]+):/.exec(s.cand.action)?.[1] : null;
-  const xs = plans.map((p) => p.x);
-  const all = {
-    x: Math.min(...xs) - 2,
-    y: ROOM.y + 6,
-    w: Math.max(...xs) - Math.min(...xs) + RACK.w + 4,
-    d: RACK.d + 4,
-    r: 2,
-  };
-  const bay = (id, slots, shape, empty) => ({
+  const bays = [];
+  const routeBay = (id, slots, shape, empty) => ({
     id,
     slots,
     d: shape.d,
@@ -2825,19 +3843,46 @@ function rackBays(s, plans) {
     empty,
     route: id,
   });
-  bays.push(
-    bay('racks', slot ? [slot] : ['nodesSpare'], bayShape(all, 0, rackTop() + 2), !s.chosen),
-  );
-  bays.push(bay('facility', ['tariff'], bayShape(FAC_STRIP, 0, 1), !s.facility));
-  bays.push(
-    bay(
-      'colo',
-      ['route'],
-      bayShape({ ...SIGN, y: SIGN.y - 2, d: SIGN.d + 6 }, 0, SIGN_H + 4),
-      s.colo == null,
-    ),
-  );
+  for (const b of own) {
+    if (colo && b.id === 'hw') bays.push(routeBay('racks', [slot ?? 'system'], b, !s.chosen));
+    else if (colo && NOT_ON_COLO.has(b.id)) continue;
+    else
+      bays.push(
+        colo && b.id === 'dock' ? { ...b, slots: b.slots.filter((x) => x !== 'recipe') } : b,
+      );
+  }
+  bays.push(routeBay('facility', ['tariff'], bayShape(PDU, 0, PDU_H), !s.facility));
+  bays.push(routeBay('colo', ['route'], bayShape(FEED, 0, FEED_H), s.colo == null));
   return bays;
+}
+
+/**
+ * A plate lying on the bench with engraved lines (upper case, cut to fit). `read`: the words a
+ * scene is about, also set as a callout (whole, wrapped at `wrap`) where the figure is large.
+ */
+function platePart(plan, lines, { size = 5.6, accent = '', read = false, wrap = 34 } = {}) {
+  const per = Math.max(8, Math.floor((plan.w - 8) / (size * 0.62)));
+  const out = [S(slab(plan, 0, 0.9, 3, 0.3), { tone: 'lo', crease: 'none' })];
+  out.push(L(k.planOutline(k.insetPlan(plan, 1.6), 0.9, P, 2), { tone: 'faint' }));
+  if (read && calloutsOn())
+    out.push(
+      callout(
+        at([plan.x + plan.w / 2, plan.y + plan.d / 2, 0.9]),
+        lines.flatMap((t) => wrapWords(String(t).toUpperCase(), wrap)),
+        { key: lines.join(' · ').toUpperCase() },
+      ),
+    );
+  else
+    lines.forEach((t, i) =>
+      out.push(
+        faceText(
+          `${topPlane(0.9)} translate(${plan.x + 5} ${plan.y + 8 + i * (size + 2)})`,
+          wrapWords(String(t).toUpperCase(), per, 1)[0] ?? '',
+          { size, tone: i === 0 ? 'hi' : 'mid' },
+        ),
+      ),
+    );
+  return accent ? `<g data-accent-for="${accent}">${out.join('')}</g>` : out.join('');
 }
 
 // The hybrid scene: two legs at the back (scaled), your device in front, a line to each leg.
@@ -2845,8 +3890,10 @@ const LEG_AT = [
   [-104, -48],
   [104, -48],
 ];
-/** Legs are drawn smaller: a datacenter block more so than a rack. */
-const LEG_SCALE = { local: 0.85, cloud: 0.62 };
+/** Legs are drawn smaller: a datacenter block more so than a machine. */
+const LEG_SCALE = { local: 0.62, cloud: 0.62 };
+/** Machines a leg you run draws side by side at most. */
+const LEG_MACHINES = 4;
 const HYB_DEVICE_AT = [0, 46];
 const HYB_DEVICE_SCALE = 0.72;
 const devicePlan = (form) => {
@@ -2861,13 +3908,6 @@ const centreOf = (plan) => [plan.x + plan.w / 2, plan.y + plan.d / 2];
 /** The projection that draws a sub-scene centred on `centre` at bench point `target`, scaled. */
 const placed = (frame, centre, target, s) =>
   unitProjection(frame, s, [target[0] - s * centre[0], target[1] - s * centre[1]]);
-
-/** A local leg's floor: room for its racks, centred on the origin. */
-const legRoom = (n) => {
-  const racks = Math.max(1, Math.min(RACK.racks, Math.ceil((n || 1) / RACK.per)));
-  const w = racks * RACK.pitch - (RACK.pitch - RACK.w) + 20;
-  return { x: -w / 2, y: -RACK.d / 2 - 10, w, d: RACK.d + 20, r: 3 };
-};
 
 function legBay(leg, i, shape) {
   const slot = leg.cand?.action ? /^set:([^:]+):/.exec(leg.cand.action)?.[1] : null;
@@ -2884,16 +3924,107 @@ function legBay(leg, i, shape) {
   };
 }
 
-/** One leg's data-flow line on the bench: dashed and moving (still under reduced motion). */
-function hybridFlow(from, to) {
+/**
+ * One leg's data-flow line on the bench: dashed and moving (still under reduced motion), over a
+ * band as wide as the leg's share of the work (no band while the share is not stated).
+ */
+function hybridFlow(from, to, pct) {
   const d = k.lineOnTop(from, to, 0.4, P);
+  let band = '';
+  if (pct != null) {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    const half = (1.2 + 14 * pct) / 2;
+    const [nx, ny] = [(-(to[1] - from[1]) / len) * half, ((to[0] - from[0]) / len) * half];
+    const ring = [
+      [from[0] + nx, from[1] + ny],
+      [to[0] + nx, to[1] + ny],
+      [to[0] - nx, to[1] - ny],
+      [from[0] - nx, from[1] - ny],
+    ];
+    const outline = k.onTop(ring, 0.2, P, true);
+    band = `<path class="bench-share" d="${outline}"/>${L(outline, { tone: 'lo' })}`;
+  }
   return (
+    `<g data-accent-for="route">${band}</g>` +
     `<g class="bench-flow">${L(d, { tone: 'hi', className: 'bench-flow-line' })}</g>` +
     D([at([...from, 0.4]), at([...to, 0.4])], { size: 1.1, tone: 'hi' })
   );
 }
 
-function hybridBench(c, s, frame) {
+/** The words of a leg's label: its data and share, where it goes, and what that is. */
+function legLines(leg) {
+  const hw = leg.machine?.hw ?? null;
+  const to = leg.blocked
+    ? `not allowed: ${leg.routeWord}`
+    : `to ${leg.cand?.title ?? (hw ? leg.routeWord : `${leg.routeWord} (${leg.unconfirmed ? 'not confirmed' : 'not chosen'})`)}`;
+  const what = leg.blocked ? null : hw ? machineWords(hw) : leg.rates ? leg.rates.join(' ') : null;
+  return [`${leg.data} · ${leg.share}`, to, ...(what ? [what] : [])];
+}
+
+/**
+ * A leg you run: its machines side by side (as the own route draws them), every node in racks or
+ * rows when there are more than LEG_MACHINES (or servers to buy), or the board's place dashed
+ * while no machine is chosen. Returns the svg and the leg's floor plan on the bench.
+ */
+function localLeg(leg, frame, to, grow) {
+  const m = leg.machine;
+  const hw = m?.hw ?? null;
+  const total = m?.nodes?.n ?? 1;
+  const compact = Boolean(hw) && (m.nodes?.compact || total > LEG_MACHINES);
+  const n = hw && !compact ? total : 1;
+  const gap = 12;
+  const span = n * ZONE.w + (n - 1) * gap;
+  const s = Math.min(LEG_SCALE.local * grow, 0.7, 196 / span);
+  const out = [];
+  // The leg's label says what the machine is: its drawing calls nothing out of its own.
+  const said = CALLOUTS.length;
+  for (let j = 0; j < n; j++) {
+    const dx = (j - (n - 1) / 2) * (ZONE.w + gap) * s;
+    P = placed(frame, centreOf(ZONE), [to[0] + dx, to[1]], s);
+    out.push(
+      compact
+        ? nodesSvg(m.nodes, ZONE)
+        : hw
+          ? `<g data-node="${j}">${machineBody(m, { headers: false, unit: j })}</g>`
+          : `<g class="bench-ghost">${L(k.planOutline(ZONE, 0, P, 4), { tone: 'lo', dashed: true })}</g>`,
+    );
+  }
+  P = frame;
+  CALLOUTS.length = said;
+  const plan = {
+    x: to[0] - (span * s) / 2,
+    y: to[1] - (ZONE.d * s) / 2,
+    w: span * s,
+    d: ZONE.d * s,
+    r: 3,
+  };
+  return {
+    svg: out.join(''),
+    plan,
+    h: hw ? (compact ? nodePlaces(m.nodes, ZONE).top : 50) * s : 0,
+  };
+}
+
+/** A leg sent out: its endpoint (an API or a provider), its app's datacenter or the rented server. */
+function cloudLeg(c, leg, frame, to, grow) {
+  const sub = leg.route ? sceneOf({ ...c, route: leg.route, candidate: leg.cand, legs: [] }) : null;
+  const s = LEG_SCALE.cloud * grow;
+  let svg;
+  let shape;
+  if (sub?.rental) {
+    P = placed(frame, centreOf(SERVER), to, s);
+    svg = rentedServer(c, sub);
+    shape = bayShape(SERVER, 0, 30);
+  } else {
+    P = placed(frame, centreOf(DC), to, s);
+    svg = sub && sub.route !== 'assistant_app' ? endpointSvg(sub) : datacenter(sub ?? leg);
+    shape = bayShape(DC, 0, 39);
+  }
+  P = frame;
+  return { svg, shape };
+}
+
+function* hybridBench(c, s, frame) {
   setDepth(0);
   P = frame;
   cellHulls = [];
@@ -2904,55 +4035,54 @@ function hybridBench(c, s, frame) {
   add('bench', 0, bench(c, [s.legs.length > 0, s.chosen, c.values?.device != null]));
   const bays = [];
   const dPlan = devicePlan(s.form);
-  const from = [HYB_DEVICE_AT[0], HYB_DEVICE_AT[1] - (dPlan.d * HYB_DEVICE_SCALE) / 2 - 2];
+  // Each leg's flow leaves your device from the side facing it, so the device never hides it.
+  const side = (dPlan.w * HYB_DEVICE_SCALE) / 2 + 3;
   // A data-flow line from your device to each leg, labelled with its data and share.
-  s.legs.slice(0, 2).forEach((leg, i) => {
+  for (const [i, leg] of s.legs.slice(0, 2).entries()) {
     const to = LEG_AT[i];
-    const end = [to[0] * 0.62, to[1] + 30];
+    const end = [to[0] * 0.8, to[1] + 30];
     // A blocked leg is not a flow: the boundary forbids it, so nothing is drawn to it.
-    if (!leg.blocked) add(`hflow:${leg.key}`, 5, hybridFlow(from, end));
+    const from = [HYB_DEVICE_AT[0] + (i ? side : -side), HYB_DEVICE_AT[1]];
+    if (!leg.blocked) add(`hflow:${leg.key}`, 5, hybridFlow(from, end, leg.pct));
     const mid = [(from[0] + end[0]) / 2, (from[1] + end[1]) / 2];
-    const lines = [
-      `${leg.data} · ${leg.share}`,
-      leg.blocked
-        ? `not allowed: ${leg.routeWord}`
-        : `to ${leg.cand?.title ?? `${leg.routeWord} (${leg.unconfirmed ? 'not confirmed' : 'not chosen'})`}`,
-    ];
-    const plan = { x: i === 0 ? mid[0] - 104 : mid[0] + 4, y: mid[1] - 6, w: 100, d: 19, r: 1.4 };
+    const lines = legLines(leg);
+    const plan = {
+      x: i === 0 ? mid[0] - 104 : mid[0] + 4,
+      y: mid[1] - 6,
+      w: 100,
+      d: lines.length > 2 ? 26 : 19,
+      r: 1.4,
+    };
     add(
       `hlabel:${leg.key}:${lines.join('|')}`,
       6,
-      platePart(plan, lines, { size: 5, accent: 'route' }),
+      platePart(plan, lines, { size: 5, accent: 'route', read: true, wrap: 40 }),
     );
-    // The leg's own scene, scaled down at the back.
+    // The leg's own drawing at the back, drawn larger the larger its share of the work (a share
+    // not stated keeps the usual size); a wide one never reaches past the bench.
+    const grow = leg.pct == null ? 1 : 0.7 + 0.6 * leg.pct;
     if (leg.local) {
-      const room = legRoom(leg.rack?.nodes);
-      P = placed(frame, centreOf(room), to, LEG_SCALE.local);
-      const racks = [];
-      racksParts(leg.rack, [room.x + 10, room.y + 10], (_, __, svg) => racks.push(svg), 'r');
-      bays.push(legBay(leg, i, bayShape(room, 0, rackTop() + 2)));
-      const tag = rackTag({ rack: leg.rack, routeWord: leg.routeWord, cand: leg.cand });
-      add(`leg:${leg.key}:rack:${tag.join('|')}`, 10 + i * 0.01, roomFloor(room) + racks.join(''));
+      const l = localLeg(leg, frame, to, grow);
+      bays.push(legBay(leg, i, bayShape(l.plan, 0, l.h)));
+      add(`leg:${leg.key}:machine:${leg.machine?.hw?.id ?? '-'}`, 10 + i * 0.01, l.svg);
     } else {
-      P = placed(frame, centreOf(DC), to, LEG_SCALE.cloud);
-      bays.push(legBay(leg, i, bayShape(DC, 0, 39)));
-      add(
-        `leg:${leg.key}:cloud:${leg.route}:${leg.cand?.key ?? '-'}`,
-        10 + i * 0.01,
-        datacenter(leg),
-      );
+      const l = cloudLeg(c, leg, frame, to, grow);
+      bays.push(legBay(leg, i, l.shape));
+      add(`leg:${leg.key}:cloud:${leg.route}:${leg.cand?.key ?? '-'}`, 10 + i * 0.01, l.svg);
     }
-    P = frame;
-  });
+    yield;
+  }
   // No line between the legs: nothing falls back from one to the other.
   if (s.legs.length > 1)
     add(
       'nofallback',
       7,
-      k.faceTextSvg(`${topPlane(0.2)} translate(-34 -40)`, 'NO FALLBACK BETWEEN LEGS', {
-        size: 4.4,
-        tone: 'mid',
-      }),
+      calloutsOn()
+        ? callout(at([0, -41.5, 0.2]), ['NO FALLBACK BETWEEN LEGS'])
+        : faceText(`${topPlane(0.2)} translate(-34 -40)`, 'NO FALLBACK BETWEEN LEGS', {
+            size: 4.4,
+            tone: 'mid',
+          }),
     );
   P = placed(frame, centreOf(dPlan), HYB_DEVICE_AT, HYB_DEVICE_SCALE);
   add(`device:${s.form}`, 20, deviceSvg(s.form));
@@ -2969,6 +4099,7 @@ function hybridBench(c, s, frame) {
     empty: !s.deviceKnown,
     route: 'device',
   });
+  if (CALLOUTS.length && calloutsDrawn()) add('callouts', 99, calloutsSvg());
   parts.sort((a, b) => a.order - b.order);
   return { parts, shuttles: [], bays, extra: 0 };
 }
@@ -2976,17 +4107,29 @@ function hybridBench(c, s, frame) {
 function describeRack(s) {
   const [count, what] = rackTag(s);
   const f = s.facility;
+  const m = s.machine;
   const where =
     s.colo === true
-      ? `in a colocation facility (quote required${f?.coloRef ? `; ${f.coloRef}` : ''})`
+      ? `in a colocation rack, drawn as a cage around them (quote required${f?.coloRef ? `; ${f.coloRef}` : ''})`
       : s.colo === false
         ? 'on your own site'
         : 'on site or in colocation, not decided yet';
+  const nd = m?.nodes;
+  const drawn = m?.hw
+    ? nd?.compact
+      ? ` ${nd.n > 1 ? `All ${nd.n} are` : 'It is'} drawn as ${nd.rack ? (nd.n > 1 ? `rack servers stacked in ${nd.n > CAB_NODES ? 'cabinets' : 'a cabinet'}` : 'a rack server in a cabinet') : nd.n > 1 ? 'boxes in rows on the bench' : 'a box on the bench'}${nd.spare ? ', the spare faded' : ''}.`
+      : ` ${(m.hw.machines ?? 1) > 1 ? 'Each is' : 'It is'} drawn as the machine itself, with its GPUs and memory cells${nd?.spare ? ', the spare faded' : ''}.`
+    : s.chosen
+      ? ' The system is drawn as an outline: what it holds is not published.'
+      : ' No machine is chosen yet: an empty rack stands dashed.';
+  const model = m?.model
+    ? ` ${m.model.name} stands on the dock${m.hw ? ' beside them' : ''}${m.chosen?.fits ? `, its ${m.chosen.key} version loaded` : ''}.`
+    : '';
   return (
-    `Your setup: ${count} in racks ${where}; ${what}.` +
+    `Your setup: ${count} ${where}; ${what}.${drawn}${model}` +
     (f
-      ? ` Facility power: ${f.formula}, ${f.tariff}; ${f.main}${f.period}${f.partial ? ' known so far' : ''}.`
-      : ' Facility power, PUE and tariff not known yet.')
+      ? ` A power strip at the back feeds them: ${f.formula}, ${f.tariff}; ${f.main}${f.period}${f.partial ? ' known so far' : ''}.`
+      : ' A power strip at the back feeds them; facility power, PUE and tariff not known yet.')
   );
 }
 
@@ -2997,10 +4140,13 @@ function describeHybrid(s) {
       ? `${l.share} of the work, ${l.data}, cannot go to ${l.routeWord}: ${l.blocked}`
       : l.unconfirmed
         ? `${l.share} of the work, ${l.data}, has no confirmed ${l.routeWord} yet`
-        : `${l.share} of the work, ${l.data}, goes to ${l.cand?.title ?? `${l.routeWord} (not chosen yet)`}`,
+        : `${l.share} of the work, ${l.data}, goes to ${l.cand?.title ?? (l.machine?.hw ? l.routeWord : `${l.routeWord} (not chosen yet)`)}${l.machine?.hw ? ` (${machineWords(l.machine.hw)})` : ''}`,
   );
   const stop = s.blockedReason ? ` ${s.blockedReason}.` : '';
-  return `Your setup: from ${s.deviceWord}, ${legs.join('; ')}.${stop} No fallback between the legs: if one is down its work waits.`;
+  const sized = s.legs.some((l) => l.pct != null)
+    ? ' Each leg is drawn larger, and its flow band wider, the larger its share.'
+    : '';
+  return `Your setup: from ${s.deviceWord}, ${legs.join('; ')}.${stop}${sized} No fallback between the legs: if one is down its work waits.`;
 }
 
 // ---------- the figure ----------
@@ -3011,20 +4157,79 @@ export const STEPS = ['family', 'model', 'hw', 'ram', 'recipe', 'engine', 'ctx',
  * painted in `order`. Keys change only when what the part stands for changes, so a part keeps its
  * node (and morphs) while its numbers change.
  */
-export function buildBench(
+export function buildBench(c, opts) {
+  const steps = benchSteps(c, opts);
+  let step;
+  while (!(step = steps.next()).done);
+  return step.value;
+}
+
+// The module's drawing state (the projection, the depth, the callouts, the cells drawn so far).
+const drawingState = () => ({
+  BENCH,
+  ZONE,
+  STRIP_Y,
+  PURPOSE_PLATE,
+  P,
+  cellHulls,
+  stations,
+  PX,
+  REGION,
+  CALLOUTS,
+  KINDS,
+  MB,
+});
+function setDrawingState(s) {
+  ({
+    BENCH,
+    ZONE,
+    STRIP_Y,
+    PURPOSE_PLATE,
+    P,
+    cellHulls,
+    stations,
+    PX,
+    REGION,
+    CALLOUTS,
+    KINDS,
+    MB,
+  } = s);
+}
+
+/**
+ * buildBench a part at a time, for drawing between other work: each `next()` draws the next part
+ * (or the bays last) and the last one returns what buildBench does. Each part is drawn in its own
+ * build's state, so a figure drawn meanwhile (a comparison's, a data sheet's) does not mix in;
+ * once done the state is this build's, as after buildBench (calloutKeys reads it).
+ */
+export function* buildBenchInSlices(c, opts) {
+  const steps = benchSteps(c, opts);
+  let own = null;
+  for (;;) {
+    if (own) setDrawingState(own);
+    const step = steps.next();
+    if (step.done) return step.value;
+    own = drawingState();
+    yield;
+  }
+}
+
+function* benchSteps(
   c,
-  { purposeLabel = '', region = frameRegion(), azimuth = AZIMUTH } = {},
+  { purposeLabel = '', region = frameRegion(), azimuth = AZIMUTH, px = 0 } = {},
 ) {
+  PX = px;
+  REGION = region;
+  CALLOUTS = [];
   const scene = sceneOf(c);
-  if (scene)
-    return routeBench(
-      c,
-      scene,
-      projectionFor(region, scene.kind === 'rack' ? RACK_FIT : 0, azimuth),
-    );
+  if (scene && scene.kind !== 'rack')
+    return yield* routeBench(c, scene, projectionFor(region, 0, azimuth));
+  // Servers you run: the own route's figure of their machine, with the facility around it.
+  if (scene) c = scene.machine;
   const lay = layoutOf(c);
+  const fit = lay.extra + (!scene ? 0 : scene.colo === true ? COLO_FIT : SITE_FIT);
   setDepth(lay.extra);
-  const frame = projectionFor(region, lay.extra, azimuth);
+  const frame = projectionFor(region, fit, azimuth);
   P = frame;
   cellHulls = [];
   stations = [];
@@ -3039,29 +4244,50 @@ export function buildBench(
   // A phone or tablet: the bus and the engine's cable plug into its port.
   const phone = hw?.drawing === 'phone' ? phoneOf(hw) : null;
   add(`purpose:${v.purpose ?? '-'}`, 1, purposePlate(c, purposeLabel));
+  yield;
   if (hw) {
     const server = (hw.gpusPerMachine ?? 1) > 1;
-    if (lay.units) {
+    // One machine is node 0; several are each marked (the count drawn is the count chosen).
+    const one = (svg) => `<g data-node="0">${svg}</g>`;
+    if (lay.compact) {
+      // Every node, in racks or rows (nodesSvg): servers to buy, or too many to draw one by one.
+      add(
+        `nodes:${hw.id}:${c.nodes.n}:${c.nodes.rack ? 'rack' : 'row'}:${c.nodes.spare ? 1 : 0}`,
+        10,
+        nodesSvg(c.nodes),
+      );
+    } else if (lay.units) {
       // Identical machines, each a smaller copy holding the whole model, back to front.
       add(`lan:${lay.units.length}`, 9, lanCables(lay.units));
       const order = [...lay.units].sort((a, b) => depth2(a.centre) - depth2(b.centre));
-      order.forEach((u, rank) => {
+      for (const [rank, u] of order.entries()) {
         P = unitProjection(frame, u.s, u.t);
         const opts = { headers: false, unit: u.i };
-        const body = server ? serverUnit(c, opts) : unifiedBoard(c, opts);
+        const body = machineBody(c, opts);
         P = frame;
-        add(`unit:${hw.id}:${u.i}`, 10 + rank * 0.01, `<g data-accent-for="count">${body}</g>`);
-      });
+        // A spare node: faded, held back until one of the others is down.
+        const spare = u.i === hw.spare;
+        add(
+          `unit:${hw.id}:${u.i}${spare ? ':spare' : ''}`,
+          10 + rank * 0.01,
+          `<g data-node="${u.i}" ${spare ? 'class="bench-spare-unit" data-accent-for="spare"' : 'data-accent-for="count"'}>${body}</g>`,
+        );
+        yield;
+      }
       add('switch', 11, switchBox(lay.units.length));
-    } else if (phone) add(`board:${hw.id}`, 10, phoneBody(c));
-    else if (hw.memory === 'unified') add(`board:${hw.id}`, 10, unifiedBoard(c));
-    else if (server) add(`board:${hw.id}`, 10, serverUnit(c));
+    } else if (phone) add(`board:${hw.id}`, 10, one(phoneBody(c)));
+    else if (hw.memory === 'unified') add(`board:${hw.id}`, 10, one(unifiedBoard(c)));
+    else if (server) add(`board:${hw.id}`, 10, one(serverUnit(c)));
     else {
-      add(`board:${hw.id}`, 10, motherboard(c));
+      add(`board:${hw.id}`, 10, one(motherboard(c)));
+      yield;
       if (hw.ramGb != null) add(`ram:${hw.ramGb}`, 15, dimms(c));
-      for (let i = 0; i < lay.cards; i++)
+      for (let i = 0; i < lay.cards; i++) {
+        yield;
         add(`gpu:${hw.id}:${i}`, 20 + i * 0.01, gpuCard(c, i, lay.cards));
+      }
     }
+    yield;
   }
   // A phone or tablet runs its app itself: the app is named on its screen (phoneBody), never an
   // engine box, a cable to it or a desktop monitor beside it.
@@ -3071,6 +4297,7 @@ export function buildBench(
     if (v.usage) add(`ocable:${v.usage}`, 41, outputCable());
   }
   if (v.usage && !phone) add(`out:${v.usage}`, 45, output(c));
+  yield;
   const ch = c.chosen;
   // Each loaded model's token shuttle: where its slots are, its track, its pace, how many cars.
   const shuttles = [];
@@ -3082,40 +4309,41 @@ export function buildBench(
     add('dock', 30, dockBase());
     if (resident.length) add('bus', 29, bus(phone));
     const places = stationsOf(resident.length);
-    resident
+    const placed = resident
       .map((d, i) => ({ d, st: places[i] }))
-      .sort((a, b) => depth2(a.st.centre) - depth2(b.st.centre))
-      .forEach(({ d, st }, rank) => {
-        const o = 30.1 + rank * 0.5;
-        P = stationProjection(frame, st);
-        // A member still being chosen (no model yet) gets an empty station: track and holder.
-        const chosen = d.model && d.chosen ? { ...d.chosen, fits: true } : null;
-        const g = d.model ? plateGeometry(d.model, chosen ? chosen.bits : 8) : null;
-        stations.push({ dep: d.key, proj: P, top: g ? PLATES_Z + g.h + 2.2 : PLATES_Z + 10 });
-        add(`station:${d.key}`, o, station());
-        add(`shuttle:${d.key}:back`, o + 0.1, '');
-        if (d.model)
-          add(
-            `plates:${d.key}:${d.model.id}:${chosen?.key ?? '-'}:${chosen ? 'docked' : 'ghost'}`,
-            o + 0.2,
-            plates({ model: d.model, chosen }),
-          );
-        add(`posts:${d.key}`, o + 0.3, holderPosts());
-        add(`shuttle:${d.key}:front`, o + 0.4, '');
-        // Only a loaded model runs: its speed and streams come from the load model.
-        if (chosen && d.resident === true && d.result)
-          shuttles.push({
-            key: d.key,
-            back: `shuttle:${d.key}:back`,
-            front: `shuttle:${d.key}:front`,
-            plates: `plates:${d.key}:`,
-            svg: shuttleSvg(),
-            lap: lapSeconds(d.result?.perStreamTps?.p50),
-            cars: carsFor(d.result?.streams?.perMachine?.p95),
-            ...shuttleTrack(g),
-          });
-        P = frame;
-      });
+      .sort((a, b) => depth2(a.st.centre) - depth2(b.st.centre));
+    for (const [rank, { d, st }] of placed.entries()) {
+      const o = 30.1 + rank * 0.5;
+      P = stationProjection(frame, st);
+      // A member still being chosen (no model yet) gets an empty station: track and holder.
+      const chosen = d.model && d.chosen ? { ...d.chosen, fits: true } : null;
+      const g = d.model ? plateGeometry(d.model, chosen ? chosen.bits : 8) : null;
+      stations.push({ dep: d.key, proj: P, top: g ? PLATES_Z + g.h + 2.2 : PLATES_Z + 10 });
+      add(`station:${d.key}`, o, station());
+      add(`shuttle:${d.key}:back`, o + 0.1, '');
+      if (d.model)
+        add(
+          `plates:${d.key}:${d.model.id}:${chosen?.key ?? '-'}:${chosen ? 'docked' : 'ghost'}`,
+          o + 0.2,
+          plates({ model: d.model, chosen }),
+        );
+      add(`posts:${d.key}`, o + 0.3, holderPosts());
+      add(`shuttle:${d.key}:front`, o + 0.4, '');
+      // Only a loaded model runs: its speed and streams come from the load model.
+      if (chosen && d.resident === true && d.result)
+        shuttles.push({
+          key: d.key,
+          back: `shuttle:${d.key}:back`,
+          front: `shuttle:${d.key}:front`,
+          plates: `plates:${d.key}:`,
+          svg: shuttleSvg(),
+          lap: lapSeconds(d.result?.perStreamTps?.p50),
+          cars: carsFor(d.result?.streams?.perMachine?.p95),
+          ...shuttleTrack(g),
+        });
+      P = frame;
+      yield;
+    }
     if (parked.length) add(`park:${parked.map((d) => d.key).join('+')}`, 28, parking(parked));
     const over = overflowOf(c);
     if (over) add('overflow', 46, over.svg);
@@ -3143,8 +4371,19 @@ export function buildBench(
     add('posts', 33, holderPosts());
     add('shuttle:front', 34, '');
   }
+  yield;
+  if (scene) {
+    for (const p of siteParts(scene)) add(p.key, p.order, p.svg);
+    yield;
+  }
+  if (CALLOUTS.length && calloutsDrawn()) add('callouts', 99, calloutsSvg());
   parts.sort((a, b) => a.order - b.order);
-  return { parts, shuttles, bays: baysOf(c), extra: lay.extra };
+  return {
+    parts,
+    shuttles,
+    bays: scene ? serverBays(baysOf(c), scene) : baysOf(c),
+    extra: fit,
+  };
 }
 
 /** Convex hull of screen points (monotone chain), as a closed path. */
@@ -3183,8 +4422,9 @@ function baysOf(c) {
     bays.push({ id, slots, d: shape.d, top: shape.top, unit, dep });
   if (!hw) add('hw', ['hw'], bayShape(BENCH, 0, 0));
   else {
-    const tall =
-      hw.drawing === 'phone'
+    const tall = c.nodes?.compact
+      ? nodePlaces(c.nodes, ZONE).top
+      : hw.drawing === 'phone'
         ? phoneOf(hw).s.t + 4
         : hw.memory === 'unified'
           ? 24
@@ -3283,8 +4523,6 @@ export function lapSeconds(tps) {
 }
 
 // ---------- words on the card ----------
-const gb1 = (n) => (n >= 100 ? Math.round(n).toString() : n.toFixed(1));
-const tok = (tps) => (tps >= 100 ? Math.round(tps) : tps >= 10 ? tps.toFixed(0) : tps.toFixed(1));
 
 /** The count in words: GPUs in one machine, or identical machines each holding a full copy. */
 export function countText(hw) {
@@ -3306,16 +4544,16 @@ export function readoutOf(c) {
     const speed = ch.tps ? ` · ~${tok(ch.tps)} tok/s est.` : '';
     if (ch.offloaded)
       return `${gb1(ch.gpuGb)} GB ${gpus > 1 ? `on ${gpus} GPUs` : 'GPU'} + ${gb1(ch.ramGb)} GB RAM${speed}`;
-    const used = `${gb1(ch.gpuGb)} / ${Math.round(ch.capacityGb)} GB`;
+    const used = `${gb1(ch.gpuGb)} / ${gb1(ch.capacityGb)} GB`;
     if (machines > 1) return `${machines} × ${used}${speed} each`;
     if (gpus > 1) return `${used} on ${gpus} GPUs${speed}`;
     return `${used}${speed}`;
   }
   if (hw) {
-    let mem = `${Math.round(hw.capacityGb)} GB ${hw.memory === 'unified' ? 'unified' : 'VRAM'}`;
+    let mem = `${gb1(hw.capacityGb)} GB ${hw.memory === 'unified' ? 'unified' : 'VRAM'}`;
     if (machines > 1) mem = `${machines} × ${mem}`;
     else if (gpus > 1) mem += ` on ${gpus} GPUs`;
-    return hw.ramGb != null ? `${mem} + ${hw.ramGb} GB RAM` : mem;
+    return hw.ramGb != null ? `${mem} + ${gb1(hw.ramGb)} GB RAM` : mem;
   }
   if (c.model) return `${c.model.name} · ${c.model.paramsB} B params`;
   if (c.family) return c.family.name;
@@ -3336,11 +4574,11 @@ export function describeBench(c, open, said = []) {
     bits.push(
       `${hw.label}, drawn lying screen up with the screen cut away over its top end to show ` +
         `the chip${hw.cpu ? ` (${hw.cpu})` : ''} and its memory ` +
-        `(${hw.capacityGb > 0 ? `${Math.round(hw.capacityGb)} GB` : 'size not published'})`,
+        `(${hw.capacityGb > 0 ? `${gb1(hw.capacityGb)} GB` : 'size not published'})`,
     );
   else if (hw)
     bits.push(
-      `${countText(hw) || hw.label}${hw.ramGb != null ? ` with ${hw.ramGb} GB system RAM` : ''}`,
+      `${countText(hw) || hw.label}${hw.ramGb != null ? ` with ${gb1(hw.ramGb)} GB system RAM` : ''}`,
     );
   const mix = mixOf(c);
   const ch = c.chosen;
@@ -3386,9 +4624,7 @@ export function describeBench(c, open, said = []) {
     if (c.mix?.fit === 'no')
       bits.push(`does not fit: ${c.mix.reason ?? 'needs more memory than there is'}`);
     else if (mc?.memoryGb && mc.poolGb)
-      bits.push(
-        `${gb1(mc.memoryGb.pq)} of ${Math.round(mc.poolGb)} GB in use at busy moments (estimate)`,
-      );
+      bits.push(`${gb1(mc.memoryGb.pq)} of ${gb1(mc.poolGb)} GB in use at busy moments (estimate)`);
   } else {
     if (c.model) bits.push(`model ${c.model.name}`);
     if (ch) {
@@ -3398,7 +4634,7 @@ export function describeBench(c, open, said = []) {
         bits.push(
           `${gb1(ch.gpuGb)} GB on the GPU and ${gb1(ch.ramGb)} GB spilled to system RAM (estimate)`,
         );
-      else bits.push(`${gb1(ch.gpuGb)} of ${Math.round(ch.capacityGb)} GB used (estimate)`);
+      else bits.push(`${gb1(ch.gpuGb)} of ${gb1(ch.capacityGb)} GB used (estimate)`);
       if (ch.fits && ch.kvGb) bits.push(`KV cache ${gb1(ch.kvGb)} GB`);
       if (ch.fits && ch.tps)
         bits.push(`about ${tok(ch.tps)} tokens per second at a conversation's start (estimate)`);

@@ -3,13 +3,23 @@
 // are phrasebook.json `explain.*`, composed by domain.js (explainView, explainSay).
 import knowledge from './knowledge.json' with { type: 'json' };
 import { capacityOf } from './capacity.js';
+import { onLateData, whenIn } from './late-data.js';
 import { CATALOG, gpuChoiceOf } from './providers.js';
 
-export const ENTRIES = knowledge.entries;
-export const CATEGORIES = knowledge.categories;
-const BY_ID = new Map(ENTRIES.map((e) => [e.id, e]));
+// The concepts and their index, once knowledge.json is in (late-data.js: after the first question
+// in the page); the lookups are made on first use.
+export let ENTRIES = [];
+export let CATEGORIES = {};
+let byId = null;
+let topics = null;
+whenIn(() => {
+  ENTRIES = knowledge.entries;
+  CATEGORIES = knowledge.categories;
+  byId = topics = null;
+}, knowledge);
+const BY_ID = () => (byId ??= new Map(ENTRIES.map((e) => [e.id, e])));
 
-export const entryOf = (id) => BY_ID.get(id) ?? null;
+export const entryOf = (id) => BY_ID().get(id) ?? null;
 
 /**
  * The Jev criteria of the explain question: each concept's id with its aliases. Titles, texts and
@@ -18,17 +28,23 @@ export const entryOf = (id) => BY_ID.get(id) ?? null;
 export const explainCriteria = () =>
   Object.fromEntries(ENTRIES.map((e) => [e.id, e.aliases.join(', ')]));
 
-/** The concept behind a step's ⓘ: the first entry that names the step and opens no comparison. */
-export const STEP_TOPICS = Object.fromEntries(
-  [...ENTRIES]
-    .reverse()
-    .filter((e) => e.step && !e.compare)
-    .map((e) => [e.step, e.id]),
-);
+/**
+ * The concept behind a step's ⓘ: the first entry that names the step and opens no comparison
+ * (slot → entry id), made on first use; empty until knowledge.json is in.
+ */
+export const stepTopics = () =>
+  (topics ??= Object.fromEntries(
+    [...ENTRIES]
+      .reverse()
+      .filter((e) => e.step && !e.compare)
+      .map((e) => [e.step, e.id]),
+  ));
 
 // capacityOf is the estimator's full result for one build; the context is derived many times per
 // turn, so results are kept per input.
 const runs = new Map();
+// Worked out before the measured speeds were in (late-data.js): worked out again.
+onLateData(() => runs.clear());
 function capacity(c) {
   const v = c.values ?? {};
   if (!c.model || !c.hw || !c.chosen) return null;

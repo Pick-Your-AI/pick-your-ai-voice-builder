@@ -259,7 +259,13 @@
         "currency": "USD",
         "quote": false,
         "from": false,
-        "asOf": "as of 2026-12-02, US online price"
+        "asOf": "as of 2026-12-02, US online price",
+        "promo": {
+          "status": "possible",
+          "until": null,
+          "regular": null,
+          "note": "the page showed a 'Cyber Week' sale banner when the price was read; whether this price is discounted, its regular price and the sale's end date were not recorded"
+        }
       },
       "power": {
         "value": "total system power w: 1600; circuit: 20A circuit required",
@@ -300,7 +306,7 @@
       "title": "Supermicro 2U, 2× RTX PRO 6000 Server Edition",
       "product": "Supermicro 2U Gold Series GPU Server SYS-212GB-FNR-01-G2",
       "class": "rack server (RTX PRO 6000 Blackwell Server Edition)",
-      "catalogHw": null,
+      "catalogHw": "rtxproserver2",
       "gpus": {
         "value": 2,
         "source": "https://store.supermicro.com/us_en/2u-gold-series-gpu-server-sys-212b-fnr-01-g2.html",
@@ -324,15 +330,15 @@
         "note": "96GB per GPU from https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
       },
       "price": {
-        "value": 71328.75,
+        "value": 73149.2,
         "source": "https://store.supermicro.com/us_en/2u-gold-series-gpu-server-sys-212b-fnr-01-g2.html",
-        "checked": "2026-12-02",
+        "checked": "2026-12-08",
         "status": "sourced",
         "note": "Supermicro eStore unit price, fixed 'Gold Series' ready-to-ship config; price read from page as rendered in headless Chromium (JS-rendered); US online price incl. any live promotion; excludes tax/shipping",
         "currency": "USD",
         "quote": false,
         "from": false,
-        "asOf": "as of 2026-12-02, US online price"
+        "asOf": "as of 2026-12-08, US online price"
       },
       "power": {
         "value": "psu: 2x2700W Titanium; note: PSU nameplate capacity incl. redundancy — NOT measured or typical draw; typical draw not published",
@@ -371,7 +377,7 @@
       "title": "Supermicro 5U, 2× RTX PRO 6000 Server Edition",
       "product": "Supermicro 5U Gold Series GPU Server AS-5126GS-TNRT-01-G2",
       "class": "rack server (RTX PRO 6000 Blackwell Server Edition)",
-      "catalogHw": null,
+      "catalogHw": "rtxproserver2",
       "gpus": {
         "value": 2,
         "source": "https://store.supermicro.com/us_en/5u-gold-series-gpu-ai-server-as-5126gs-tnrt.html",
@@ -395,15 +401,15 @@
         "note": "96GB per GPU from https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
       },
       "price": {
-        "value": 109131.55,
+        "value": 113041.55,
         "source": "https://store.supermicro.com/us_en/5u-gold-series-gpu-ai-server-as-5126gs-tnrt.html",
-        "checked": "2026-12-02",
+        "checked": "2026-12-08",
         "status": "sourced",
         "note": "Supermicro eStore unit price, fixed 'Gold Series' ready-to-ship config; price read from page as rendered in headless Chromium (JS-rendered); US online price incl. any live promotion; excludes tax/shipping",
         "currency": "USD",
         "quote": false,
         "from": false,
-        "asOf": "as of 2026-12-02, US online price"
+        "asOf": "as of 2026-12-08, US online price"
       },
       "power": {
         "value": "psu: 6x2700W Titanium; note: PSU nameplate capacity incl. redundancy — NOT measured or typical draw; typical draw not published",
@@ -442,7 +448,7 @@
       "title": "Supermicro 4U, 4× RTX PRO 6000 Server Edition",
       "product": "Supermicro 4U Gold Series GPU SuperServer SYS-422GA-NRT-01-G2",
       "class": "rack server (RTX PRO 6000 Blackwell Server Edition)",
-      "catalogHw": null,
+      "catalogHw": "rtxproserver4",
       "gpus": {
         "value": 4,
         "source": "https://store.supermicro.com/us_en/4u-gpu-ai-gold-series-gpu-server-sys-422ga-nrt-01-g2.html",
@@ -466,15 +472,15 @@
         "note": "96GB per GPU from https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
       },
       "price": {
-        "value": 131737.1,
+        "value": 132967.6,
         "source": "https://store.supermicro.com/us_en/4u-gpu-ai-gold-series-gpu-server-sys-422ga-nrt-01-g2.html",
-        "checked": "2026-12-02",
+        "checked": "2026-12-08",
         "status": "sourced",
         "note": "Supermicro eStore unit price, fixed 'Gold Series' ready-to-ship config; price read from page as rendered in headless Chromium (JS-rendered); US online price incl. any live promotion; excludes tax/shipping",
         "currency": "USD",
         "quote": false,
         "from": false,
-        "asOf": "as of 2026-12-02, US online price"
+        "asOf": "as of 2026-12-08, US online price"
       },
       "power": {
         "value": "psu: 4x3200W Titanium; note: PSU nameplate capacity incl. redundancy — NOT measured or typical draw; typical draw not published",
@@ -537,15 +543,15 @@
         "note": "96GB per GPU from https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
       },
       "price": {
-        "value": 219119.85,
+        "value": 221898.25,
         "source": "https://store.supermicro.com/us_en/4u-gpu-gold-series-sys-422ga-nrt-02-g2.html",
-        "checked": "2026-12-02",
+        "checked": "2026-12-08",
         "status": "sourced",
         "note": "Supermicro eStore unit price, fixed 'Gold Series' ready-to-ship config; price read from page as rendered in headless Chromium (JS-rendered); US online price incl. any live promotion; excludes tax/shipping",
         "currency": "USD",
         "quote": false,
         "from": false,
-        "asOf": "as of 2026-12-02, US online price"
+        "asOf": "as of 2026-12-08, US online price"
       },
       "power": {
         "value": "psu: 4x3200W Titanium; note: PSU nameplate capacity incl. redundancy — NOT measured or typical draw; typical draw not published",

@@ -342,6 +342,21 @@
       "left": { "ref": { "scope": "context", "pointer": "/hostedRoute" } },
       "right": { "literal": true }
     },
+    "hostedWeightsRoute": {
+      "op": "any",
+      "args": [
+        {
+          "op": "eq",
+          "left": { "ref": { "scope": "answer", "slot": "route" } },
+          "right": { "literal": "hosted_weights" }
+        },
+        {
+          "op": "eq",
+          "left": { "ref": { "scope": "context", "pointer": "/legPick" } },
+          "right": { "literal": "hosted_weights" }
+        }
+      ]
+    },
     "fromCode": {
       "op": "eq",
       "left": { "ref": { "scope": "answer", "slot": "fromCode" } },
@@ -426,10 +441,36 @@
         }
       ]
     },
+    "teamEntry": {
+      "about": "The \"For a team\" entry was clicked and who it is for is not said yet: \"Just me\" is not offered then.",
+      "op": "all",
+      "args": [
+        { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "forTeam" } } },
+        {
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "org" } } }
+        }
+      ]
+    },
+    "teamChip": {
+      "about": "The click entry for organisations is offered until a route, who it is for, or the entry itself is said.",
+      "op": "all",
+      "args": [
+        "@noRoute",
+        {
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "org" } } }
+        },
+        {
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "forTeam" } } }
+        }
+      ]
+    },
     "orgAsks": {
-      "about": "Who it is for matters: the facility tariff of a server (a home or a business).",
+      "about": "Who it is for matters: the facility tariff of a server (a home or a business), or the \"For a team\" entry was clicked.",
       "op": "any",
-      "args": ["@serverRoute", "@hybridRoute"]
+      "args": ["@serverRoute", "@hybridRoute", "@teamEntry"]
     },
     "evidenceAsks": {
       "about": "Data class and hard requirements are asked of an organisation, or once a kind of data was named, where a vendor would receive the data (an app, an API, a provider, a rental, or a split). On servers the buyer runs they can be said, and show as the buyer's own controls, but are not asked before sizing.",
@@ -452,7 +493,7 @@
       ]
     },
     "codeChip": {
-      "about": "The click entry for developers is offered until a route or \"from my code\" is said.",
+      "about": "The click entries for developers and for an app are offered until a route or \"from my code\" is said: once code is said, an app would contradict it.",
       "op": "all",
       "args": [
         "@noRoute",
@@ -486,6 +527,72 @@
               "left": { "ref": { "scope": "answer", "slot": "dataBoundary" } },
               "right": { "literal": "device_only" }
             }
+          ]
+        }
+      ]
+    },
+    "advancedMode": {
+      "about": "The Advanced view is on: the detailed steps are asked instead of presets.",
+      "op": "eq",
+      "left": { "ref": { "scope": "context", "pointer": "/talk/advanced" } },
+      "right": { "literal": true }
+    },
+    "personalApp": {
+      "about": "One person choosing an app (not an organisation's team plans).",
+      "op": "all",
+      "args": ["@appRoute", { "op": "not", "arg": "@teamOrg" }]
+    },
+    "appAsks": {
+      "about": "One person's app route before a plan is picked, and with no plan already paid for (that question is about keeping them): what it is for and how much it will be used are asked, so plans can be ranked by fit.",
+      "op": "all",
+      "args": [
+        "@personalApp",
+        {
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "hostedPlan" } } }
+        },
+        {
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "have" } } }
+        }
+      ]
+    },
+    "usageAnswered": {
+      "about": "Any of requests a day, tokens in or tokens out is answered.",
+      "op": "any",
+      "args": [
+        { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "requestsPerDay" } } },
+        { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "inputTokens" } } },
+        { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "outputTokens" } } }
+      ]
+    },
+    "usageDetail": {
+      "about": "Requests, tokens in and tokens out are asked one by one: in the Advanced view, or once one of them is answered on its own (said aloud).",
+      "op": "all",
+      "args": ["@tokenRoute", { "op": "any", "args": ["@advancedMode", "@usageAnswered"] }]
+    },
+    "usePreset": {
+      "about": "Simple view: one 'How much use?' question with presets stands for messages a day (one person's app) or requests, tokens in and tokens out (code routes), while none of them is answered.",
+      "op": "all",
+      "args": [
+        { "op": "not", "arg": "@advancedMode" },
+        {
+          "op": "any",
+          "args": [
+            {
+              "op": "all",
+              "args": [
+                "@appAsks",
+                {
+                  "op": "not",
+                  "arg": {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "answer", "slot": "messagesPerDay" } }
+                  }
+                }
+              ]
+            },
+            { "op": "all", "args": ["@tokenRoute", { "op": "not", "arg": "@usageAnswered" }] }
           ]
         }
       ]
@@ -524,7 +631,8 @@
                 }
               }
             ]
-          }
+          },
+          "@appAsks"
         ]
       },
       "required": true,
@@ -563,7 +671,8 @@
               },
               "slot": "purpose",
               "value": "{item.purpose}"
-            }
+            },
+            { "slot": "usage", "value": "chat" }
           ]
         }
       },
@@ -601,6 +710,7 @@
             },
             {
               "about": "Click-only entries to the routes: the same answers a spoken \"just an app\" or \"from my code\" gives.",
+              "when": "@codeChip",
               "key": "apps",
               "icon": "phone",
               "label": "{@chip.apps_only}",
@@ -610,6 +720,7 @@
               "w": 200
             },
             {
+              "when": "@codeChip",
               "key": "code",
               "icon": "code",
               "label": "{@chip.from_code}",
@@ -619,25 +730,13 @@
               "w": 240
             },
             {
-              "when": {
-                "op": "all",
-                "args": [
-                  "@noRoute",
-                  {
-                    "op": "not",
-                    "arg": {
-                      "op": "exists",
-                      "value": { "ref": { "scope": "answer", "slot": "org" } }
-                    }
-                  }
-                ]
-              },
+              "when": "@teamChip",
               "key": "team",
               "icon": "server",
               "label": "{@chip.team}",
               "short": "{@chip.team_short}",
               "route": true,
-              "action": "focus:org",
+              "action": "set:forTeam:true",
               "w": 240
             }
           ]
@@ -662,6 +761,24 @@
             "op": "all",
             "args": [
               "@needsPath",
+              {
+                "about": "Not asked when the app route was picked directly: plans are listed for every device.",
+                "op": "any",
+                "args": [
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "answer", "slot": "route" } }
+                    }
+                  },
+                  {
+                    "op": "ne",
+                    "left": { "ref": { "scope": "answer", "slot": "route" } },
+                    "right": { "literal": "assistant_app" }
+                  }
+                ]
+              },
               {
                 "op": "not",
                 "arg": {
@@ -747,7 +864,7 @@
           "screenNote": "{item.id|phrase:device.caveat}",
           "effect": [
             {
-              "about": "A device on an app route is where the app runs, not a machine to size.",
+              "about": "A device on an app route is where the app runs, not a machine to size. The machine is an example for the kind of device, so it stays marked assumed until stated (DE-10).",
               "when": {
                 "op": "all",
                 "args": [
@@ -756,7 +873,8 @@
                 ]
               },
               "slot": "hw",
-              "value": "{item.hw}"
+              "value": "{item.hw}",
+              "assumed": true
             },
             {
               "when": {
@@ -767,7 +885,8 @@
                 ]
               },
               "slot": "ram",
-              "value": "{item.ram}"
+              "value": "{item.ram}",
+              "assumed": true
             },
             {
               "about": "No computer to run it on (a phone, or not sure): a stated need is answered with apps to try, not a dead end.",
@@ -790,6 +909,15 @@
             }
           ]
         }
+      },
+      "pill": {
+        "when": {
+          "about": "The device answered keeps its chip while no machine stands for it (a phone on the app route, r10 S-2): a tap asks the device again. A machine's own chip stands for it otherwise.",
+          "op": "not",
+          "arg": { "op": "exists", "value": { "ref": { "scope": "context", "pointer": "/hw" } } }
+        },
+        "label": "{option.label}",
+        "icon": "laptop"
       },
       "render": [
         {
@@ -973,28 +1101,62 @@
           "w": 190,
           "from": "options",
           "where": {
-            "about": "Servers, purchases and splits are offered to organisations, or to someone already on one of them.",
-            "op": "any",
+            "op": "all",
             "args": [
               {
-                "op": "in",
-                "left": { "ref": { "scope": "item", "pointer": "/id" } },
-                "right": {
-                  "literal": [
-                    "assistant_app",
-                    "model_api",
-                    "hosted_weights",
-                    "rented_gpu",
-                    "own_device"
+                "about": "Servers, purchases and splits are offered to organisations, or to someone already on one of them.",
+                "op": "any",
+                "args": [
+                  {
+                    "op": "in",
+                    "left": { "ref": { "scope": "item", "pointer": "/id" } },
+                    "right": {
+                      "literal": [
+                        "assistant_app",
+                        "model_api",
+                        "hosted_weights",
+                        "rented_gpu",
+                        "own_device"
+                      ]
+                    }
+                  },
+                  "@teamOrg",
+                  "@dataClassSet",
+                  {
+                    "op": "in",
+                    "left": { "ref": { "scope": "answer", "slot": "route" } },
+                    "right": { "literal": ["own_server", "buy_or_colo", "hybrid"] }
+                  }
+                ]
+              },
+              {
+                "about": "After \"From my code\", chatting in an app would contradict it (unless it is already the pick).",
+                "op": "not",
+                "arg": {
+                  "op": "all",
+                  "args": [
+                    {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "answer", "slot": "fromCode" } }
+                    },
+                    {
+                      "op": "eq",
+                      "left": { "ref": { "scope": "item", "pointer": "/id" } },
+                      "right": { "literal": "assistant_app" }
+                    },
+                    {
+                      "op": "any",
+                      "args": [
+                        "@noRoute",
+                        {
+                          "op": "ne",
+                          "left": { "ref": { "scope": "answer", "slot": "route" } },
+                          "right": { "literal": "assistant_app" }
+                        }
+                      ]
+                    }
                   ]
                 }
-              },
-              "@teamOrg",
-              "@dataClassSet",
-              {
-                "op": "in",
-                "left": { "ref": { "scope": "answer", "slot": "route" } },
-                "right": { "literal": ["own_server", "buy_or_colo", "hybrid"] }
               }
             ]
           },
@@ -1135,7 +1297,7 @@
       "static": true,
       "relevant": true,
       "required": "@orgAsks",
-      "question": "{@ask.org}",
+      "question": [{ "when": "@teamEntry", "text": "{@ask.org_team}" }, { "text": "{@ask.org}" }],
       "jev": "Who does the speaker say it is for: just themselves personally, a team or small office, a company (with its own IT, network or servers), a public body or government agency, or a school, college or university? Count it only when they say who it is for or name their organisation; running it on their own machine, a job title, or technical words alone do not say it.",
       "options": {
         "list": [
@@ -1149,7 +1311,19 @@
           "value": "{item.id}",
           "label": "{item.id|phrase:org.label}",
           "spoken": "{item.id|phrase:org.spoken}",
-          "describe": "{item.id|phrase:org.describe}"
+          "describe": "{item.id|phrase:org.describe}",
+          "effect": [
+            {
+              "about": "Who it is for, once said, replaces the \"For a team\" entry's step chip.",
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "answer", "slot": "forTeam" } },
+                "right": { "literal": true }
+              },
+              "slot": "forTeam",
+              "value": false
+            }
+          ]
         }
       },
       "pill": { "label": "{option.label}", "icon": "chat" },
@@ -1160,6 +1334,21 @@
           "type": "cards",
           "w": 190,
           "from": "options",
+          "where": {
+            "about": "After the \"For a team\" entry, \"Just me\" would contradict it.",
+            "op": "not",
+            "arg": {
+              "op": "all",
+              "args": [
+                "@teamEntry",
+                {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "item", "pointer": "/id" } },
+                  "right": { "literal": "me" }
+                }
+              ]
+            }
+          },
           "item": {
             "icon": "{item.icon}",
             "l1": "{item.id|phrase:org.label}",
@@ -1288,6 +1477,17 @@
       "required": "@evidenceAsks",
       "question": [
         {
+          "about": "Every must-have is picked: the question names none of them again (S-5).",
+          "when": {
+            "op": "not",
+            "arg": {
+              "op": "exists",
+              "value": { "ref": { "scope": "context", "pointer": "/requirementsOpen/0" } }
+            }
+          },
+          "text": "{@ask.requirements.all}"
+        },
+        {
           "when": {
             "op": "eq",
             "left": { "ref": { "scope": "context", "pointer": "/baaRequired" } },
@@ -1341,7 +1541,15 @@
             "w": 200
           }
         },
-        { "type": "text", "text": "{@heading.niceToHave}" },
+        {
+          "type": "text",
+          "cls": "detail",
+          "when": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/niceChips/0" } }
+          },
+          "text": "{@heading.niceToHave}"
+        },
         {
           "type": "chips",
           "each": "niceChips",
@@ -1397,13 +1605,28 @@
       "icon": "code",
       "kind": "boolean",
       "static": true,
-      "ack": false,
+      "ack": true,
       "literacy": 2,
       "relevant": true,
       "required": false,
       "jev": "Does the speaker want to use AI from their own code or software they build (an API, SDK, endpoint, script, batch job, or an app they are building), rather than chatting with an app themselves?",
       "spoken": "{@spoken.fromCode}",
       "pill": { "label": "{@pill.fromCode}", "icon": "code" },
+      "render": []
+    },
+    {
+      "id": "forTeam",
+      "label": "for a team",
+      "about": "The \"For a team\" entry: who it is for is asked next, without \"Just me\". Its step chip stands until who it is for is said; that answer's chip then replaces it.",
+      "topic": "who it's for",
+      "icon": "server",
+      "kind": "boolean",
+      "static": true,
+      "ack": true,
+      "relevant": true,
+      "required": false,
+      "jev": "Does the speaker say it is for a group of people (a team, an office, a company, a school or a public body) rather than just for themselves, without saying which kind of group?",
+      "pill": { "label": "{@chip.team_short}", "icon": "server" },
       "render": []
     },
     {
@@ -1658,7 +1881,11 @@
           }
         ]
       },
-      "required": true,
+      "required": {
+        "about": "Never asked for an app: how many use it at once changes neither its price nor its plan (seats do).",
+        "op": "not",
+        "arg": "@appRoute"
+      },
       "range": { "min": 1, "max": 10000 },
       "question": "{@ask.peakConcurrency}",
       "jev": "How many people or requests use it at the very same moment (at once, simultaneously, at the busiest time)? A team size or number of accounts is not this.",
@@ -1704,6 +1931,128 @@
       ]
     },
     {
+      "id": "use",
+      "about": "How much it will be used, as one preset (Simple view): light, regular or heavy, each showing its numbers. The pick is transient: it sets messages a day on one person's app route, or requests a day, tokens in and tokens out on the code routes (and sessions at once for a split's own-server part when not answered), and those steps keep the answer. The Advanced view asks those steps one by one instead.",
+      "priority": 1,
+      "label": "how much use",
+      "topic": "how much you'll use it",
+      "summary": false,
+      "plural": "Amounts of use",
+      "icon": "chat",
+      "kind": "choice",
+      "ack": false,
+      "routes": [
+        "assistant_app",
+        "model_api",
+        "hosted_weights",
+        "rented_gpu",
+        "own_device",
+        "own_server",
+        "buy_or_colo"
+      ],
+      "relevant": "@usePreset",
+      "required": "@usePreset",
+      "question": "{@ask.use}",
+      "jev": "How much will it be used: light (now and then), regular (every day) or heavy (all day, large volumes)?",
+      "options": [
+        {
+          "where": "@personalApp",
+          "list": [
+            { "id": "light", "name": "Light", "icon": "chat", "messages": 5 },
+            { "id": "regular", "name": "Regular", "icon": "chat", "messages": 20 },
+            { "id": "heavy", "name": "Heavy", "icon": "chat", "messages": 200 }
+          ],
+          "item": {
+            "value": "{item.id}",
+            "label": "{item.name}",
+            "sub": "{@use.sub.app}",
+            "spoken": "{@use.spoken}",
+            "describe": "{@use.describe.app}",
+            "transient": true,
+            "effect": [{ "slot": "messagesPerDay", "value": "{item.messages}" }]
+          }
+        },
+        {
+          "where": { "op": "not", "arg": "@personalApp" },
+          "list": [
+            {
+              "id": "light",
+              "name": "Light",
+              "icon": "code",
+              "requests": 100,
+              "input": 1000,
+              "output": 200,
+              "sessions": 1
+            },
+            {
+              "id": "regular",
+              "name": "Regular",
+              "icon": "code",
+              "requests": 1000,
+              "input": 2000,
+              "output": 500,
+              "sessions": 4
+            },
+            {
+              "id": "heavy",
+              "name": "Heavy",
+              "icon": "code",
+              "requests": 10000,
+              "input": 5000,
+              "output": 1000,
+              "sessions": 16
+            }
+          ],
+          "item": {
+            "value": "{item.id}",
+            "label": "{item.name}",
+            "sub": [
+              { "when": "@serverRoute", "text": "{@use.sub.server}" },
+              { "text": "{@use.sub.code}" }
+            ],
+            "spoken": "{@use.spoken}",
+            "describe": [
+              { "when": "@serverRoute", "text": "{@use.describe.server}" },
+              { "text": "{@use.describe.code}" }
+            ],
+            "transient": true,
+            "effect": [
+              { "slot": "requestsPerDay", "value": "{item.requests}" },
+              { "slot": "inputTokens", "value": "{item.input}" },
+              { "slot": "outputTokens", "value": "{item.output}" },
+              {
+                "when": {
+                  "op": "all",
+                  "args": [
+                    "@serverRoute",
+                    {
+                      "op": "not",
+                      "arg": {
+                        "op": "exists",
+                        "value": { "ref": { "scope": "answer", "slot": "concurrency" } }
+                      }
+                    }
+                  ]
+                },
+                "slot": "concurrency",
+                "value": "{item.sessions}"
+              }
+            ]
+          }
+        }
+      ],
+      "pill": { "label": "{option.label} use", "icon": "{item.icon}" },
+      "render": [
+        { "type": "heading", "text": "{@heading.use}" },
+        {
+          "type": "cards",
+          "w": 190,
+          "from": "options",
+          "item": { "icon": "{item.icon}", "l1": "{option.label}", "l2": "{option.sub}" }
+        }
+      ]
+    },
+    {
       "id": "messagesPerDay",
       "label": "messages a day",
       "topic": "how much you'll use it",
@@ -1713,10 +2062,14 @@
       "static": "@appRoute",
       "routes": ["assistant_app"],
       "relevant": {
-        "op": "exists",
-        "value": { "ref": { "scope": "answer", "slot": "messagesPerDay" } }
+        "op": "any",
+        "args": [
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "messagesPerDay" } } },
+          { "op": "all", "args": ["@appAsks", "@advancedMode"] }
+        ]
       },
-      "required": false,
+      "required": "@personalApp",
+      "question": "{@ask.messagesPerDay}",
       "range": { "min": 1, "max": 10000 },
       "jev": "About how many messages a day does the speaker say they send to an assistant app?",
       "options": {
@@ -1736,7 +2089,73 @@
         }
       },
       "pill": { "label": "{option.label}", "icon": "chat" },
-      "render": []
+      "render": [
+        { "type": "heading", "text": "{@heading.messagesPerDay}" },
+        { "type": "chips", "from": "options", "item": { "label": "{option.label}", "w": 170 } }
+      ]
+    },
+    {
+      "id": "task",
+      "about": "What the model will mostly do, on the API and hosted routes: the task quality.json scores models on. The shortlist puts models with a published score for it first, and every card shows that score (or says it is unknown). A stated need (help with coding, writing …) stands for its task, so it is not asked again.",
+      "priority": 1.1,
+      "label": "what it will mostly do",
+      "topic": "what the model will mostly do",
+      "plural": "Tasks models are scored on",
+      "icon": "chat",
+      "kind": "choice",
+      "static": true,
+      "ack": true,
+      "routes": ["model_api", "hosted_weights"],
+      "relevant": {
+        "op": "any",
+        "args": [
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "task" } } },
+          {
+            "op": "all",
+            "args": [
+              {
+                "op": "intersects",
+                "left": { "ref": { "scope": "context", "pointer": "/routes" } },
+                "right": { "literal": ["model_api", "hosted_weights"] }
+              },
+              {
+                "op": "not",
+                "arg": {
+                  "op": "exists",
+                  "value": { "ref": { "scope": "answer", "slot": "needs" } }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "required": true,
+      "question": "{@ask.task}",
+      "jev": "What will the speaker's software or the model mostly do: chat with people (conversation), follow detailed instructions and formats, reason through hard questions, write or fix code, or call tools and APIs?",
+      "options": {
+        "from": "tasks",
+        "item": {
+          "value": "{item.id}",
+          "label": "{item.label}",
+          "spoken": "{item.label|lower}",
+          "describe": "{item.label}: {item.sub}"
+        }
+      },
+      "pill": { "label": "For: {option.label}", "icon": "{item.icon}" },
+      "facts": [{ "label": "Scored on", "value": "{option.label}" }],
+      "render": [
+        { "type": "heading", "text": "{@heading.task}" },
+        {
+          "type": "cards",
+          "w": 190,
+          "from": "options",
+          "item": {
+            "icon": "{item.icon}",
+            "l1": "{item.label}",
+            "l2": [{ "when": "@advancedMode", "text": "{item.sub}" }, { "text": "{item.plain}" }]
+          }
+        }
+      ]
     },
     {
       "id": "requestsPerDay",
@@ -1755,7 +2174,13 @@
         "own_server",
         "buy_or_colo"
       ],
-      "relevant": "@tokenRoute",
+      "relevant": {
+        "op": "any",
+        "args": [
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "requestsPerDay" } } },
+          "@usageDetail"
+        ]
+      },
       "required": "@tokenRoute",
       "range": { "min": 1, "max": 100000000, "units": true, "tolerance": 3.2 },
       "question": "{@ask.requestsPerDay}",
@@ -1800,7 +2225,13 @@
         "own_server",
         "buy_or_colo"
       ],
-      "relevant": "@tokenRoute",
+      "relevant": {
+        "op": "any",
+        "args": [
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "inputTokens" } } },
+          "@usageDetail"
+        ]
+      },
       "required": "@tokenRoute",
       "range": { "min": 1, "max": 2000000, "units": true, "tolerance": 3.2 },
       "question": "{@ask.inputTokens}",
@@ -1846,7 +2277,13 @@
         "own_server",
         "buy_or_colo"
       ],
-      "relevant": "@tokenRoute",
+      "relevant": {
+        "op": "any",
+        "args": [
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "outputTokens" } } },
+          "@usageDetail"
+        ]
+      },
       "required": "@tokenRoute",
       "range": { "min": 1, "max": 200000, "units": true, "tolerance": 3.2 },
       "question": "{@ask.outputTokens}",
@@ -1963,7 +2400,25 @@
       "icon": "chat",
       "kind": "choice",
       "routes": ["assistant_app"],
-      "relevant": "@appRoute",
+      "relevant": {
+        "about": "The app route, or a hybrid whose app leg is picked now (context /legPick) or was picked.",
+        "op": "any",
+        "args": [
+          "@appRoute",
+          {
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/legPick" } },
+            "right": { "literal": "assistant_app" }
+          },
+          {
+            "op": "all",
+            "args": [
+              "@hybridRoute",
+              { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "hostedPlan" } } }
+            ]
+          }
+        ]
+      },
       "required": true,
       "question": [
         {
@@ -2052,6 +2507,8 @@
         { "type": "heading", "text": "{@heading.shortlist}" },
         { "when": "@evidenceAsks", "type": "embed", "slot": "requirements" },
         {
+          "about": "Another route for the whole build: never inside a split, where it would drop the split.",
+          "when": { "op": "not", "arg": "@hybridRoute" },
           "type": "chips",
           "items": [
             {
@@ -2075,12 +2532,56 @@
       "kind": "choice",
       "routes": ["model_api"],
       "relevant": {
-        "op": "eq",
-        "left": { "ref": { "scope": "answer", "slot": "route" } },
-        "right": { "literal": "model_api" }
+        "about": "The API route, or a hybrid whose API leg is picked now (context /legPick) or was picked.",
+        "op": "any",
+        "args": [
+          {
+            "op": "eq",
+            "left": { "ref": { "scope": "answer", "slot": "route" } },
+            "right": { "literal": "model_api" }
+          },
+          {
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/legPick" } },
+            "right": { "literal": "model_api" }
+          },
+          {
+            "op": "all",
+            "args": [
+              "@hybridRoute",
+              { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "apiModel" } } }
+            ]
+          }
+        ]
       },
       "required": true,
       "question": [
+        {
+          "when": {
+            "op": "all",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/shortlistInfo/count" } },
+                "right": { "literal": 0 }
+              },
+              {
+                "op": "any",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/notConfirmed/0" } }
+                  },
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/excluded/0" } }
+                  }
+                ]
+              }
+            ]
+          },
+          "text": "{@ask.apiModel.none_apart}"
+        },
         {
           "when": {
             "op": "eq",
@@ -2109,6 +2610,8 @@
       "render": [
         { "type": "heading", "text": "{@heading.shortlist}" },
         {
+          "about": "Another route for the whole build: never inside a split, where it would drop the split.",
+          "when": { "op": "not", "arg": "@hybridRoute" },
           "type": "chips",
           "items": [
             {
@@ -2135,9 +2638,26 @@
         "op": "all",
         "args": [
           {
-            "op": "eq",
-            "left": { "ref": { "scope": "answer", "slot": "route" } },
-            "right": { "literal": "hosted_weights" }
+            "op": "any",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "answer", "slot": "route" } },
+                "right": { "literal": "hosted_weights" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/legPick" } },
+                "right": { "literal": "hosted_weights" }
+              },
+              {
+                "op": "all",
+                "args": [
+                  "@hybridRoute",
+                  { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "endpoint" } } }
+                ]
+              }
+            ]
           },
           { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "model" } } }
         ]
@@ -2184,9 +2704,26 @@
         "op": "all",
         "args": [
           {
-            "op": "eq",
-            "left": { "ref": { "scope": "answer", "slot": "route" } },
-            "right": { "literal": "rented_gpu" }
+            "op": "any",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "answer", "slot": "route" } },
+                "right": { "literal": "rented_gpu" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/legPick" } },
+                "right": { "literal": "rented_gpu" }
+              },
+              {
+                "op": "all",
+                "args": [
+                  "@hybridRoute",
+                  { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "rental" } } }
+                ]
+              }
+            ]
           },
           { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "model" } } }
         ]
@@ -2213,7 +2750,10 @@
           "describe": "{item.title}, a GPU rental provider"
         }
       },
-      "pill": { "label": "{option.label}", "icon": "gpu" },
+      "pill": {
+        "label": "{item.vendor}, {item.versionBits}-bit {item.versionFormat|phrase:format.short} · {item.instance}",
+        "icon": "gpu"
+      },
       "facts": [{ "label": "Cost at your use", "value": "{item.cost}" }],
       "render": [{ "type": "heading", "text": "{@heading.shortlist}" }]
     },
@@ -2300,6 +2840,7 @@
           "from": "options",
           "item": {
             "label": "{option.label}",
+            "sub": "{@family.maker}",
             "w": 140
           }
         },
@@ -2321,7 +2862,7 @@
               "w": 200
             },
             {
-              "when": "@noRoute",
+              "when": "@codeChip",
               "key": "apps",
               "icon": "phone",
               "label": "{@chip.apps_only}",
@@ -2342,25 +2883,13 @@
             },
             {
               "about": "Click entry for organisations: who it is for, then how (team plans, own server, servers to buy, a split).",
-              "when": {
-                "op": "all",
-                "args": [
-                  "@noRoute",
-                  {
-                    "op": "not",
-                    "arg": {
-                      "op": "exists",
-                      "value": { "ref": { "scope": "answer", "slot": "org" } }
-                    }
-                  }
-                ]
-              },
+              "when": "@teamChip",
               "key": "team",
               "icon": "server",
               "label": "{@chip.team}",
               "short": "{@chip.team_short}",
               "route": true,
-              "action": "focus:org",
+              "action": "set:forTeam:true",
               "w": 240
             },
             {
@@ -2435,12 +2964,13 @@
       "icon": "model",
       "kind": "boolean",
       "static": true,
-      "ack": false,
+      "ack": true,
       "relevant": true,
       "required": false,
       "jev": "Does the speaker ask the assistant to recommend or suggest what to pick, ask which option is best or fastest for them, or say they don't know which to pick (not just which options exist)?",
       "requestsSuggestion": true,
       "spoken": "{@spoken.advice}",
+      "pill": { "label": "{@pill.advice}", "icon": "help" },
       "render": []
     },
     {
@@ -2552,7 +3082,7 @@
         { "label": "Version", "value": "{@recipe.name}", "spoken": "{@recipe.spoken}" },
         {
           "label": "Memory",
-          "value": "{item.totalGb|fixed1} GB",
+          "value": "{item.totalGb|gb} GB",
           "spoken": "about {item.totalGb|gb} gigabytes"
         },
         {
@@ -2595,8 +3125,9 @@
           "item": {
             "tag": "{item.tagKey|phrase:bundle.tag}",
             "title": "{item.name}",
+            "reason": "{item.tagKey|phrase:bundle.reason}",
             "sub": "{@recipe.name} · {item.fit|phrase:placement}",
-            "memLabel": "{hw.memory|phrase:word.memory_short} {item.gpuGb|fixed1} / {item.capacityGb} GB",
+            "memLabel": "{hw.memory|phrase:word.memory_short} {item.gpuGb|gb} / {item.capacityGb|gb} GB",
             "memFrac": "{item.memFrac}",
             "ramLabel": [
               {
@@ -2615,7 +3146,7 @@
                     }
                   ]
                 },
-                "text": "RAM +{item.ramGb|fixed1} GB of {hw.ramGb}"
+                "text": "RAM +{item.ramGb|gb} GB of {hw.ramGb|gb}"
               },
               {
                 "when": {
@@ -2637,7 +3168,7 @@
               },
               { "text": "{item.fit|phrase:speed} · est." }
             ],
-            "status": { "tone": "warn", "text": "{@status.likely}" }
+            "status": { "tone": "ok", "text": "{@status.likely}" }
           }
         },
         {
@@ -2648,7 +3179,8 @@
           "item": {
             "title": "{item.name}",
             "sub": "{item.tagKey|phrase:bundle.tag_plain}",
-            "memLabel": "{hw.memory|phrase:word.memory_short} {item.gpuGb|fixed1} / {item.capacityGb} GB · est.",
+            "reason": "{item.tagKey|phrase:bundle.reason}",
+            "memLabel": "{hw.memory|phrase:word.memory_short} {item.gpuGb|gb} / {item.capacityGb|gb} GB · est.",
             "memFrac": "{item.memFrac}",
             "speed": [
               {
@@ -2660,7 +3192,7 @@
               },
               { "text": "{item.fit|phrase:speed} · est." }
             ],
-            "status": { "tone": "warn", "text": "{@status.likely}" }
+            "status": { "tone": "ok", "text": "{@status.likely}" }
           }
         },
         {
@@ -2840,8 +3372,8 @@
             "value": { "ref": { "scope": "item", "pointer": "/electricityUsdPerHour" } }
           },
           "label": "Electricity",
-          "value": "{item.electricityUsdPerHour|usd}/h (est.)",
-          "spoken": "about {item.electricityUsdPerHour|usd} an hour in electricity, as an estimate"
+          "value": "{item.electricityUsdPerHour|usd}/h at {item.electricityBasis} (est.)",
+          "spoken": "about {item.electricityUsdPerHour|usd} an hour in electricity at the {item.electricityBasis}, as an estimate"
         },
         {
           "when": {
@@ -2854,6 +3386,14 @@
         {
           "label": "Hardware",
           "value": [
+            {
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/priceCurrent" } },
+                "right": { "literal": false }
+              },
+              "text": "{@solutions.price_dated}"
+            },
             {
               "when": {
                 "op": "exists",
@@ -2880,6 +3420,14 @@
             { "text": "{@solutions.price_unknown}" }
           ],
           "spoken": [
+            {
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/priceCurrent" } },
+                "right": { "literal": false }
+              },
+              "text": "{@solutions.price_dated_spoken}"
+            },
             {
               "when": {
                 "op": "exists",
@@ -2943,6 +3491,23 @@
             "speed": [
               {
                 "when": {
+                  "op": "all",
+                  "args": [
+                    {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "item", "pointer": "/perStreamTps" } }
+                    },
+                    {
+                      "op": "gt",
+                      "left": { "ref": { "scope": "item", "pointer": "/offloadedGb" } },
+                      "right": { "literal": 0 }
+                    }
+                  ]
+                },
+                "text": "{@solutions.speed_ram}"
+              },
+              {
+                "when": {
                   "op": "exists",
                   "value": { "ref": { "scope": "item", "pointer": "/perStreamTps" } }
                 },
@@ -2971,6 +3536,14 @@
             "price": [
               {
                 "when": {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "item", "pointer": "/priceCurrent" } },
+                  "right": { "literal": false }
+                },
+                "text": "{@solutions.price_dated_short}"
+              },
+              {
+                "when": {
                   "op": "exists",
                   "value": { "ref": { "scope": "item", "pointer": "/hardwareUsd" } }
                 },
@@ -2994,7 +3567,7 @@
               },
               { "text": "{@solutions.price_unknown}" }
             ],
-            "status": { "tone": "warn", "text": "{@status.meets}" },
+            "status": { "tone": "ok", "text": "{@status.meets}" },
             "sheet": "{@solutions.sheet}",
             "build": {
               "model": "{values.model}",
@@ -3004,6 +3577,10 @@
               "purpose": "{values.purpose}",
               "route": "{values.route}",
               "legs": "{values.legs}",
+              "org": "{values.org}",
+              "state": "{values.state}",
+              "tariff": "{values.tariff}",
+              "pue": "{values.pue}",
               "hw": "{item.hwId}",
               "ram": "{item.ram}",
               "count": "{item.count}",
@@ -3012,7 +3589,7 @@
             }
           }
         },
-        { "type": "text", "text": "{@note.solutions}" }
+        { "type": "text", "cls": "opt", "text": "{@note.solutions}" }
       ]
     },
     {
@@ -3051,6 +3628,10 @@
       "required": true,
       "question": [
         {
+          "when": "@hostedWeightsRoute",
+          "text": "{@ask.model.hosted}"
+        },
+        {
           "when": {
             "op": "exists",
             "value": {
@@ -3069,11 +3650,14 @@
       "jev": "Which model does the speaker pick or refer to, if any?",
       "options": {
         "from": "models",
-        "orderBy": "-created",
+        "orderBy": [
+          { "when": "@hostedWeightsRoute", "text": "-pricesChecked,-created" },
+          { "text": "-created" }
+        ],
         "item": {
           "value": "{item.id}",
           "label": "{item.name}",
-          "spoken": "{item.spoken}",
+          "spoken": "{item.name}",
           "describe": "{item.describe}"
         }
       },
@@ -3136,7 +3720,7 @@
         }
       ],
       "pill": {
-        "label": "{model.short}",
+        "label": "{model.name}",
         "icon": "model"
       },
       "facts": [
@@ -3271,6 +3855,10 @@
           "type": "heading",
           "text": [
             {
+              "when": "@hostedWeightsRoute",
+              "text": "{@heading.model.hosted} {revisiting}"
+            },
+            {
               "when": {
                 "op": "exists",
                 "value": {
@@ -3316,9 +3904,60 @@
           },
           "item": {
             "tip": true,
-            "tag": "{option.recommended|phrase:tag.suggested}",
+            "tag": [
+              {
+                "when": {
+                  "op": "all",
+                  "args": [
+                    "@hostedWeightsRoute",
+                    {
+                      "op": "not",
+                      "arg": {
+                        "op": "exists",
+                        "value": { "ref": { "scope": "option", "pointer": "/recommended" } }
+                      }
+                    },
+                    {
+                      "op": "eq",
+                      "left": { "ref": { "scope": "item", "pointer": "/pricesChecked" } },
+                      "right": { "literal": false }
+                    }
+                  ]
+                },
+                "text": "{@tag.community_prices}"
+              },
+              { "text": "{option.recommended|phrase:tag.suggested}" }
+            ],
             "l1": "{item.l1}",
             "l2": "{item.l2}",
+            "use": [
+              {
+                "about": "One size rule (D-11): parameters less any lookup-only embedding table (sizeParamsB, providers.js sizeParamsOf), so Qwen4 35B-A3B and Qwen3.6 35B-A3B are both mid-size; use.lookup names the table left out.",
+                "when": {
+                  "op": "lt",
+                  "left": { "ref": { "scope": "item", "pointer": "/sizeParamsB" } },
+                  "right": { "literal": 10 }
+                },
+                "text": "{@use.small}"
+              },
+              {
+                "when": {
+                  "op": "lt",
+                  "left": { "ref": { "scope": "item", "pointer": "/sizeParamsB" } },
+                  "right": { "literal": 40 }
+                },
+                "text": "{@use.mid}"
+              },
+              {
+                "when": {
+                  "op": "lt",
+                  "left": { "ref": { "scope": "item", "pointer": "/sizeParamsB" } },
+                  "right": { "literal": 150 }
+                },
+                "text": "{@use.large}"
+              },
+              { "text": "{@use.huge}" }
+            ],
             "meta": [
               {
                 "when": {
@@ -3366,7 +4005,14 @@
       "kind": "choice",
       "static": true,
       "relevant": true,
-      "required": true,
+      "required": {
+        "about": "A server for others is sized by how many use it at once (DE-6): asked first, then the setups that serve them; a machine can still be named any time.",
+        "op": "any",
+        "args": [
+          { "op": "not", "arg": "@serverRoute" },
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "concurrency" } } }
+        ]
+      },
       "question": "{@ask.hw}",
       "jev": "Which computer does the speaker say they have, want to use or plan to get?",
       "recommend": [
@@ -3376,25 +4022,7 @@
             "left": { "ref": { "scope": "item", "pointer": "/suggestedForModel" } },
             "right": { "literal": true }
           },
-          "because": [
-            {
-              "when": {
-                "op": "eq",
-                "left": { "ref": { "scope": "item", "pointer": "/suggestedNotServer" } },
-                "right": { "literal": true }
-              },
-              "text": "{@why.hw_not_server}"
-            },
-            {
-              "when": {
-                "op": "eq",
-                "left": { "ref": { "scope": "item", "pointer": "/fastestForModel" } },
-                "right": { "literal": true }
-              },
-              "text": "{@why.hw_fastest}"
-            },
-            { "text": "{@why.hw_value}" }
-          ]
+          "because": "{item.suggestedWhy|phrase:why.hw}"
         }
       ],
       "noSuggestion": [
@@ -3540,7 +4168,27 @@
         },
         {
           "label": "CPU",
-          "value": "{item.cpu}"
+          "value": [
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "item", "pointer": "/memory" } },
+                    "right": { "literal": "dedicated" }
+                  },
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "item", "pointer": "/ramConfigurable" } },
+                    "right": { "literal": true }
+                  }
+                ]
+              },
+              "text": "{@fact.cpu_not_chosen}"
+            },
+            { "text": "{item.cpu}" }
+          ]
         },
         {
           "label": "Backend",
@@ -3575,6 +4223,25 @@
           "text": "{@heading.hw} {revisiting}"
         },
         {
+          "about": "What every row's speed is for: the build's own version, else the fastest one each machine runs; RAM assumed where not named.",
+          "type": "text",
+          "cls": "opt",
+          "when": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/model" } }
+          },
+          "text": [
+            {
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "answer", "slot": "recipe" } }
+              },
+              "text": "{@hint.hw_speed.own}"
+            },
+            { "text": "{@hint.hw_speed.best}" }
+          ]
+        },
+        {
           "about": "With a model chosen the machines are ordered for it (providers.js hardwareForModel); the chosen and suggested ones always stay on screen, the rest unfold behind “+N”.",
           "type": "cards",
           "w": 196,
@@ -3587,7 +4254,9 @@
             "l2": "{item.sub}",
             "kind": "{item.word}",
             "shape": "{item.drawing}",
-            "tag": "{option.recommended|phrase:tag.suggested}"
+            "maker": "{item.speedClass}",
+            "tag": "{option.recommended|phrase:tag.suggested}",
+            "price": "{@price.row}"
           }
         }
       ]
@@ -3616,15 +4285,32 @@
       "required": true,
       "question": "{@ask.ram}",
       "jev": "How much system memory (RAM) does the speaker say their computer has?",
-      "options": {
-        "from": "ram",
-        "item": {
-          "value": "{item.gb}",
-          "label": "{item.gb} GB RAM",
-          "spoken": "{item.gb} gigabytes of RAM",
-          "describe": "{item.gb} GB of RAM"
+      "options": [
+        {
+          "from": "ram",
+          "item": {
+            "value": "{item.gb}",
+            "label": "{item.gb} GB RAM",
+            "chip": "{item.gb} GB",
+            "spoken": "{item.gb} gigabytes of RAM",
+            "describe": "{item.gb} GB of RAM"
+          }
+        },
+        {
+          "about": "Not sure: a typical amount, set as assumed (marked until stated), the way a gaming PC's RAM is (DE-10). Transient: the step keeps the amount, not 'unsure'.",
+          "list": [{ "id": "unsure", "typicalGb": 32 }],
+          "item": {
+            "value": "{item.id}",
+            "label": "{@ram.unsure_label}",
+            "chip": "{@ram.unsure_chip}",
+            "spoken": "{@ram.unsure_spoken}",
+            "describe": "Not sure how much RAM it has",
+            "note": "{@ram.unsure_note}",
+            "transient": true,
+            "effect": [{ "slot": "ram", "value": "{item.typicalGb}", "assumed": true }]
+          }
         }
-      },
+      ],
       "unsupported": {
         "describe": "Another amount of RAM",
         "say": "{@unsupported.ram}"
@@ -3642,7 +4328,7 @@
           "type": "chips",
           "from": "options",
           "item": {
-            "label": "{item.gb} GB",
+            "label": "{option.chip}",
             "w": 90
           }
         }
@@ -3764,6 +4450,7 @@
       ],
       "render": [
         { "type": "heading", "text": "{@heading.concurrency}" },
+        { "type": "text", "text": "{@hint.concurrency}" },
         {
           "type": "chips",
           "from": "options",
@@ -4117,7 +4804,7 @@
       "routes": ["own_device", "own_server"],
       "label": "way out",
       "topic": "what to do instead",
-      "plural": "Ways out (other models or bigger hardware)",
+      "plural": "Ways on (a smaller model, more GPUs or RAM, the model hosted or on a rented GPU)",
       "icon": "rack",
       "kind": "choice",
       "relevant": {
@@ -4151,111 +4838,128 @@
         }
       ],
       "jev": "Which way out does the speaker pick for a model that does not fit?",
-      "options": {
-        "list": [
-          {
-            "value": "different_model",
-            "later": false,
-            "label": "Different model",
-            "icon": "model",
-            "spoken": "a different model",
-            "describe": "A different, smaller model that fits",
-            "transient": true,
-            "sub": [
-              {
-                "when": {
-                  "op": "exists",
-                  "value": {
-                    "ref": {
-                      "scope": "context",
-                      "pointer": "/waysOut/alternative"
-                    }
-                  }
+      "options": [
+        {
+          "list": [
+            {
+              "value": "different_model",
+              "label": "Different model",
+              "icon": "model",
+              "spoken": "a different model",
+              "describe": "A different, smaller model that fits",
+              "transient": true,
+              "go": [
+                {
+                  "when": {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/waysOut/alternative" } }
+                  },
+                  "text": "set:wayOut:different_model"
                 },
-                "text": "{waysOut.alternative.l2} fits"
-              },
-              {
-                "text": "none fits here"
-              }
-            ],
-            "effect": [
-              {
-                "when": {
-                  "op": "exists",
-                  "value": {
-                    "ref": {
-                      "scope": "context",
-                      "pointer": "/waysOut/alternative"
-                    }
-                  }
+                { "text": "focus:model" }
+              ],
+              "sub": [
+                {
+                  "when": {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/waysOut/alternative" } }
+                  },
+                  "text": "{waysOut.alternative.l2} fits"
                 },
-                "slot": "model",
-                "value": "{waysOut.alternative.id}"
-              }
-            ]
+                { "text": "pick one that fits" }
+              ],
+              "effect": [
+                {
+                  "when": {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/waysOut/alternative" } }
+                  },
+                  "slot": "model",
+                  "value": "{waysOut.alternative.id}"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "where": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/waysOut/units" } }
           },
-          {
-            "value": "more_gpus",
-            "later": true,
-            "label": "More GPUs",
-            "icon": "gpu",
-            "spoken": "more GPUs",
-            "describe": "Buy more graphics cards",
-            "sub": "≥ {waysOut.scaleOutGpus} × {waysOut.scaleOutGpuName}",
-            "note": "{@later.more_gpus}",
-            "transient": true
+          "list": [
+            {
+              "value": "more_gpus",
+              "label": "More {hw.countUnit|phrase:count.units}",
+              "icon": "gpu",
+              "spoken": "more {hw.countUnit|phrase:count.units}",
+              "describe": "More of the same graphics cards in this machine",
+              "transient": true,
+              "go": "set:wayOut:more_gpus",
+              "sub": "{waysOut.units} × {hw.short} fits (est.)",
+              "effect": [{ "slot": "count", "value": "{waysOut.units}" }]
+            }
+          ]
+        },
+        {
+          "where": {
+            "op": "exists",
+            "value": { "ref": { "scope": "context", "pointer": "/waysOut/ram" } }
           },
-          {
-            "value": "ram_server",
-            "later": true,
-            "label": "Huge-RAM server",
-            "icon": "ram",
-            "spoken": "a huge-RAM server",
-            "describe": "A server with lots of RAM",
-            "sub": "≥ {waysOut.ramServerGb} GB RAM, slow",
-            "note": "{@later.ram_server}",
-            "transient": true
+          "list": [
+            {
+              "value": "more_ram",
+              "label": "{waysOut.ram} GB RAM",
+              "icon": "ram",
+              "spoken": "more RAM",
+              "describe": "More system RAM, so part of the model runs from it (slow)",
+              "transient": true,
+              "go": "set:wayOut:more_ram",
+              "sub": "more RAM: fits, slow (est.)",
+              "effect": [{ "slot": "ram", "value": "{waysOut.ram}" }]
+            }
+          ]
+        },
+        {
+          "where": {
+            "op": "gt",
+            "left": { "ref": { "scope": "context", "pointer": "/waysOut/hosted" } },
+            "right": { "literal": 0 }
           },
-          {
-            "value": "server_rack",
-            "later": true,
-            "label": "Server rack",
-            "icon": "rack",
-            "spoken": "a server rack",
-            "describe": "A server rack or datacenter GPUs",
-            "sub": [
-              {
-                "when": {
-                  "op": "exists",
-                  "value": {
-                    "ref": {
-                      "scope": "context",
-                      "pointer": "/waysOut/rackGpus"
-                    }
-                  }
-                },
-                "text": "≥ {waysOut.rackGpus} × {waysOut.rackGpuName}"
-              },
-              {
-                "text": "datacenter GPUs"
-              }
-            ],
-            "note": "{@later.server_rack}",
-            "transient": true
+          "list": [
+            {
+              "value": "hosted_api",
+              "label": "Hosted API",
+              "icon": "cloud",
+              "spoken": "a hosted API",
+              "describe": "The same model, run by a provider and called as an API",
+              "transient": true,
+              "go": "set:wayOut:hosted_api",
+              "sub": "same model, run by a provider",
+              "effect": [{ "slot": "route", "value": "hosted_weights" }]
+            }
+          ]
+        },
+        {
+          "where": {
+            "op": "gt",
+            "left": { "ref": { "scope": "context", "pointer": "/waysOut/rented" } },
+            "right": { "literal": 0 }
           },
-          {
-            "value": "hosted_api",
-            "later": true,
-            "label": "Hosted API",
-            "icon": "cloud",
-            "spoken": "a hosted API",
-            "describe": "Use a hosted API or the cloud",
-            "sub": "if a provider serves it",
-            "note": "{@later.hosted_api}",
-            "transient": true
-          }
-        ]
-      },
+          "list": [
+            {
+              "value": "rented_gpu",
+              "label": "Rent a GPU",
+              "icon": "rack",
+              "spoken": "a rented GPU",
+              "describe": "The same model on a cloud GPU rented by the hour",
+              "transient": true,
+              "go": "set:wayOut:rented_gpu",
+              "sub": "same model, a cloud GPU sized for it",
+              "effect": [{ "slot": "route", "value": "rented_gpu" }]
+            }
+          ]
+        }
+      ],
       "pill": {
         "label": "Plan: {option.label}",
         "icon": "rack"
@@ -4280,22 +4984,8 @@
             "icon": "{option.icon}",
             "l1": "{option.label}",
             "l2": "{option.sub}",
-            "tag": "{option.later|phrase:tag.later}"
+            "action": "{option.go}"
           }
-        },
-        {
-          "type": "text",
-          "cls": "warn",
-          "when": {
-            "op": "exists",
-            "value": {
-              "ref": {
-                "scope": "answer",
-                "slot": "wayOut"
-              }
-            }
-          },
-          "text": "{selected.note}"
         }
       ]
     },
@@ -4385,6 +5075,155 @@
       "render": []
     },
     {
+      "id": "usage",
+      "routes": ["own_device", "own_server"],
+      "label": "how you will use it",
+      "topic": "how you'll use it",
+      "plural": "Ways to use it (chat app or API)",
+      "icon": "code",
+      "kind": "choice",
+      "static": true,
+      "autoSingle": true,
+      "about": "Asked before the version and the engine (once the model and the machine are known), and before a server's setups (once the model and the sessions are known): how it will be used decides which versions, engines and setups are offered, never the other way round. Its priority puts it ahead of the setups list.",
+      "priority": 1.05,
+      "relevant": {
+        "op": "any",
+        "args": [
+          {
+            "op": "all",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/ready" } },
+                "right": { "literal": true }
+              },
+              {
+                "op": "ne",
+                "left": { "ref": { "scope": "context", "pointer": "/fit" } },
+                "right": { "literal": "none" }
+              }
+            ]
+          },
+          {
+            "op": "all",
+            "args": [
+              { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "model" } } },
+              { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "concurrency" } } }
+            ]
+          }
+        ]
+      },
+      "required": true,
+      "question": "{@ask.usage}",
+      "jev": "How will the speaker use the model?",
+      "options": {
+        "list": [
+          {
+            "value": "chat",
+            "label": "Chat app",
+            "sub": "type and talk",
+            "icon": "chat",
+            "spoken": "a chat app",
+            "describe": "Chatting with it in an app or a web chat UI",
+            "disabled": [
+              {
+                "when": {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "context", "pointer": "/useReach/chat" } },
+                  "right": { "literal": false }
+                },
+                "text": "{@usage.no_chat_here}"
+              },
+              {
+                "when": {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "context", "pointer": "/engine/chat/kind" } },
+                  "right": { "literal": "none" }
+                },
+                "text": "{@usage.no_chat}"
+              },
+              {
+                "about": "A server's people reach it over the network: only a web chat serves them; a desktop chat window serves the person at the machine (DE-6).",
+                "when": {
+                  "op": "all",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "left": { "ref": { "scope": "context", "pointer": "/serverRoute" } },
+                      "right": { "literal": true }
+                    },
+                    {
+                      "op": "eq",
+                      "left": { "ref": { "scope": "context", "pointer": "/engine/chat/kind" } },
+                      "right": { "literal": "desktop" }
+                    }
+                  ]
+                },
+                "text": "{@usage.no_shared_chat}"
+              }
+            ]
+          },
+          {
+            "value": "api",
+            "label": "API from my code",
+            "sub": "OpenAI-compatible",
+            "icon": "code",
+            "spoken": "the API from your code",
+            "describe": "Calling it from their own code, scripts, an API, or an app they build",
+            "disabled": [
+              {
+                "when": {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "context", "pointer": "/useReach/api" } },
+                  "right": { "literal": false }
+                },
+                "text": "{@usage.no_api_here}"
+              },
+              {
+                "when": {
+                  "op": "all",
+                  "args": [
+                    {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/engine" } }
+                    },
+                    {
+                      "op": "not",
+                      "arg": {
+                        "op": "exists",
+                        "value": { "ref": { "scope": "context", "pointer": "/engine/api" } }
+                      }
+                    }
+                  ]
+                },
+                "text": "{@usage.no_api}"
+              }
+            ]
+          }
+        ]
+      },
+      "pill": {
+        "label": "Use: {option.label}",
+        "icon": "{option.icon}"
+      },
+      "render": [
+        {
+          "type": "heading",
+          "text": "{@heading.usage}"
+        },
+        {
+          "type": "cards",
+          "w": 196,
+          "from": "options",
+          "item": {
+            "icon": "{option.icon}",
+            "l1": "{option.label}",
+            "l2": "{option.sub}"
+          }
+        }
+      ]
+    },
+    {
       "id": "recipe",
       "routes": ["own_device", "own_server"],
       "label": "version (quantization)",
@@ -4458,7 +5297,7 @@
             "left": { "ref": { "scope": "item", "pointer": "/tag" } },
             "right": { "literal": "suggested" }
           },
-          "because": "{item.bestWhy|phrase:why.recipe_best}"
+          "because": "{item.bestWhy|phrase:why.recipe_best}{item.lowBits|phrase:why.low_bits}"
         },
         {
           "when": {
@@ -4472,7 +5311,7 @@
               { "op": "exists", "value": { "ref": { "scope": "item", "pointer": "/bestWhy" } } }
             ]
           },
-          "because": "{item.bestWhy|phrase:why.recipe_best}"
+          "because": "{item.bestWhy|phrase:why.recipe_best}{item.lowBits|phrase:why.low_bits}"
         }
       ],
       "options": {
@@ -4545,12 +5384,21 @@
                 "right": { "literal": false }
               },
               "text": "{@recipe.no_engine}"
+            },
+            {
+              "about": "The use is asked before the version: a version no engine serving that use runs here (a chat window, an API) is refused for it.",
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/forUse" } },
+                "right": { "literal": false }
+              },
+              "text": "{values.usage|phrase:recipe.not_for}"
             }
           ]
         }
       },
       "pill": {
-        "label": "{@recipe.name} · {item.fit|phrase:placement}",
+        "label": "{@recipe.name} {item.lowBits|phrase:recipe.low_bits_short} · {item.fit|phrase:placement}",
         "icon": "engine"
       },
       "facts": [
@@ -4560,7 +5408,7 @@
         },
         {
           "label": "Format",
-          "value": "{item.format|phrase:format.long}"
+          "value": "{item.formatWord|phrase:format.long}"
         },
         {
           "label": "Engines",
@@ -4573,7 +5421,7 @@
         },
         {
           "label": "{hw.memory|phrase:word.memory_label}",
-          "value": "{item.gpuGb|gb} of {item.capacityGb} GB",
+          "value": "{item.gpuGb|gb} of {item.capacityGb|gb} GB",
           "spoken": "about {item.gpuGb|gb} gigabytes"
         },
         {
@@ -4724,7 +5572,7 @@
                     "literal": "offload"
                   }
                 },
-                "text": "{item.gb|gb} GB file · {item.shownRamGb|fixed1} GB in RAM"
+                "text": "{item.gb|gb} GB file · {item.shownRamGb|gb} GB in RAM"
               },
               {
                 "text": "{item.gb|gb} GB file · {item.shownFit|phrase:placement}"
@@ -4736,10 +5584,10 @@
                   "op": "exists",
                   "value": { "ref": { "scope": "item", "pointer": "/othersGb" } }
                 },
-                "text": "{hw.memory|phrase:word.memory_short} {item.shownGpuGb|fixed1} / {item.capacityGb} GB with the other model"
+                "text": "{hw.memory|phrase:word.memory_short} {item.shownGpuGb|gb} / {item.capacityGb|gb} GB with the other model"
               },
               {
-                "text": "{hw.memory|phrase:word.memory_short} {item.gpuGb|fixed1} / {item.capacityGb} GB"
+                "text": "{hw.memory|phrase:word.memory_short} {item.gpuGb|gb} / {item.capacityGb|gb} GB"
               }
             ],
             "memFrac": "{item.memFrac}",
@@ -4808,7 +5656,7 @@
                     }
                   ]
                 },
-                "text": "RAM +{item.shownRamGb|fixed1} GB of {hw.ramGb}"
+                "text": "RAM +{item.shownRamGb|gb} GB of {hw.ramGb|gb}"
               },
               {
                 "when": {
@@ -5031,6 +5879,15 @@
                 "right": { "literal": false }
               },
               "text": "{@engine.incompatible}"
+            },
+            {
+              "about": "The use is asked before the engine: an engine without what that use needs here (a chat window the people using it can open, an API) is refused for it, never the use for the engine.",
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/forUse" } },
+                "right": { "literal": false }
+              },
+              "text": "{values.usage|phrase:engine.not_for}"
             }
           ]
         }
@@ -5077,6 +5934,11 @@
                 "op": "contains",
                 "left": { "ref": { "scope": "item", "pointer": "/bestFor" } },
                 "right": { "literal": "easy_setup" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "item", "pointer": "/chatHere" } },
+                "right": { "literal": true }
               }
             ]
           },
@@ -5142,34 +6004,19 @@
         },
         {
           "when": {
-            "op": "all",
-            "args": [
-              {
-                "op": "eq",
-                "left": { "ref": { "scope": "item", "pointer": "/fastestHere" } },
-                "right": { "literal": true }
-              },
-              {
-                "op": "eq",
-                "left": { "ref": { "scope": "answer", "slot": "usage" } },
-                "right": { "literal": "chat" }
-              },
-              {
-                "op": "eq",
-                "left": { "ref": { "scope": "item", "pointer": "/chatUi" } },
-                "right": { "literal": false }
-              }
-            ]
-          },
-          "because": "{@why.engine_fastest_nochat}"
-        },
-        {
-          "when": {
             "op": "eq",
             "left": { "ref": { "scope": "item", "pointer": "/fastestHere" } },
             "right": { "literal": true }
           },
           "because": "{@why.engine_fastest}"
+        },
+        {
+          "when": {
+            "op": "eq",
+            "left": { "ref": { "scope": "item", "pointer": "/onlyHere" } },
+            "right": { "literal": true }
+          },
+          "because": "{@why.engine_only}"
         }
       ],
       "say": "{@inspect.engine}",
@@ -5196,18 +6043,8 @@
           ]
         },
         {
-          "label": "Chat app",
-          "value": [
-            {
-              "when": {
-                "op": "eq",
-                "left": { "ref": { "scope": "item", "pointer": "/chatUi" } },
-                "right": { "literal": true }
-              },
-              "text": "{@engine.chat}"
-            },
-            { "text": "{@engine.no_chat}" }
-          ]
+          "label": "Chat",
+          "value": "{item.chat.how}"
         }
       ],
       "render": [
@@ -5291,7 +6128,7 @@
             }
           },
           "label": "KV cache",
-          "value": "+{item.kvGb|fixed1} GB",
+          "value": "+{item.kvGb|gb} GB",
           "spoken": "{item.kvGb|gb} gigabytes"
         },
         {
@@ -5305,7 +6142,7 @@
             }
           },
           "label": "Total",
-          "value": "{item.totalGb|fixed1} GB",
+          "value": "{item.totalGb|gb} GB",
           "spoken": "{item.totalGb|gb} gigabytes"
         }
       ],
@@ -5319,7 +6156,7 @@
           "from": "options",
           "item": {
             "big": "{item.label}",
-            "l2": "+{item.kvGb|fixed1} GB · total {item.totalGb|fixed1} GB",
+            "l2": "+{item.kvGb|gb} GB · total {item.totalGb|gb} GB",
             "status": {
               "tone": [
                 {
@@ -5426,100 +6263,6 @@
           },
           "type": "text",
           "text": "{@kv.tip}"
-        }
-      ]
-    },
-    {
-      "id": "usage",
-      "routes": ["own_device", "own_server"],
-      "label": "how you will use it",
-      "topic": "how you'll use it",
-      "plural": "Ways to use it (chat app or API)",
-      "icon": "code",
-      "kind": "choice",
-      "static": true,
-      "autoSingle": true,
-      "relevant": {
-        "op": "exists",
-        "value": {
-          "ref": {
-            "scope": "context",
-            "pointer": "/chosen"
-          }
-        }
-      },
-      "required": true,
-      "question": "{@ask.usage}",
-      "jev": "How will the speaker use the model?",
-      "options": {
-        "list": [
-          {
-            "value": "chat",
-            "label": "Chat app",
-            "sub": "type and talk",
-            "icon": "chat",
-            "spoken": "a chat app",
-            "describe": "Chatting with it in an app or a web chat UI",
-            "disabled": [
-              {
-                "when": {
-                  "op": "eq",
-                  "left": { "ref": { "scope": "context", "pointer": "/engine/chatUi" } },
-                  "right": { "literal": false }
-                },
-                "text": "{@usage.no_chat}"
-              }
-            ]
-          },
-          {
-            "value": "api",
-            "label": "API from my code",
-            "sub": "OpenAI-compatible",
-            "icon": "code",
-            "spoken": "the API from your code",
-            "describe": "Calling it from their own code, scripts, an API, or an app they build",
-            "disabled": [
-              {
-                "when": {
-                  "op": "all",
-                  "args": [
-                    {
-                      "op": "exists",
-                      "value": { "ref": { "scope": "context", "pointer": "/engine" } }
-                    },
-                    {
-                      "op": "not",
-                      "arg": {
-                        "op": "exists",
-                        "value": { "ref": { "scope": "context", "pointer": "/engine/api" } }
-                      }
-                    }
-                  ]
-                },
-                "text": "{@usage.no_api}"
-              }
-            ]
-          }
-        ]
-      },
-      "pill": {
-        "label": "Use: {option.label}",
-        "icon": "{option.icon}"
-      },
-      "render": [
-        {
-          "type": "heading",
-          "text": "{@heading.usage}"
-        },
-        {
-          "type": "cards",
-          "w": 196,
-          "from": "options",
-          "item": {
-            "icon": "{option.icon}",
-            "l1": "{option.label}",
-            "l2": "{option.sub}"
-          }
         }
       ]
     },
@@ -5765,7 +6508,7 @@
     },
     {
       "id": "pue",
-      "about": "Power usage effectiveness: facility power over IT power. Unset: the industry average 1.52 (Uptime Institute 2026), an assumption the speaker can change.",
+      "about": "Power usage effectiveness: facility power over IT power. Unset: the data-centre industry average 1.52 (Uptime Institute 2026) in colocation, and 1.0 on the speaker's own site (a home or an office room counts no data-centre cooling); either is an assumption the speaker can change.",
       "routes": ["own_server", "buy_or_colo"],
       "label": "PUE",
       "topic": "the facility overhead (PUE)",
@@ -5780,10 +6523,11 @@
       "jev": "Which PUE (power usage effectiveness, facility power divided by IT power) does the speaker state for the room or data centre?",
       "options": {
         "list": [
+          { "v": 1, "describe": "PUE 1.0, an ordinary room: no data-centre cooling counted" },
           { "v": 1.2, "describe": "PUE 1.2, a very efficient facility" },
           { "v": 1.3, "describe": "PUE 1.3" },
           { "v": 1.4, "describe": "PUE 1.4" },
-          { "v": 1.52, "describe": "PUE 1.52, the industry average" },
+          { "v": 1.52, "describe": "PUE 1.52, the data-centre industry average" },
           { "v": 1.7, "describe": "PUE 1.7" },
           { "v": 2, "describe": "PUE 2.0, a server room without efficient cooling" }
         ],
@@ -5837,6 +6581,7 @@
       "facts": [{ "label": "Spare node", "value": "{option.label}" }],
       "render": [
         { "type": "heading", "text": "{@heading.nodesSpare}" },
+        { "type": "text", "text": "{@hint.nodesSpare}" },
         { "type": "chips", "from": "options", "item": { "label": "{option.label}", "w": 200 } }
       ]
     },
@@ -5961,48 +6706,48 @@
         {
           "list": [
             {
-              "id": "own_server.restricted.+model_api.public.",
+              "id": "own_server.restricted.50+model_api.public.50",
               "kind": "preset",
               "icon": "server",
               "legs": [
-                { "route": "own_server", "dataClass": "restricted" },
-                { "route": "model_api", "dataClass": "public" }
+                { "route": "own_server", "dataClass": "restricted", "share": 50 },
+                { "route": "model_api", "dataClass": "public", "share": 50 }
               ]
             },
             {
-              "id": "own_server.restricted.+assistant_app.public.",
+              "id": "own_server.restricted.50+assistant_app.public.50",
               "kind": "preset",
               "icon": "server",
               "legs": [
-                { "route": "own_server", "dataClass": "restricted" },
-                { "route": "assistant_app", "dataClass": "public" }
+                { "route": "own_server", "dataClass": "restricted", "share": 50 },
+                { "route": "assistant_app", "dataClass": "public", "share": 50 }
               ]
             },
             {
-              "id": "own_server.restricted.+hosted_weights.public.",
+              "id": "own_server.restricted.50+hosted_weights.public.50",
               "kind": "preset",
               "icon": "cloud",
               "legs": [
-                { "route": "own_server", "dataClass": "restricted" },
-                { "route": "hosted_weights", "dataClass": "public" }
+                { "route": "own_server", "dataClass": "restricted", "share": 50 },
+                { "route": "hosted_weights", "dataClass": "public", "share": 50 }
               ]
             },
             {
-              "id": "own_device.restricted.+assistant_app.public.",
+              "id": "own_device.restricted.50+assistant_app.public.50",
               "kind": "preset",
               "icon": "laptop",
               "legs": [
-                { "route": "own_device", "dataClass": "restricted" },
-                { "route": "assistant_app", "dataClass": "public" }
+                { "route": "own_device", "dataClass": "restricted", "share": 50 },
+                { "route": "assistant_app", "dataClass": "public", "share": 50 }
               ]
             }
           ],
           "item": {
             "value": "{item.id}",
             "kind": "{item.kind}",
-            "label": "{item.legs|map:leg.label|list}",
+            "label": "{item.legs|map:leg.label|list|sentence}",
             "spoken": "{item.legs|map:leg.label|list}",
-            "describe": "{item.legs|map:leg.describe|list}",
+            "describe": "{item.legs|map:leg.describe_share|list}",
             "effect": [
               {
                 "about": "A split of the work is the hybrid route.",
@@ -6047,6 +6792,7 @@
       "facts": [{ "label": "Split", "value": "{option.label}" }],
       "render": [
         { "type": "heading", "text": "{@heading.legs}" },
+        { "type": "text", "text": "{@legs.no_fallback_line}" },
         {
           "type": "cards",
           "w": 230,
@@ -6058,8 +6804,7 @@
           },
           "item": {
             "icon": "{item.icon}",
-            "l1": "{item.legs|map:leg.label|list}",
-            "l2": "{@legs.no_fallback}"
+            "l1": "{item.legs|map:leg.label|list|sentence}"
           }
         },
         {
@@ -6165,7 +6910,7 @@
               }
             ]
           },
-          "text": "{hw.ramGb} GB RAM"
+          "text": "{hw.ramGb|gb} GB RAM"
         },
         {
           "when": {
@@ -6200,6 +6945,42 @@
           "text": "RAM: {@fact.not_said}"
         },
         {
+          "when": {
+            "op": "all",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/hw/memory" } },
+                "right": { "literal": "dedicated" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/hw/ramConfigurable" } },
+                "right": { "literal": true }
+              }
+            ]
+          },
+          "text": "CPU: {@fact.cpu_not_chosen}"
+        },
+        {
+          "when": {
+            "op": "not",
+            "arg": {
+              "op": "all",
+              "args": [
+                {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "context", "pointer": "/hw/memory" } },
+                  "right": { "literal": "dedicated" }
+                },
+                {
+                  "op": "eq",
+                  "left": { "ref": { "scope": "context", "pointer": "/hw/ramConfigurable" } },
+                  "right": { "literal": true }
+                }
+              ]
+            }
+          },
           "text": "{hw.cpu}"
         }
       ],
@@ -6228,7 +7009,7 @@
               }
             }
           },
-          "text": "{hw.memory|phrase:word.memory_short} in use: {chosen.gpuGb|fixed1} GB (est.)"
+          "text": "{hw.memory|phrase:word.memory_short} in use: {chosen.gpuGb|gb} GB (est.)"
         },
         {
           "text": "{hw.memory|phrase:word.memory_short}: idle"
@@ -6247,15 +7028,61 @@
           "type": "summary",
           "lines": [
             { "cls": "t b", "size": 18, "text": "{item.title}" },
-            { "cls": "t", "size": 12, "text": "{@summary.route.cost}" },
             {
               "when": {
-                "op": "exists",
-                "value": { "ref": { "scope": "context", "pointer": "/candidate/upfrontText" } }
+                "op": "ne",
+                "left": { "ref": { "scope": "context", "pointer": "/candidate/kind" } },
+                "right": { "literal": "system" }
+              },
+              "cls": "t cost",
+              "size": 12,
+              "text": "{@summary.route.cost}",
+              "src": "cost"
+            },
+            {
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/candidate/kind" } },
+                "right": { "literal": "system" }
+              },
+              "cls": "t cost",
+              "size": 12,
+              "text": "{@summary.route.cost_total}",
+              "src": "cost"
+            },
+            {
+              "about": "An app plan's seats × the price a seat on each billing it publishes, with the month and the year (D-5).",
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/candidate/kind" } },
+                "right": { "literal": "plan" }
               },
               "cls": "t",
               "size": 12,
-              "text": "{@summary.route.upfront}"
+              "text": "{shortlistInfo.seatsLine}",
+              "src": "cost"
+            },
+            {
+              "about": "A price given only on request: how to get a quote, with the page whose Contact sales asks for one (D-5).",
+              "when": {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/candidate/kind" } },
+                "right": { "literal": "plan" }
+              },
+              "cls": "t",
+              "size": 12,
+              "text": "{shortlistInfo.quoteLine}",
+              "src": "quote"
+            },
+            {
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/candidate/speedLine" } }
+              },
+              "cls": "t",
+              "size": 12,
+              "text": "{item.speedLine}",
+              "src": "speed"
             },
             {
               "when": {
@@ -6266,10 +7093,10 @@
               "size": 12,
               "text": "{shortlistInfo.licenseLine}"
             },
-            { "cls": "t", "size": 12, "text": "{shortlistInfo.loadLine}" },
-            { "cls": "t", "size": 12, "text": "{shortlistInfo.facilityLine}" },
-            { "cls": "t", "size": 12, "text": "{shortlistInfo.evidenceLine}" },
-            { "cls": "t", "size": 12, "text": "{item.privacyText}" },
+            { "cls": "t", "size": 12, "text": "{shortlistInfo.loadLine}", "src": "load" },
+            { "cls": "t", "size": 12, "text": "{shortlistInfo.facilityLine}", "src": "facility" },
+            { "cls": "t", "size": 12, "text": "{shortlistInfo.evidenceTapLine}" },
+            { "cls": "t", "size": 12, "text": "{item.privacyText}", "src": "privacy" },
             { "cls": "t", "size": 12, "text": "{@summary.route.next}" }
           ]
         },
@@ -6282,7 +7109,7 @@
           "items": [
             {
               "key": "back",
-              "icon": "back",
+              "icon": "swap",
               "label": "{@chip.back_to_shortlist}",
               "action": "clear:{chosenSlot}",
               "w": 220
@@ -6323,6 +7150,15 @@
           },
           "text": "{@reply.complete_no_fit}"
         },
+        {
+          "about": "A company's own server is a server plan: who reaches it and how (DE-6).",
+          "when": {
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/serverRoute" } },
+            "right": { "literal": true }
+          },
+          "text": "{@reply.complete_server}"
+        },
         { "text": "{@reply.complete}" }
       ],
       "sections": [
@@ -6332,26 +7168,239 @@
             {
               "cls": "t b",
               "size": 18,
-              "text": "{@summary.title}"
+              "text": [
+                {
+                  "when": {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/serverRoute" } },
+                    "right": { "literal": true }
+                  },
+                  "text": "{@summary.title.server}"
+                },
+                { "text": "{@summary.title}" }
+              ]
+            },
+            {
+              "about": "A server plan on a machine that is not a rack server says why it is enough (DE-6).",
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/serverRoute" } },
+                    "right": { "literal": true }
+                  },
+                  {
+                    "op": "ne",
+                    "left": { "ref": { "scope": "context", "pointer": "/hw/word" } },
+                    "right": { "literal": "server" }
+                  },
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                    }
+                  }
+                ]
+              },
+              "cls": "t",
+              "text": "{@summary.server_why}"
+            },
+            {
+              "about": "Your plan's parts, cost and speed lead it (simple mode's first page).",
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/engine/name" } }
+                  },
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/talk/assumed/hw" } }
+                    }
+                  }
+                ]
+              },
+              "cls": "t",
+              "text": "{@summary.parts}"
+            },
+            {
+              "about": "The machine is an example for the kind of device said (DE-10): the plan keeps it marked assumed until it is stated.",
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/engine/name" } }
+                  },
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/talk/assumed/hw" } }
+                  }
+                ]
+              },
+              "cls": "t",
+              "text": "{@summary.parts_assumed}"
+            },
+            {
+              "about": "A server plan's cost: the machine bought up front and its energy a month, one headline (D-1).",
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/headline/monthly" } }
+              },
+              "cls": "t cost",
+              "text": "{@summary.route.cost_total}",
+              "src": "cost"
             },
             {
               "when": {
-                "op": "not",
-                "arg": {
-                  "op": "exists",
-                  "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
-                }
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/hwPrice" } }
+              },
+              "cls": "t cost",
+              "text": "{@summary.price}",
+              "src": "price"
+            },
+            {
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/figures/perStreamTps" } }
+              },
+              "cls": "t",
+              "text": "{@summary.speed}",
+              "src": "speed"
+            },
+            {
+              "about": "A version below 4 bits states its quality cost on the plan, with the 4-bit version's size and speed here; its chip switches in one tap (D-3).",
+              "when": {
+                "op": "exists",
+                "value": { "ref": { "scope": "context", "pointer": "/atFour/0/tps" } }
+              },
+              "cls": "warn",
+              "text": "{@summary.low_bits}"
+            },
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/atFour/0" } }
+                  },
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/atFour/0/tps" } }
+                    }
+                  }
+                ]
+              },
+              "cls": "warn",
+              "text": "{@summary.low_bits_no_speed}"
+            },
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/fitVerdict/tone" } },
+                    "right": { "literal": "ok" }
+                  }
+                ]
+              },
+              "cls": "ok",
+              "text": "{@status.likely_long}"
+            },
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/fitVerdict/tone" } },
+                    "right": { "literal": "warn" }
+                  }
+                ]
               },
               "cls": "warn",
               "text": "{@status.likely_long}"
             },
             {
               "when": {
-                "op": "exists",
-                "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                "op": "all",
+                "args": [
+                  {
+                    "op": "not",
+                    "arg": {
+                      "op": "exists",
+                      "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/fitVerdict/tone" } },
+                    "right": { "literal": "m" }
+                  }
+                ]
               },
-              "cls": "warn",
+              "cls": "m",
+              "text": "{@status.verdict}"
+            },
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                  },
+                  {
+                    "op": "eq",
+                    "left": { "ref": { "scope": "context", "pointer": "/fitVerdict/tone" } },
+                    "right": { "literal": "bad" }
+                  }
+                ]
+              },
+              "cls": "bad",
               "text": "{@status.no_fit_long}"
+            },
+            {
+              "when": {
+                "op": "all",
+                "args": [
+                  {
+                    "op": "exists",
+                    "value": { "ref": { "scope": "context", "pointer": "/capacityFailure" } }
+                  },
+                  {
+                    "op": "ne",
+                    "left": { "ref": { "scope": "context", "pointer": "/fitVerdict/tone" } },
+                    "right": { "literal": "bad" }
+                  }
+                ]
+              },
+              "cls": "m",
+              "text": "{@status.unknown_long}"
             },
             {
               "when": {
@@ -6442,6 +7491,23 @@
               "text": [
                 {
                   "when": {
+                    "op": "all",
+                    "args": [
+                      {
+                        "op": "eq",
+                        "left": { "ref": { "scope": "context", "pointer": "/serverRoute" } },
+                        "right": { "literal": true }
+                      },
+                      {
+                        "op": "exists",
+                        "value": { "ref": { "scope": "context", "pointer": "/engine/server" } }
+                      }
+                    ]
+                  },
+                  "text": "{values.usage|phrase:summary.run_server}"
+                },
+                {
+                  "when": {
                     "op": "exists",
                     "value": { "ref": { "scope": "context", "pointer": "/engine/server" } }
                   },
@@ -6485,19 +7551,31 @@
             {
               "when": "@serverRoute",
               "cls": "t",
-              "text": "{shortlistInfo.loadLine}"
+              "text": "{shortlistInfo.loadLine}",
+              "src": "load"
             },
             {
               "when": "@serverRoute",
               "cls": "t",
-              "text": "{shortlistInfo.facilityLine}"
+              "text": "{shortlistInfo.facilityLine}",
+              "src": "facility"
             },
             {
               "when": "@serverRoute",
               "cls": "t",
-              "text": "{shortlistInfo.evidenceLine}"
+              "text": "{shortlistInfo.evidenceTapLine}"
             }
           ]
+        },
+        {
+          "about": "The one-tap switch from a version below 4 bits to the 4-bit one that fits (D-3).",
+          "type": "chips",
+          "each": "atFour",
+          "item": {
+            "label": "{@ui.plan.use_at_four}",
+            "action": "{each.action}",
+            "w": 270
+          }
         },
         { "when": "@serverRoute", "type": "embed", "slot": "tariff" },
         { "when": "@serverRoute", "type": "embed", "slot": "state" },
@@ -6544,7 +7622,14 @@
         {
           "type": "datasheet",
           "items": [
-            { "key": "sheet", "label": "{@sheet.open}", "format": "print", "build": "{values}" }
+            {
+              "key": "sheet",
+              "label": "{@sheet.open}",
+              "format": "print",
+              "build": "{groupValues}",
+              "focus": "{focus}",
+              "view": "{view}"
+            }
           ]
         },
         {
@@ -6573,9 +7658,9 @@
           "lines": [
             { "cls": "t b", "size": 18, "text": "{@summary.hybrid.title}" },
             { "cls": "t", "size": 12, "text": "{shortlistInfo.legsLine}" },
-            { "cls": "t", "size": 12, "text": "{shortlistInfo.totalLine}" },
+            { "cls": "t cost", "size": 12, "text": "{shortlistInfo.totalLine}", "src": "cost" },
             { "cls": "t", "size": 12, "text": "{@legs.no_fallback_line}" },
-            { "cls": "t", "size": 12, "text": "{shortlistInfo.evidenceLine}" }
+            { "cls": "t", "size": 12, "text": "{shortlistInfo.evidenceTapLine}" }
           ]
         },
         { "type": "embed", "slot": "legs" }

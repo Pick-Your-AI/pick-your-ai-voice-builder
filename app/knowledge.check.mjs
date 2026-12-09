@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import phrasebook from './phrasebook.json' with { type: 'json' };
 import { SLOT, explainSay, explainView, makeContext } from './domain.js';
 import { CATEGORIES, ENTRIES, buildFacts, explainCriteria } from './knowledge.js';
+import { TERM_IDS } from './terms.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const KINDS = new Set([
@@ -74,6 +75,9 @@ check('related ids exist', () => {
   for (const e of ENTRIES) for (const r of e.related ?? []) assert.ok(ids.has(r), `${e.id} → ${r}`);
 });
 check('entry count', () => assert.ok(ENTRIES.length >= 60, `${ENTRIES.length} entries`));
+check('every term rule names a concept', () => {
+  for (const id of TERM_IDS) assert.ok(ids.has(id), `terms.js rule for ${id}`);
+});
 check('explain phrases quote no numbers of their own', () => {
   for (const [k, v] of Object.entries(phrasebook)) {
     if (!k.startsWith('explain.')) continue;

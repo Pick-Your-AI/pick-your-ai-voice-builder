@@ -4,8 +4,17 @@
 // the rail, the comparison view and the data sheet; createSourcePop() is the one DOM part: the
 // "Show source" popover, a small non-modal dialog with the source link, date and status.
 // Unknown stays "unknown" with its reason, never 0; an inferred value says it is inferred.
-import { impliedRequirements } from './offers.js';
-import { COLOPRICE, UC, WATT_RACK, freshnessLabel } from './offers/sources.js';
+import { UC_UNVERIFIED, impliedRequirements } from './offers.js';
+import { COLOPRICE, UC, WATT_RACK, dayText, freshnessLabel, localDate } from './offers/sources.js';
+import { approx, fmtTps, money, moneyOverYears } from './units.js';
+
+/** A time of day where the reader is, with its zone: "20:17 CST" (a marketplace price's sighting). */
+const TIME_HERE = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZoneName: 'short',
+});
 
 export const esc = (s) =>
   String(s ?? '').replace(
@@ -13,26 +22,6 @@ export const esc = (s) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 
-/**
- * Money in the candidate's own currency (no conversion): cents only when there are cents, at any
- * size, so a total reads the same on the card and in the reply ($1,249.50, never $1,250).
- */
-export function money(amount, currency) {
-  if (amount == null || !Number.isFinite(Number(amount))) return null;
-  const n = Number(amount);
-  const cents = Math.round(n * 100) % 100 !== 0;
-  if (!currency) return n.toLocaleString('en-US', { maximumFractionDigits: cents ? 2 : 0 });
-  try {
-    return n.toLocaleString('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: cents ? 2 : 0,
-      maximumFractionDigits: cents ? 2 : 0,
-    });
-  } catch {
-    return `${n.toFixed(cents ? 2 : 0)} ${currency}`;
-  }
-}
 export const ROUTE_WORD = {
   assistant_app: 'App plan',
   model_api: 'Model API',
@@ -66,6 +55,7 @@ const STATUS_WORD = {
   estimated: 'Estimate',
   user_supplied: 'You said so',
   derived: 'Worked out here',
+  unverified: 'Unverified: seen at the source once, not reproduced since',
 };
 export const statusWord = (status) => STATUS_WORD[status] ?? (status ? String(status) : 'Unknown');
 
@@ -111,10 +101,16 @@ const quantityText = (q, unit) =>
   unit === 'tokens' && q >= 1e6
     ? `${Number((q / 1e6).toPrecision(4)).toLocaleString('en-US')}M tokens`
     : `${num(q)}${unit ? ` ${unit}` : ''}`;
+/** A USD rate as read: cents always, and its significant decimals below $1 ($0.60, $0.0375). */
+const usdRate = (n) =>
+  `$${Number(n).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: Math.abs(n) > 0 && Math.abs(n) < 1 ? 4 : 2,
+  })}`;
 /** A rate with its unit: "$0.0375 per 1M tokens" for a USD rate, else the number and unit. */
 const rateText = (rate, unit) => {
   const usd = /^USD per (.+)$/.exec(unit ?? '');
-  return usd ? `$${num(rate)} per ${usd[1]}` : `${num(rate)}${unit ? ` ${unit}` : ''}`;
+  return usd ? `${usdRate(rate)} per ${usd[1]}` : `${num(rate)}${unit ? ` ${unit}` : ''}`;
 };
 
 /**
@@ -137,6 +133,24 @@ export function factValue(f) {
   if (f.quantity != null && f.rate != null)
     v += ` (${quantityText(Number(f.quantity), f.quantityUnit)} × ${rateText(f.rate, f.rateUnit)})`;
   return v;
+}
+
+/**
+ * A provider's rates for the tokens in and out, as its rate facts give them: short ("$0.15 in,
+ * $0.60 out per 1M tokens") and whole ("$0.15 per 1M input tokens, $0.60 per 1M output tokens");
+ * null unless both are known, in one USD unit.
+ */
+export function ratesText(input, output) {
+  const [a, b] = [plain(input?.value), plain(output?.value)];
+  const per = /^USD per (\S+) (.+)$/.exec(input?.unit ?? '');
+  if (!per || output?.unit !== input.unit || typeof a !== 'number' || typeof b !== 'number')
+    return null;
+  const [, n, what] = per;
+  // "per 1M tokens" wraps as one: never "tokens" alone on a line of its own.
+  return {
+    short: `${usdRate(a)} in, ${usdRate(b)} out per\u00a0${n}\u00a0${what}`,
+    full: `${usdRate(a)} per ${n} input ${what}, ${usdRate(b)} per ${n} output ${what}`,
+  };
 }
 
 /**
@@ -184,7 +198,7 @@ const BASIS_WORD = {
   hardware: 'hardware price',
   annual: 'paid for the year up front',
 };
-const basisOf = (b) => (b ? (BASIS_WORD[b] ?? b) : '');
+export const basisOf = (b) => (b ? (BASIS_WORD[b] ?? b) : '');
 
 // Unknowns some records name by their input's key: in words, never the raw key.
 const UNKNOWN_WORD = {
@@ -197,17 +211,111 @@ const UNKNOWN_WORD = {
   cacheCharges: 'cache write and storage charges',
   hoursPerMonth: 'hours a month',
   market: 'price for your market',
+  share: 'share of the work',
 };
 export const unknownWord = (u) => UNKNOWN_WORD[u] ?? String(u);
 
+// What a monthly figure is: a published fee (a plan's price, a year paid up front) is shown as
+// published; anything worked out from use, hours or power at an average tariff is an estimate.
+const FEE_BASIS = new Set(['plan', 'annual']);
+/** Whether a cost is an estimate (worked out from assumed use, hours or power), not a fee. */
+export const estimated = (mc) =>
+  mc?.estimate === true || (mc?.basisCode != null && !FEE_BASIS.has(mc.basisCode));
+/**
+ * A cost's figure as every screen and the voice show it (D-7): a fee exactly as published, an
+ * estimate to two or three significant figures (units.js approx: $1,254.05 → $1,250).
+ */
+export const costFigure = (mc, amount = mc?.amount) =>
+  (estimated(mc) ? approx : money)(amount, mc?.currency ?? 'USD');
+/** When a store's price was read, said beside it ("as of 8 Dec 2026"); '' without a date. */
+export const asOfText = (x) => (x?.asOf ? `as of ${dayText(x.asOf)}` : '');
+/** Whether an upfront figure is rounded: a total over several units, an estimate, or a store's
+ * price read on a date (`asOf`, D-4: the store moves it, so its cents are not news). */
+const upfrontRounded = (up) => Number(up?.nodes) > 1 || Boolean(up?.estimate || up?.asOf);
+/** An amount paid up front: one unit's undated price as listed, else rounded (upfrontRounded). */
+export const upfrontFigure = (up) =>
+  (upfrontRounded(up) ? approx : money)(up?.amount, up?.currency ?? 'USD');
+/**
+ * A server's month with its colocation rent (D-2): energy plus the rent's published range, as a
+ * range ("$2,340–$3,980"); null for a month without rent.
+ */
+export const monthRangeFigure = (mc) =>
+  mc?.total
+    ? `${approx(mc.total.low, mc.currency ?? 'USD')}–${approx(mc.total.high, mc.currency ?? 'USD')}`
+    : null;
+/**
+ * What a month with rent holds, in words, as every screen labels it: its energy and the colocation
+ * rent, the rent's published range with it unless `withRange` is false (a row or the gauge, where
+ * the month's own range stands beside it): "energy about $998 + colocation rent $1,330–$2,970".
+ */
+export const rentPartsText = (mc, withRange = true) =>
+  `energy about ${approx(mc.amount, mc.currency ?? 'USD')} + colocation rent${withRange ? ` ${approx(mc.rent.low, 'USD')}–${approx(mc.rent.high, 'USD')}` : ''}`;
+const rentSub = (mc) => `Energy${rentPartsText(mc).slice('energy'.length)} (${mc.rent.basis})`;
 /** What is left out of a monthly figure on purpose (a hardware purchase paid up front). */
 const excludeText = (x) =>
-  `${x.label ?? 'hardware purchase'} (${x.amount != null ? `${money(x.amount, x.currency ?? 'USD')} ${x.when ?? 'up front'}` : x.quote ? 'quote required' : 'price unknown'})`;
+  `${x.label ?? 'hardware purchase'} (${x.amount != null ? `${(x.asOf ? approx : money)(x.amount, x.currency ?? 'USD')} ${x.when ?? 'up front'}${x.asOf ? `, ${asOfText(x)}` : ''}` : x.quote ? 'quote required' : 'price unknown'})`;
 
+/**
+ * A price read from models.dev community data, labelled with the day models.dev last updated it
+ * ("community price, 15 Jul 2026", D-5), from its rate facts or cost sources; null for a price
+ * from the vendor's own sheet.
+ */
+export function communityPriceText(rows) {
+  const row = (rows ?? []).find((s) => s?.status === 'community');
+  if (!row) return null;
+  const at = /last_updated (\d{4}-\d{2}-\d{2})/.exec(row.note ?? '')?.[1];
+  return `community price, ${at ? dayText(at) : 'date not stated'}`;
+}
+
+/** The days from `first` to `last`, as short as they read: "8 Dec 2026", "2–8 Dec 2026". */
+export function daysText(first, last) {
+  const [a, b] = [dayText(first), dayText(last ?? first)];
+  if (!a || a === b) return b ?? a;
+  if (!b) return a;
+  const [d1, ...m1] = a.split(' ');
+  const [d2, ...m2] = b.split(' ');
+  return m1.join(' ') === m2.join(' ') ? `${d1}–${d2} ${m2.join(' ')}` : `${a} – ${b}`;
+}
+/**
+ * A measured speed (a provider's `tps` fact from the Hugging Face router) with its spread and
+ * dates (r9 D-6): short ("84–216 tok/s, measured 2–8 Dec 2026", or "158 tok/s, measured 2 Dec
+ * 2026" from one reading), whole, and its parts (`range` "84–216 tok/s", `when` "2–8 Dec 2026");
+ * null without a value.
+ */
+export function measuredSpeedText(f) {
+  if (!Number.isFinite(f?.value)) return null;
+  const [lo, hi, mid] = [f.low ?? f.value, f.high ?? f.value, f.value].map(Math.round);
+  const when = daysText(f.first ?? f.checked, f.checked);
+  const on = when ? `, measured ${when}` : ', measured';
+  const n = f.readings ?? 1;
+  const range = lo === hi ? `${mid} tok/s` : `${lo}–${hi} tok/s`;
+  return {
+    range,
+    when,
+    short: `${range}${on}`,
+    full:
+      lo === hi
+        ? `${mid} tokens/s${on}`
+        : `${lo} to ${hi} tokens/s over ${n} readings${on} (median ${mid})`,
+  };
+}
+/** A free tier's price as shown beside the paid one (D-4): "$0 on the free tier (trains on prompts)". */
+export const freeTierText = (ft) =>
+  `$0 on the free tier${ft.trainsOnPrompts ? ' (trains on prompts)' : ''}`;
+/**
+ * A cost (costText) as one figure: the month, or with a free tier "$0 on the free tier (trains on
+ * prompts) or $2.40/month paid", the free way first.
+ */
+export const costFigureText = (cost) =>
+  cost.free
+    ? `${cost.free} or ${cost.main}${cost.period ?? ''} paid`
+    : `${cost.main}${cost.period ?? ''}`;
 /**
  * The cost at this use as words: `main` (the figure or "unknown"), `period`, `sub` (the basis or
  * the reason), `partial` (a known subtotal with named unknowns), `amount` and `currency` for
- * comparisons, `complete` when a difference may be worded against another complete cost.
+ * comparisons, `complete` when a difference may be worded against another complete cost,
+ * `community` when its rates are models.dev community data (communityPriceText), `free` when the
+ * vendor also has a free tier for it (mc.freeTier, freeTierText).
  * `mc.excludes` (a purchase paid up front) is always named as not included.
  */
 export function costText(mc, market = null) {
@@ -234,28 +342,46 @@ export function costText(mc, market = null) {
       unknown: true,
       complete: false,
     };
-  // Usage that rounds to nothing still costs something: only a plan that costs nothing reads $0.
-  const figure = mc.amount > 0 && mc.amount < 0.01 ? 'under 1¢' : money(mc.amount, mc.currency);
+  // Usage under a cent still costs something, shown as itself ($0.0057): only a plan fee is $0.
+  // A month with colocation rent is a range, energy plus the rent's published range (D-2).
+  const range = monthRangeFigure(mc);
+  const figure = range ?? costFigure(mc);
+  // An intro price: its last day and the regular month after it, always beside the figure.
+  const then =
+    mc.promo && mc.regular?.amount != null
+      ? `intro price until ${dayText(mc.promo.until)}, then ${costFigure(mc, mc.regular.amount)}${mc.partial || unknowns.length ? '+' : ''}/month`
+      : null;
+  const community = communityPriceText(mc.sources);
+  const free = mc.freeTier ? freeTierText(mc.freeTier) : null;
   if (mc.partial || unknowns.length)
     return {
       main: `${figure}+`,
       period: '/month',
-      sub: `Known so far; not included: ${left.length ? left.join(', ') : 'some costs'}`,
+      sub: `${range ? `${rentSub(mc)}; not` : 'Known so far; not'} included: ${left.length ? left.join(', ') : 'some costs'}`,
       basis: basisOf(mc.basis),
+      billing: billingText(mc),
       partial: true,
-      amount: mc.amount,
+      amount: range ? mc.total.low : mc.amount,
+      ...(range ? { high: mc.total.high } : {}),
       currency: mc.currency,
       complete: false,
+      ...(then ? { then } : {}),
+      ...(community ? { community } : {}),
+      ...(free ? { free } : {}),
     };
   return {
     main: figure,
     period: '/month',
     sub: excludes.length ? `Not included: ${excludes.join(', ')}` : basisOf(mc.basis),
     basis: basisOf(mc.basis),
+    billing: billingText(mc),
     amount: mc.amount,
     currency: mc.currency,
     // A monthly figure that leaves a purchase out is complete as a month, never as a total.
     complete: true,
+    ...(then ? { then } : {}),
+    ...(community ? { community } : {}),
+    ...(free ? { free } : {}),
   };
 }
 
@@ -299,17 +425,129 @@ export function upfrontText(up) {
       covers,
       scope,
     };
+  const asOf = asOfText(up);
   return {
-    main: money(up.amount, up.currency),
-    sub: [basisOf(up.basis), covers && !basisOf(up.basis).includes(covers) ? covers : null]
+    main: upfrontFigure(up),
+    sub: [
+      basisOf(up.basis),
+      covers && !basisOf(up.basis).includes(covers) ? covers : null,
+      asOf || null,
+    ]
       .filter(Boolean)
       .join('; '),
     amount: up.amount,
     currency: up.currency,
     complete: true,
+    // A rounded figure is said as one ("about $222,000"), with the date a store price was read.
+    about: upfrontRounded(up),
+    asOf,
     covers,
     scope,
   };
+}
+
+/**
+ * A server to buy, as a shortlist row says it: the price up front (rounded, with the date the
+ * store's price was read, D-4), the cash over the years the purchase is read over (the price plus
+ * the month's known cost, colocation rent as its published range; "+" while part of the month is
+ * not known), and the month (`month`: energy and colocation rent, a range, its energy part named
+ * as every screen names it, D-2; null without rent). null for anything that is not a purchase.
+ */
+export function purchaseText(cand) {
+  if (cand?.kind !== 'system' || !cand.upfront) return null;
+  const up = upfrontText(cand.upfront);
+  const t = cand.threeYear;
+  const mc = cand.monthlyCost;
+  const plus = t?.partial ? '+' : '';
+  const range = monthRangeFigure(mc);
+  return {
+    upfront: up.unknown
+      ? `up front: ${up.sub.toLowerCase()}`
+      : `${up.about ? 'about ' : ''}${up.main} up front${up.asOf ? ` (${up.asOf})` : ''}`,
+    total:
+      t?.low != null && t?.high != null && t.high !== t.low
+        ? `${moneyOverYears(t.low, t.currency)}–${moneyOverYears(t.high, t.currency)}${plus} over ${t.years} years`
+        : t?.amount != null
+          ? `${moneyOverYears(t.amount, t.currency)}${plus} over ${t.years} years`
+          : null,
+    month: range
+      ? `${range}${mc.partial || mc.unknowns?.length ? '+' : ''}/month: ${rentPartsText(mc, false)}`
+      : null,
+  };
+}
+
+/** A link's host ("chatgpt.com"), without "www."; null for a bad URL. */
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
+// Brands whose site is not named after the company (claude.com is Anthropic's).
+const BRAND_HOSTS = {
+  anthropic: ['claude.com', 'claude.ai'],
+  openai: ['chatgpt.com'],
+  xai: ['grok.com', 'x.ai'],
+  azure: ['microsoft.com'],
+  moonshot: ['kimi.ai', 'kimi.com'],
+  oci: ['oracle.com'],
+  watsonx: ['ibm.com'],
+};
+// Name words that say what a company sells, not who it is ("Fireworks AI (serverless)"), and
+// host labels that say what a page is ("docs", "console").
+const GENERIC_WORD = new Set(
+  'ai cloud compute inference model models apis api serverless the labs tier developer pay per token gpu gpus generative'.split(
+    ' ',
+  ),
+);
+const GENERIC_LABEL = new Set('www docs console platform app api dev help support'.split(' '));
+
+/**
+ * Whether a host is the company's own: a word of its name in the host ("ai.google.dev" for
+ * Google, "docs.coreweave.com" for CoreWeave), a host label in its name ("console.groq.com" for
+ * GroqCloud), or a brand site of it (BRAND_HOSTS).
+ */
+export function hostIsVendors(host, vendor) {
+  if (!host || !vendor) return false;
+  const flat = host.toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const joined = flat.replace(/\./g, '');
+  const words = String(vendor)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !GENERIC_WORD.has(w));
+  const whole = String(vendor)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  const labels = flat
+    .split('.')
+    .slice(0, -1)
+    .filter((l) => l.length >= 3 && !GENERIC_LABEL.has(l));
+  const brands = [whole, ...words].flatMap((w) => BRAND_HOSTS[w] ?? []);
+  return (
+    words.some((w) => joined.includes(w)) ||
+    labels.some((l) => whole.includes(l)) ||
+    (whole.length >= 3 && joined.includes(whole)) ||
+    brands.some((b) => flat === b || flat.endsWith(`.${b}`))
+  );
+}
+
+/**
+ * What a candidate's start link opens, as its accessible name says after "Open <host>" (D-8):
+ * "the official site of X" only when the host is X's own; the Hugging Face router page that
+ * reaches a provider; else the page on that host for X (a marketplace listing, a reseller).
+ */
+export function startLinkName(cand) {
+  const who = cand?.vendor ?? cand?.title ?? '';
+  const host = hostOf(cand?.start?.url);
+  // "Crusoe · 8 × L40S" already names its company: said once, as the subject.
+  const named = cand?.title?.startsWith(who) ? cand.title : who;
+  const forWhat = cand?.title && !cand.title.startsWith(who) ? `, for ${cand.title}` : '';
+  if (cand?.start?.via === 'hf-router')
+    return `the Hugging Face router page for ${named}${forWhat}`;
+  if (hostIsVendors(host, who)) return `the official site of ${who}${forWhat}`;
+  return `a page on ${host} for ${named}${forWhat}`;
 }
 
 // Privacy enums as words ("user_choice" → "your choice in settings").
@@ -404,6 +642,16 @@ export const factSources = (f) =>
       ]
     : [];
 export const costSources = (x) => (x?.sources ?? []).filter((s) => s?.url);
+/**
+ * A plan's billing terms in words, the one its figure is billed on first, each per seat where the
+ * plan bills per seat: "$25.20/seat/month billed monthly; $18/seat/month billed annually,
+ * first-year promo until 31 Dec 2026, list $21". A promotion is said on its term (D-6). '' when
+ * the data states no terms (free plans, other markets).
+ */
+export const termText = (t, currency) =>
+  `${money(t.value, currency)}/${t.perSeat ? 'seat/' : ''}month ${t.label}${t.promoText ? `, ${t.promoText}` : ''}`;
+export const billingText = (mc) =>
+  (mc?.terms ?? []).map((t) => termText(t, mc.currency)).join('; ');
 /** The privacy record's source, and each of its fields' own sources when they are facts. */
 export function privacySources(p) {
   if (!p) return [];
@@ -426,6 +674,93 @@ export function privacySources(p) {
       add({ label, url: f.source, checked: f.checked, status: f.status, note: f.note });
   }
   return out;
+}
+
+const HOST_SHORT = { community: 'marketplace host', datacenter: "cloud's own data center" };
+const HOST_FULL = {
+  community:
+    'a marketplace host (community cloud): a third party lists its machine on the cloud; hardware and reliability vary by host',
+  datacenter: "the cloud's own data center",
+};
+/**
+ * A rental's Host line (marketplace offers: who runs the machine, its stock and how old the price
+ * is) or Price line (a cloud's list price: how old its check is), from cand.offer (providers.js).
+ * A marketplace price seen more than a few days ago may be gone; an offer whose price was already
+ * old at the last price refresh (`stale`) is listed after the fresher ones and says so.
+ */
+export function rentalHostText(cand) {
+  const o = cand?.offer;
+  if (!o) return null;
+  // One local date format everywhere (DE-7); a marketplace price also says the time it was seen.
+  const day = dayText(o.checkedAt);
+  const at =
+    day && o.marketplace && /T/.test(String(o.checkedAt))
+      ? `${day}, ${TIME_HERE.format(Date.parse(o.checkedAt))}`
+      : day;
+  const stock =
+    o.stock == null
+      ? 'stock unknown'
+      : o.stock === 'not published'
+        ? 'stock not published'
+        : `${o.stock} stock`;
+  // A marketplace price moves by the hour: seen once, unverified (offers.js UC_UNVERIFIED). Its
+  // date as a date, never "today": the page may be read days after the price was fetched.
+  const age =
+    (day == null ? 'price date unknown' : `price ${o.marketplace ? 'seen' : 'checked'} ${day}`) +
+    (o.marketplace ? ', unverified' : '') +
+    (o.mayBeGone ? ', may be gone' : '');
+  const staleWords = o.stale
+    ? '; it was already old at the last price refresh, so it is listed after fresher offers'
+    : '';
+  const sources = o.source
+    ? [
+        {
+          label: o.marketplace ? 'offer' : 'price',
+          url: o.source,
+          checked: localDate(o.checkedAt),
+          status: o.marketplace ? 'unverified' : 'sourced',
+          ...(o.marketplace ? { note: UC_UNVERIFIED } : {}),
+        },
+      ]
+    : [];
+  // What may not hold (low stock, a price that may be gone or was already old): the line's
+  // warning, said first (`warn`); `rest` is the line without those words.
+  const warn =
+    [
+      o.marketplace && o.stock === 'low' && 'low stock',
+      o.mayBeGone && 'may be gone',
+      o.stale && 'price already old at the last refresh',
+    ]
+      .filter(Boolean)
+      .join(' · ') || null;
+  const later = o.stale ? '; listed after fresher offers' : '';
+  if (!o.marketplace)
+    return {
+      label: 'Price',
+      short: ['list price', age].join(' · '),
+      full: `the cloud's published list price, checked ${day ?? 'on an unknown date'}${staleWords}`,
+      warn,
+      rest: `the cloud's published list price, checked ${day ?? 'on an unknown date'}${later}`,
+      stale: o.stale,
+      sources,
+    };
+  const kind = HOST_FULL[o.cloudType] ?? 'host kind unknown';
+  const seen = `price seen ${at ?? 'on an unknown date'}, unverified`;
+  return {
+    label: 'Host',
+    short: [HOST_SHORT[o.cloudType] ?? 'host unknown', stock, age].join(' · '),
+    full:
+      `${kind}; ${stock}; ${seen}` +
+      (o.mayBeGone ? ', more than a few days ago, so the offer may no longer be listed' : '') +
+      staleWords,
+    warn,
+    rest:
+      `${kind}; ${o.stock === 'low' ? '' : `${stock}; `}${seen}` +
+      (o.mayBeGone ? ', more than a few days ago' : '') +
+      later,
+    stale: o.stale,
+    sources,
+  };
 }
 
 /** The slot a candidate's action sets ("set:hostedPlan:x" → "hostedPlan"). */
@@ -479,11 +814,16 @@ export const hostPath = (url) => {
 /**
  * "Show source" button for a number or policy line; the caller keeps the entry under `key`.
  * With no source the popover still opens and says the source is unknown (or how it is derived).
+ * `kind` 'more': a row of words cut short, whose popover holds the whole words and makes no
+ * claim about a source (an ellipsis, "Show all").
  */
-export function sourceButton(key, label) {
+export function sourceButton(key, label, kind = 'source') {
+  const more = kind === 'more';
   return (
-    `<button type="button" class="src-b" data-src="${esc(key)}" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(`Show source: ${label}`)}" data-tip="Show source">` +
-    `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.5 9.5l3-3M7 4.6l1.2-1.2a2.6 2.6 0 013.7 3.7L10.7 8.3M9 11.4l-1.2 1.2a2.6 2.6 0 01-3.7-3.7L5.3 7.7"/></svg>` +
+    `<button type="button" class="src-b" data-src="${esc(key)}" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(`${more ? 'Show all' : 'Show source'}: ${label}`)}" data-tip="${more ? 'Show all' : 'Show source'}">` +
+    (more
+      ? `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path style="stroke-width:2.4" d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></svg>`
+      : `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6.5 9.5l3-3M7 4.6l1.2-1.2a2.6 2.6 0 013.7 3.7L10.7 8.3M9 11.4l-1.2 1.2a2.6 2.6 0 01-3.7-3.7L5.3 7.7"/></svg>`) +
     `</button>`
   );
 }
@@ -507,6 +847,44 @@ function historyLine(history, label) {
         : ''),
   );
   return `<p class="src-note src-hist"><b>Price history:</b> ${parts.join('; ')}</p>`;
+}
+
+/**
+ * A popover's sources as rows, one per page cited (S-2): sources citing the same URL share one
+ * row ({ url, items, parts }) in their first one's place; `parts` splits its items by the day
+ * checked and the status ([{ checked, status, items }]), one when they agree. A source without a
+ * URL keeps a row of its own.
+ */
+export function sourceRows(sources) {
+  const rows = [];
+  const byUrl = new Map();
+  for (const s of sources) {
+    let row = s.url && byUrl.get(s.url);
+    if (!row) {
+      row = { url: s.url, items: [], parts: [] };
+      rows.push(row);
+      if (s.url) byUrl.set(s.url, row);
+    }
+    row.items.push(s);
+    const part = row.parts.find((p) => p.checked === s.checked && p.status === s.status);
+    if (part) part.items.push(s);
+    else row.parts.push({ checked: s.checked, status: s.status, items: [s] });
+  }
+  return rows;
+}
+
+/**
+ * The figures one row backs, as one line: a lead every label shares is said once
+ * ("colocation: Psychz Networks: Full cabinet (42U); Half cabinet (20U)").
+ */
+export function rowLabel(items) {
+  const labels = [...new Set(items.map((s) => s.label).filter(Boolean))];
+  if (labels.length < 2) return labels[0] ?? '';
+  const parts = labels.map((l) => l.split(': '));
+  let lead = 0;
+  while (parts.every((p) => p.length > lead + 1 && p[lead] === parts[0][lead])) lead += 1;
+  const rest = parts.map((p) => p.slice(lead).join(': ')).join('; ');
+  return lead ? `${parts[0].slice(0, lead).join(': ')}: ${rest}` : rest;
 }
 
 /**
@@ -554,38 +932,79 @@ export function createSourcePop(doc = document) {
     owner?.setAttribute('aria-expanded', 'false');
     owner = button;
     const list = entry.sources?.length
-      ? entry.sources
-          .map(
-            (s) =>
+      ? sourceRows(entry.sources)
+          .map(({ url, items, parts }) => {
+            const label = (of) => {
+              const words = entry.sources.length > 1 ? rowLabel(of) : '';
+              return words ? `<p class="src-l">${esc(words)}</p>` : '';
+            };
+            const checks = (p) =>
+              `<dl class="src-dl"><dt>Checked</dt><dd>${esc(dayText(p.checked) ?? 'unknown')}</dd>` +
+              `<dt>Status</dt><dd data-status="${esc(p.status ?? 'unknown')}">${esc(statusWord(p.status))}</dd></dl>`;
+            const link = `<a class="src-a" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(hostPath(url))}<span class="src-sr"> (opens in a new tab)</span></a>`;
+            const notes = [...new Set(items.map((s) => s.note).filter(Boolean))];
+            const history = new Set(
+              items.map((s) => historyLine(s.history, items.length > 1 ? null : s.label)),
+            );
+            // One check for the page: what it backs, the link, the check. Checked apart (another
+            // day, another status): the link, then each check under what it backs.
+            return (
               `<li class="src-row">` +
-              (entry.sources.length > 1 && s.label ? `<p class="src-l">${esc(s.label)}</p>` : '') +
-              `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(hostPath(s.url))}<span class="src-sr"> (opens in a new tab)</span></a>` +
-              `<dl class="src-dl"><dt>Checked</dt><dd>${esc(s.checked ?? 'unknown')}</dd>` +
-              `<dt>Status</dt><dd data-status="${esc(s.status ?? 'unknown')}">${esc(statusWord(s.status))}</dd></dl>` +
-              (s.note ? `<p class="src-note">${esc(s.note)}</p>` : '') +
-              historyLine(s.history, s.label) +
-              `</li>`,
-          )
+              (parts.length === 1
+                ? label(items) + link + checks(parts[0])
+                : link + parts.map((p) => label(p.items) + checks(p)).join('')) +
+              notes.map((n) => `<p class="src-note">${esc(n)}</p>`).join('') +
+              [...history].join('') +
+              `</li>`
+            );
+          })
           .join('')
       : entry.derived
         ? `<li class="src-row"><p class="src-note"><b>Worked out here, not quoted:</b> ${esc(entry.derived)}</p></li>`
-        : `<li class="src-row"><p class="src-note">Source unknown: no source URL and check date for this figure, so treat it as unknown.</p></li>`;
+        : entry.words
+          ? ''
+          : `<li class="src-row"><p class="src-note">Source unknown: no source URL and check date for this figure, so treat it as unknown.</p></li>`;
     pop.innerHTML =
       `<div class="src-head"><p class="src-t" id="${titleId}">${esc(entry.title)}</p>` +
       `<button type="button" class="src-x" aria-label="Close source">×</button></div>` +
       (entry.value ? `<p class="src-v">${esc(entry.value)}</p>` : '') +
-      `<ul class="src-list" role="list">${list}</ul>` +
+      (list ? `<ul class="src-list" role="list">${list}</ul>` : '') +
       (entry.derived && entry.sources?.length
         ? `<p class="src-note"><b>Worked out here:</b> ${esc(entry.derived)}</p>`
         : '');
     pop.hidden = false;
     button.setAttribute('aria-expanded', 'true');
+    fit();
     place();
     (pop.querySelector('a') ?? pop.querySelector('.src-x')).focus({ preventScroll: true });
   }
 
+  // The popover never scrolls as it opens (S-2): the rows that don't fit wait behind "Show n more
+  // sources", the last ones first. Shown on request, they may scroll it.
+  function fit() {
+    const rows = [...pop.querySelectorAll('.src-list > .src-row')];
+    if (rows.length < 2 || pop.scrollHeight <= pop.clientHeight) return;
+    const more = doc.createElement('button');
+    more.type = 'button';
+    more.className = 'src-more';
+    pop.querySelector('.src-list').after(more);
+    let shown = rows.length;
+    do {
+      rows[--shown].hidden = true;
+      const n = rows.length - shown;
+      more.textContent = `Show ${n} more source${n === 1 ? '' : 's'}`;
+    } while (shown > 1 && pop.scrollHeight > pop.clientHeight);
+  }
+
   pop.addEventListener('click', (e) => {
-    if (e.target.closest('.src-x')) close();
+    if (e.target.closest('.src-x')) return close();
+    const more = e.target.closest('.src-more');
+    if (!more) return;
+    const first = pop.querySelector('.src-list > .src-row[hidden]');
+    for (const row of pop.querySelectorAll('.src-list > .src-row[hidden]')) row.hidden = false;
+    first?.querySelector('a')?.focus();
+    more.remove();
+    place();
   });
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -817,7 +1236,7 @@ export const dataClassWord = (dc) =>
 /** Whether a data class is a restricted one (the "don't share records here" line applies). */
 export const restrictedClass = (dc) => Boolean(dc) && dc !== 'none' && dc !== 'public';
 export const NO_RECORDS =
-  'Please don’t paste or upload actual records here. This tool needs only the kind of data, never the data itself.';
+  'Don’t paste or upload real records here: only the kind of data is needed, never the data itself.';
 
 const n0 = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 });
 const n1 = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -883,7 +1302,7 @@ export function perMtokText(p) {
   if (!p.applies) return { main: 'n/a', sub: p.reason ?? 'Not priced per token', na: true };
   const unknowns = (p.unknowns ?? []).map(unknownWord);
   const fig = (v) =>
-    v == null ? null : v < 0.01 ? 'under 1¢' : money(Math.round(v * 100) / 100, p.currency);
+    v == null ? null : money(v < 0.1 ? v : Math.round(v * 100) / 100, p.currency);
   if (p.amount == null)
     return {
       main: p.listOutput != null ? `${fig(p.listOutput)} list` : 'unknown',
@@ -926,7 +1345,7 @@ export function tcoText(row) {
         unknown: true,
       };
     return {
-      main: `${range ? `${money(x.low, 'USD')}–${money(x.high, 'USD')}` : money(x.amount, 'USD')}${x.partial ? '+' : ''}`,
+      main: `${range ? `${moneyOverYears(x.low, 'USD')}–${moneyOverYears(x.high, 'USD')}` : moneyOverYears(x.amount, 'USD')}${x.partial ? '+' : ''}`,
       sub: [x.note, x.partial ? `not included: ${unknowns.join(', ')}` : '']
         .filter(Boolean)
         .join('; '),
@@ -985,7 +1404,7 @@ export function loadCaseText(x) {
       x.ttftMs != null
         ? `first token ~${x.ttftMs >= 1000 ? `${n1(x.ttftMs / 1000)} s` : `${n0(x.ttftMs)} ms`}`
         : null,
-      x.tps != null ? `~${n1(x.tps)} tok/s each` : null,
+      x.tps != null ? `~${fmtTps(x.tps)} tok/s each` : null,
       x.note ?? LIMIT_WORD[x.limit] ?? null,
     ]
       .filter(Boolean)
@@ -1061,13 +1480,13 @@ export function facilityText(f) {
   const fit =
     ref?.tier === 'wholesale' ? ref.wholesale : ref?.tier === 'retail' ? ref.retail : null;
   const shown = ref?.tier ? fit : (ref?.retail ?? ref?.wholesale ?? null);
-  const perKw = (r) =>
-    r.low === r.high ? `${money(r.low, 'USD')}` : `${money(r.low, 'USD')}–${money(r.high, 'USD')}`;
+  const perKw = (r, fmt = money) =>
+    r.low === r.high ? `${fmt(r.low, 'USD')}` : `${fmt(r.low, 'USD')}–${fmt(r.high, 'USD')}`;
   const amountRange = ref?.amountRange;
   const rangeText = shown
     ? `Published ${shown === ref.wholesale ? 'wholesale benchmark' : 'retail rate cards'} ${perKw(shown)} per kW-month` +
       (amountRange && f.itKw != null
-        ? ` (≈ ${perKw(amountRange)}/month at ${n2(f.itKw)} kW)`
+        ? ` (≈ ${perKw(amountRange, approx)}/month at ${n2(f.itKw)} kW)`
         : '') +
       ', not a quote'
     : ref?.tier
@@ -1075,11 +1494,13 @@ export function facilityText(f) {
       : null;
   const freshness =
     ref?.freshness ?? (ref?.snapshot ? freshnessLabel({ checkedAt: ref.snapshot }) : null);
-  const refWords = ref
-    ? refRate != null
-      ? `Market reference ${money(refRate, cur)} per kW-month (not a quote)`
-      : 'Market reference unknown'
-    : null;
+  // The reference's scale (CBRE: wholesale, 250–500 kW) goes with it wherever it is shown.
+  const refScope = ref?.reference?.scope ?? ref?.scope ?? null;
+  // Left out where the load is below the reference's scale (offers.js coloLine): no rate.
+  const refWords =
+    refRate != null
+      ? `Market reference ${money(refRate, cur)} per kW-month (${refScope ? `${refScope}, ` : ''}not a quote)`
+      : null;
   const reference = ref?.reference ?? (ref?.source ? ref : null);
   const coloSources = [
     ...(ref?.sources ?? []),
@@ -1102,13 +1523,24 @@ export function facilityText(f) {
       : []),
   ].filter((s) => s.url);
   return {
-    main: m.amount == null ? 'unknown' : `${money(m.amount, cur)}${m.partial ? '+' : ''}`,
+    // Energy at an average tariff and PUE is an estimate: two or three figures (D-7).
+    main: m.amount == null ? 'unknown' : `${approx(m.amount, cur)}${m.partial ? '+' : ''}`,
     period: m.amount == null ? '' : '/month',
     unknown: m.amount == null,
-    partial: Boolean(m.partial || unknowns.length),
+    // "Known so far" needs an amount: an unknown total is `unknown`, never partial.
+    partial: m.amount != null && Boolean(m.partial || unknowns.length),
     sub: unknowns.length ? `Not included: ${unknowns.join(', ')}` : '',
     power: f.itKw != null ? `${n2(f.itKw)} kW` : 'unknown',
     pue: pue != null ? String(pue) : 'unknown',
+    // Where the PUE comes from, as one sentence (the plan's facility row, the figure's popover).
+    pueWhy:
+      pue == null
+        ? 'PUE unknown.'
+        : assumption('pue')?.status === 'user' || f.pueAssumed === false
+          ? `PUE ${pue}: your value.`
+          : Number(pue) === 1
+            ? 'PUE 1: on your own site no data-centre cooling is counted; you can change it.'
+            : `PUE ${pue} is the data-centre industry average, an assumption you can change.`,
     pueUser: assumption('pue')?.status === 'user' || f.pueAssumed === false,
     tariff: `${tariff}${tariffWhy ? ` (${tariffWhy})` : ''}, ${where}`,
     rate: perKwh ?? 'unknown',
@@ -1116,6 +1548,14 @@ export function facilityText(f) {
     formula: `${f.itKw != null ? `${n2(f.itKw)} kW` : '? kW'} × PUE ${pue ?? '?'} × ${perKwh ?? '? per kWh'} × ${n0(hours)} h`,
     colo: f.colo ? 'Colocation: quote required' : 'On your own site',
     coloRate: refRate != null ? `${money(refRate, cur)} per kW-month` : null,
+    coloScope: refRate != null ? refScope : null,
+    // The published range at this load, for where the reference does not apply (the figure).
+    coloMonthly: amountRange && f.itKw != null ? `${perKw(amountRange, approx)} a month` : null,
+    coloTier: shown
+      ? shown === ref.wholesale
+        ? 'wholesale benchmark'
+        : 'retail rate cards'
+      : null,
     coloRef: ref ? [rangeText, rangeText && freshness, refWords].filter(Boolean).join(' · ') : null,
     sources: all.filter((s, i) => all.findIndex((o) => o.url === s.url) === i),
     pueSources: src(assumption('pue')),
@@ -1128,7 +1568,7 @@ export function facilityText(f) {
 
 /** A leg's share as a percentage (0.3 or 30 → "30%"). */
 export const shareText = (share) => {
-  if (share == null || !Number.isFinite(Number(share))) return 'share not stated';
+  if (share == null || !Number.isFinite(Number(share))) return 'Share not set yet';
   const s = Number(share);
   return `${n0(s <= 1 ? s * 100 : s)}%`;
 };
@@ -1145,3 +1585,15 @@ export const evidenceSources = (x) =>
         },
       ]
     : [];
+
+/** The routes whose shortlist can be drawn as cost against the task score (pareto.js). */
+export const OFFER_CHART_ROUTES = new Set(['model_api', 'hosted_weights', 'rented_gpu']);
+/** A route view's offers: its shortlist, every other eligible one (Show all), then those listed
+ * apart as not confirmed. */
+export const offersOf = (r) => [
+  ...(r?.shortlist ?? []),
+  ...(r?.more ?? []),
+  ...(r?.notConfirmed ?? []),
+];
+/** Whether a route's shortlist can be drawn: one of those routes, with two offers or more. */
+export const offerChartable = (r) => OFFER_CHART_ROUTES.has(r?.route) && offersOf(r).length >= 2;

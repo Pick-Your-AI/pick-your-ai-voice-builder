@@ -9,10 +9,13 @@
 //   exportBuild(values, options)             → the same from decided values (rail tiles)
 //   exportEvidence({ candidate, evidence, routes }) → the printable decision and evidence request
 import { measure } from './compare.js';
+import { dayText, localDate } from './offers/sources.js';
 import { makeContext, phrases } from './domain.js';
-import { CATALOG, cannotRun } from './providers.js';
+import { CATALOG, cannotRun, energyOf } from './providers.js';
 import { staticSvg, HEIGHT as BENCH_H, WIDTH as BENCH_W } from './bench/build.js';
-import { measuredText, usableGb } from './gauge.js';
+import { measuredText } from './gauge.js';
+import { fitVerdict, usableGb } from './verdict.js';
+import { usd } from './units.js';
 import { cardsBasis, cardsFor, cardsText } from './parts.js';
 import {
   KIND_WORD,
@@ -67,8 +70,6 @@ const num = (n) =>
     : Number(n) >= 100
       ? Math.round(n).toLocaleString('en')
       : (Math.round(Number(n) * 10) / 10).toString();
-const usd = (v) =>
-  v == null ? null : `$${v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString('en')}`;
 const clean = (note) => String(note).replace(/^\[assumption\]\s*/, '');
 const hostOf = (url) => {
   try {
@@ -123,10 +124,12 @@ export function sheetData(c) {
   const engine = c.engine;
   const ch = c.chosen;
   const count = Number(v.count ?? 1);
-  const concurrency = Number(v.concurrency ?? 1);
+  // The sessions the build is sized for: in a hybrid, its leg's share of the stated number.
+  const concurrency = Number(c.concurrency ?? 1);
   const contextTokens = c.opts.contextTokens;
-  // The figures the dial and the comparison show for this build (compare.js measure): the start
-  // speed (gauge.js withStartSpeed), a workload's memory, a failed verdict's reason.
+  // The build's figures, as the plan, the dial and the comparison show them (providers.js
+  // buildFiguresOf through compare.js measure): per session at the sessions asked, a workload's
+  // memory, a failed verdict's reason.
   const cap = model && hw ? (measure(c)?.r ?? null) : null;
   // A workload that cannot be estimated (a context too short for its usage profile, …): its
   // memory and speed are unknown, never the single model's figures.
@@ -250,12 +253,24 @@ export function sheetData(c) {
   row('model', 'version', ch ? `${version} · ${num(ch.gb)} GB file` : version || null, 'src');
   row('engine', 'engine', engine && `${engine.name}${hw ? ` · ${hw.backend}` : ''}`, 'src');
   row('ctx', 'context', `${num(contextTokens / 1024)}K ${say('tokens_per_session')}`, '');
+  // How many sessions it takes, as the plan says it: at a usable speed each, and in memory.
+  const limits =
+    cap?.maxConcurrency == null
+      ? ''
+      : cap.usableConcurrency != null
+        ? say('fit_up_to', {
+            usable: cap.usableConcurrency.toLocaleString('en'),
+            max: cap.maxConcurrency.toLocaleString('en'),
+          })
+        : say('fit_memory', { max: cap.maxConcurrency.toLocaleString('en') });
   row(
     'chat',
     'concurrency',
-    `${concurrency.toLocaleString('en')} ${c.sizedFor ? say('requested_share', { share: c.sizedFor.share, total: c.sizedFor.total.toLocaleString('en') }) : say('requested')}${cap?.maxConcurrency != null ? ` · ${say('fit_up_to')} ${cap.maxConcurrency.toLocaleString('en')}` : ''}`,
-    cap?.maxConcurrency != null ? 'est' : '',
+    `${concurrency.toLocaleString('en')} ${c.sizedFor ? say('requested_share', { share: c.sizedFor.share, total: c.sizedFor.total.toLocaleString('en') }) : say('requested')}${limits ? ` · ${limits}` : ''}`,
+    limits ? 'est' : '',
   );
+  // The fit in the dial's words (verdict.js), with the part that spills to system RAM.
+  const verdict = cap?.fits ? fitVerdict(cap) : null;
   // The capacity verdict for the sessions asked: a miss says so, with its reason.
   if (cap && ch)
     row(
@@ -267,8 +282,14 @@ export function sheetData(c) {
         ? unknownWorkload
         : invalid
           ? say('no_fit', { reason: c.capacityFailure.reason })
-          : cap.fits
-            ? say('fits')
+          : verdict
+            ? (cap.memory?.offloadedGb ?? 0) > 0
+              ? say('fit_spill', {
+                  icon: verdict.icon,
+                  text: verdict.text,
+                  gb: num(cap.memory.offloadedGb),
+                })
+              : say('fit_verdict', { icon: verdict.icon, text: verdict.text })
             : cannotRun(cap)
               ? say('no_fit', { reason: cap.reason })
               : say('fit_unknown', { reason: cap.reason ?? '' }),
@@ -292,6 +313,18 @@ export function sheetData(c) {
                   ctx: `${num(contextTokens / 1024)}K`,
                 })
               : `~${num(cap.perStreamTps)} tok/s`
+          }${
+            cap.speedKey === 'many'
+              ? ` · ${say(cap.aloneTps != null ? 'per_stream_many' : 'per_stream_many_only', {
+                  n: cap.sessions.toLocaleString('en'),
+                  alone: num(cap.aloneTps),
+                })}`
+              : cap.speedKey === 'busy'
+                ? ` · ${say(cap.aloneTps != null ? 'per_stream_busy' : 'per_stream_busy_only', {
+                    figures: cap,
+                    alone: num(cap.aloneTps),
+                  })}`
+                : ''
           }${low}${measured}`
         : cap?.aloneTps != null
           ? say('alone', { tps: num(cap.aloneTps) })
@@ -360,7 +393,7 @@ export function sheetData(c) {
     'coin',
     'electricity',
     cap?.electricityUsdPerHour != null &&
-      `${usd(cap.electricityUsdPerHour)}/h${cap.usdPerMillionTokens != null ? ` · ${usd(cap.usdPerMillionTokens)} ${say('per_m_tokens')}` : ''}`,
+      `${usd(cap.electricityUsdPerHour)}/h ${say('electricity_rate', { basis: cap.electricityBasis ?? energyOf(v).short, label: energyOf(v).label })}${cap.usdPerMillionTokens != null ? ` · ${usd(cap.usdPerMillionTokens)} ${say('per_m_tokens')}` : ''}`,
   );
   rows.push({
     icon: 'tag',
@@ -368,7 +401,7 @@ export function sheetData(c) {
     label: say('row.price'),
     value:
       cap?.hardwareUsd != null
-        ? `${usd(cap.hardwareUsd)} ${say('list')}${cap.hardwareUsdSource ? ` · ${hostOf(cap.hardwareUsdSource)}` : ''}`
+        ? `${usd(cap.hardwareUsd)} ${hw?.price?.kind === 'maker' ? say('maker_price') : say('list')}${cap.hardwareUsdSource ? ` · ${hostOf(cap.hardwareUsdSource)}` : ''}`
         : say(
             ['not_public', 'not_verified', 'not_applicable'].includes(cap?.hardwareUsdStatus)
               ? cap.hardwareUsdStatus
@@ -641,7 +674,9 @@ function planView(d, x, y, w, h) {
     d.hw?.label,
     d.perUnitGb != null &&
       `${d.perUnitGb} GB ${d.memWord}${d.hw?.bandwidth ? ` · ${d.hw.bandwidth}` : ''}`,
-    d.hw?.cpu,
+    // A graphics card in a PC of the speaker's own: the catalog's CPU there is a stand-in for
+    // the drawing, never a spec of this build.
+    d.hw?.memory === 'dedicated' && d.hw.ramConfigurable ? say('cpu_not_chosen') : d.hw?.cpu,
     d.hw?.ramGb != null && `${d.hw.ramGb} GB RAM`,
     d.hw && (d.hw.backends ?? [d.hw.backend]).join(', '),
   ].filter(Boolean);
@@ -857,7 +892,7 @@ function blockDiagram(d, x, y, w, h) {
       title: say('block.serve'),
       lines: [
         d.engine?.api ? say('block.api') : null,
-        d.engine?.chatUi ? say('block.chat') : null,
+        d.engine?.chat.kind === 'web' ? say('block.chat') : null,
       ].filter(Boolean),
     },
     {
@@ -957,8 +992,8 @@ function titleBlock(d, x, y, w, h, date) {
     [say('tb.build'), d.name],
     [say('tb.version'), d.version],
     [say('tb.engine'), d.engine?.name ?? say('unknown')],
-    [say('tb.date'), date],
-    [say('tb.checked'), d.checked ?? say('unknown')],
+    [say('tb.date'), dayText(date) ?? date],
+    [say('tb.checked'), dayText(d.checked) ?? say('unknown')],
     [say('tb.status'), say('tb.status_value')],
   ];
   const rh = h / cells.length;
@@ -1045,7 +1080,7 @@ function frame(W, H) {
 /** One printable page as an SVG string. `benchCss` is bench/bench.css (exportDatasheet loads it). */
 export function datasheetSvg(
   c,
-  { size = 'a4', benchCss = '', date = new Date().toISOString().slice(0, 10) } = {},
+  { size = 'a4', benchCss = '', date = localDate(new Date().toISOString()) } = {},
 ) {
   const S = SIZES[size] ?? SIZES.a4;
   const d = sheetData(c);
@@ -1296,12 +1331,15 @@ export async function exportDatasheet(c, { format = 'svg', size = 'a4' } = {}) {
   return 'download';
 }
 
-/** The same from decided values ({ model, hw, ram, count, recipe, engine, ctx, concurrency, … }). */
-export function exportBuild(values, options) {
+/**
+ * The same from decided values ({ model, hw, ram, count, recipe, engine, ctx, concurrency, … }),
+ * every model on the machine's (`model@1`, …) with `focus` and `view` the member it is about.
+ */
+export function exportBuild(values, { focus = 0, view = focus, ...options } = {}) {
   const clean = Object.fromEntries(
     Object.entries(values ?? {}).filter(([, v]) => v != null && v !== ''),
   );
-  return exportDatasheet(makeContext(clean), options);
+  return exportDatasheet(makeContext(clean, 2, Number(focus), Number(view)), options);
 }
 
 // ---------- one option of another route (an app plan, an API, an endpoint, a rental) ----------
@@ -1312,7 +1350,7 @@ export function exportBuild(values, options) {
 /** One printable page for a candidate (routes contract shape) as an SVG string. */
 export function candidateSheetSvg(
   cand,
-  { size = 'a4', benchCss = '', routes = {}, date = new Date().toISOString().slice(0, 10) } = {},
+  { size = 'a4', benchCss = '', routes = {}, date = localDate(new Date().toISOString()) } = {},
 ) {
   const S = SIZES[size] ?? SIZES.a4;
   const W = S.w;
@@ -1377,7 +1415,9 @@ export function candidateSheetSvg(
     font: MONO,
   });
   cy += 22;
-  for (const line of [cost.basis !== cost.sub ? cost.basis : '', cost.sub].filter(Boolean))
+  for (const line of [cost.basis !== cost.sub ? cost.basis : '', cost.sub, cost.then].filter(
+    Boolean,
+  ))
     for (const part of wrap(line, pw - 24, 10.5)) {
       s += text(px + 12, cy, part, {
         size: 10.5,
@@ -1389,7 +1429,7 @@ export function candidateSheetSvg(
   const up = upfrontText(cand.upfront);
   s += label(px + 12, cy, 'Upfront', 8);
   cy += 18;
-  s += text(px + 12, cy, up.main, { size: 16, weight: 700 });
+  s += text(px + 12, cy, `${up.about ? 'about ' : ''}${up.main}`, { size: 16, weight: 700 });
   s += text(px + pw - 12, cy, ref(cand.upfront?.sources ?? []), {
     size: 10,
     fill: MUTED,
@@ -1497,7 +1537,7 @@ export function candidateSheetSvg(
   let ly = y + 32;
   const size8 = square ? 7.5 : 8;
   for (const [i, src] of sources.entries()) {
-    const line = `[${i + 1}] ${src.url} · checked ${src.checked ?? 'unknown'} · ${statusWord(src.status).split(' (')[0].toLowerCase()}`;
+    const line = `[${i + 1}] ${src.url} · checked ${dayText(src.checked) ?? 'unknown'} · ${statusWord(src.status).split(' (')[0].toLowerCase()}`;
     for (const part of wrap(line, listW, size8, true)) {
       if (ly > H - 46) break;
       s += text(M, ly, part, { size: size8, fill: MUTED, font: MONO });
@@ -1516,8 +1556,8 @@ export function candidateSheetSvg(
     ['Kind', kind],
     ['Operator', cand.vendor ?? subtitleOf(cand) ?? 'unknown'],
     ['Links', cand.start?.url ? 'official site, no affiliate' : 'none'],
-    ['Date', date],
-    ['Sources checked', checked ?? 'unknown'],
+    ['Date', dayText(date) ?? date],
+    ['Sources checked', dayText(checked) ?? 'unknown'],
   ];
   const tbH = Math.min(150, H - 46 - y - 10);
   const rh = tbH / cells.length;
@@ -1545,7 +1585,7 @@ export function candidateSheetSvg(
   const title = `Data sheet: ${cand.title}`;
   const desc = [
     `${cand.title}. ${kind}.`,
-    `Cost at your use: ${cost.main}${cost.period ?? ''}${cost.sub ? `, ${cost.sub}` : ''}.`,
+    `Cost at your use: ${cost.main}${cost.period ?? ''}${cost.sub ? `, ${cost.sub}` : ''}${cost.then ? `; ${cost.then}` : ''}.`,
     `Upfront: ${up.main}.`,
     `Where your data goes: ${privacyText(p, cand)}.`,
     ...facts.map((f) => `${labelOf(f)}: ${factValue(f) ?? 'unknown'} (${statusWord(f.status)}).`),
@@ -1582,7 +1622,7 @@ export async function exportCandidate(cand, { format = 'svg', size = 'a4', route
 // ask. Its header says it is not an approval; the reviewer's own decision has blank fields. It
 // never carries records: only the kind of data is named.
 
-const DAY = (d) => d ?? 'unknown';
+const DAY = (d) => dayText(d) ?? 'unknown';
 
 /**
  * The request as one HTML document string (pure). `input`: { candidate, evidence: { met, missing,
@@ -1590,7 +1630,7 @@ const DAY = (d) => d ?? 'unknown';
  */
 export function evidenceRequestHtml(
   { candidate: cand = null, evidence = {}, routes = {} } = {},
-  { date = new Date().toISOString().slice(0, 10) } = {},
+  { date = localDate(new Date().toISOString()) } = {},
 ) {
   const met = evidence.met ?? [];
   // An agreement the vendor offers is a statement (met) and a signature to collect, never missing.
@@ -1620,7 +1660,7 @@ export function evidenceRequestHtml(
   const load = routes.load ?? null;
   const legs = routes.legs ?? [];
   const meta = [
-    ['Prepared', date],
+    ['Prepared', dayText(date) ?? date],
     [
       'Option',
       cand

@@ -5,14 +5,28 @@ import catalog from './catalog.json' with { type: 'json' };
 import { capacityOf } from './capacity.js';
 import { kvCacheGb } from './estimator.js';
 import { loadOf } from './load.js';
+import { roundForEar } from './units.js';
 
 // The lab and the bench draw with the browser's media queries at load; give them a stub.
 globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {} });
 const { deploymentMemory } = await import('./bench/build.js');
 const { physicsHtml } = await import('./lab.js');
 
+import { createPhrasebook } from './template.js';
+import phrasebook from './phrasebook.json' with { type: 'json' };
+
 const checks = [];
 const check = (name, fn) => checks.push([name, fn]);
+check('the plan says memory through the shared GB formatter: no trailing .0 (DE-9)', () => {
+  const book = createPhrasebook(phrasebook);
+  const text = book.render(phrasebook['summary.memory'], {
+    hw: { memory: 'unified' },
+    memoryUse: { usedGb: 11.43, poolGb: 16, share: 'total', capacityGb: 16 },
+  });
+  assert.match(text, /11\.4 of 16 GB usable/);
+  assert.doesNotMatch(text, /\d\.0\b/);
+});
+
 const batch = { id: 'batch', promptTokens: 0, outputTokens: 500, thinkSeconds: 0 };
 const MODEL = (id) => catalog.models.find((m) => m.id === id);
 
@@ -173,6 +187,24 @@ check('lab: the radeon fit says its confidence and that one source holds 130 of 
   const html = physicsHtml({ r, values: {} }).replace(/<[^>]+>/g, '');
   assert.match(html, /medium confidence: 145 runs from 2 sources, 130 of them from one source/);
 });
+
+check(
+  'the voice says a benchmark score to the nearest 10, a quantity to two figures (r9 D-9)',
+  () => {
+    const book = createPhrasebook(phrasebook);
+    for (const [score, said] of [
+      [1539, 'about 1,540'],
+      [1501, 'about 1,500'],
+      [1460, '1,460'],
+    ]) {
+      const line = roundForEar(
+        book.say('voice.result.score.independent', { score, bench: 'LMArena' }),
+      );
+      assert.equal(line, `it scores ${said} on LMArena`);
+    }
+    assert.equal(roundForEar('4,892 tokens'), 'about 4,900 tokens');
+  },
+);
 
 function A_BYTES() {
   return catalog.assumptions.kvBytesPerElement;

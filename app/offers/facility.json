@@ -407,6 +407,9 @@
       "status": "sourced",
       "note": "average monthly asking rate for a 250–500 kW requirement in North American primary wholesale markets, H2 2025; broker market research, not an offer",
       "unit": "USD per kW-month",
+      "scope": "wholesale, 250–500 kW",
+      "kwMin": 250,
+      "kwMax": 500,
       "citation": "CBRE, North America Data Center Trends H2 2025"
     },
     "examples": [

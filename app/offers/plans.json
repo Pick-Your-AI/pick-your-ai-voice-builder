@@ -140,17 +140,17 @@
       "limits": [
         {
           "label": "Published limits",
-          "value": "qualitative only ('Limited'); response times limited by bandwidth & availability",
+          "value": "unlimited everyday text chats with GPT-6 (subject to abuse guardrails); limited uploads, image creation and voice chats",
           "source": "https://chatgpt.com/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-08",
           "status": "sourced"
         },
         {
           "label": "Numeric caps",
-          "value": null,
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
           "source": "https://chatgpt.com/pricing/",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -384,10 +384,10 @@
         },
         {
           "label": "Numeric caps",
-          "value": null,
-          "source": "https://openai.com/index/introducing-chatgpt-go/",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
+          "source": "https://chatgpt.com/pricing/",
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -639,10 +639,10 @@
         },
         {
           "label": "Numeric caps",
-          "value": null,
-          "source": "https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
+          "source": "https://chatgpt.com/pricing/",
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -884,10 +884,10 @@
         },
         {
           "label": "Numeric caps",
-          "value": null,
-          "source": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
+          "source": "https://chatgpt.com/pricing/",
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -1134,10 +1134,10 @@
         },
         {
           "label": "Numeric caps",
-          "value": null,
-          "source": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
+          "source": "https://chatgpt.com/pricing/",
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -1384,10 +1384,10 @@
         },
         {
           "label": "Numeric caps",
-          "value": null,
-          "source": "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers",
-          "checked": "2026-12-02",
-          "status": "unknown"
+          "value": "unlimited everyday text chats (subject to abuse guardrails)",
+          "source": "https://chatgpt.com/pricing/",
+          "checked": "2026-12-08",
+          "status": "sourced"
         }
       ],
       "privacy": {
@@ -1506,7 +1506,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://chatgpt.com/business/pricing/",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per user"
       },
@@ -1518,7 +1518,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per user"
         },
@@ -1528,7 +1528,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per user, billed annually"
         }
@@ -1731,7 +1731,7 @@
       "sources": [
         {
           "url": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "prices, inclusions"
         },
         {
@@ -1749,7 +1749,11 @@
           "checked": "2026-12-02",
           "supports": "Business not BAA-eligible"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "chatgpt-business-premium",
@@ -1766,7 +1770,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://chatgpt.com/business/pricing/",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per user"
       },
@@ -1778,7 +1782,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per user"
         },
@@ -1788,7 +1792,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per user, billed annually"
         }
@@ -2000,7 +2004,7 @@
       "sources": [
         {
           "url": "https://chatgpt.com/business/pricing/",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price"
         },
         {
@@ -2008,7 +2012,11 @@
           "checked": "2026-12-02",
           "supports": "seat model"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "chatgpt-enterprise",
@@ -3138,7 +3146,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://claude.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per seat"
       },
@@ -3150,7 +3158,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         },
@@ -3160,7 +3168,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         }
@@ -3169,7 +3177,7 @@
         "min": 2,
         "max": 150,
         "source": "https://claude.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "'For teams of 2 to 150'"
       },
@@ -3283,7 +3291,7 @@
       "sources": [
         {
           "url": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price/features"
         },
         {
@@ -3291,7 +3299,11 @@
           "checked": "2026-12-02",
           "supports": "certifications"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "claude-team-premium",
@@ -3308,7 +3320,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://claude.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per seat"
       },
@@ -3320,7 +3332,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         },
@@ -3330,7 +3342,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         }
@@ -3339,7 +3351,7 @@
         "min": 2,
         "max": 150,
         "source": "https://claude.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "'For teams of 2 to 150'"
       },
@@ -3454,10 +3466,14 @@
       "sources": [
         {
           "url": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "claude-enterprise",
@@ -3474,7 +3490,7 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://claude.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per seat + usage at API rates; Billed annually, 20-seat minimum, plus usage billed at API rates; tax excluded."
       },
@@ -3486,7 +3502,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat + usage at API rates; Billed annually, 20-seat minimum, plus usage billed at API rates; tax excluded."
         }
@@ -3601,7 +3617,7 @@
       "sources": [
         {
           "url": "https://claude.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price/features"
         },
         {
@@ -3614,7 +3630,11 @@
           "checked": "2026-12-02",
           "supports": "certifications"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "claude-education",
@@ -3889,7 +3909,7 @@
       "vendor": "Google",
       "product": "Google AI plans",
       "plan": "Google AI Plus",
-      "title": "Google AI plans Google AI Plus",
+      "title": "Google AI Plus",
       "scope": "personal",
       "salesLed": false,
       "price": {
@@ -4067,7 +4087,7 @@
       "vendor": "Google",
       "product": "Google AI plans",
       "plan": "Google AI Pro",
-      "title": "Google AI plans Google AI Pro",
+      "title": "Google AI Pro",
       "scope": "personal",
       "salesLed": false,
       "price": {
@@ -4253,7 +4273,7 @@
       "vendor": "Google",
       "product": "Google AI plans",
       "plan": "Google AI Ultra",
-      "title": "Google AI plans Google AI Ultra",
+      "title": "Google AI Ultra",
       "scope": "personal",
       "salesLed": false,
       "price": {
@@ -4431,7 +4451,7 @@
       "vendor": "Google",
       "product": "Google AI plans",
       "plan": "Google AI Ultra 20x",
-      "title": "Google AI plans Google AI Ultra 20x",
+      "title": "Google AI Ultra 20x",
       "scope": "personal",
       "salesLed": false,
       "price": {
@@ -4619,9 +4639,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
-        "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4631,16 +4651,30 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
-          "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        },
+        {
+          "kind": "promo",
+          "appliesTo": "annual",
+          "value": 3.5,
+          "period": "month",
+          "perSeat": true,
+          "active": true,
+          "until": null,
+          "term": "first 3 months",
+          "source": "https://workspace.google.com/pricing",
+          "checked": "2026-12-07",
+          "status": "sourced",
+          "note": "limited-time offer; the page gives no end date"
         }
       ],
       "seats": {
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -4754,7 +4788,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "prices"
         },
         {
@@ -4762,7 +4796,11 @@
           "checked": "2026-12-02",
           "supports": "privacy/certifications"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "workspace-business-standard",
@@ -4779,9 +4817,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
-        "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4791,16 +4829,30 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
-          "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        },
+        {
+          "kind": "promo",
+          "appliesTo": "annual",
+          "value": 7,
+          "period": "month",
+          "perSeat": true,
+          "active": true,
+          "until": null,
+          "term": "first 3 months",
+          "source": "https://workspace.google.com/pricing",
+          "checked": "2026-12-07",
+          "status": "sourced",
+          "note": "limited-time offer; the page gives no end date"
         }
       ],
       "seats": {
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -4906,7 +4958,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "prices"
         },
         {
@@ -4914,7 +4966,11 @@
           "checked": "2026-12-02",
           "supports": "privacy/certifications"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "workspace-business-plus",
@@ -4931,9 +4987,9 @@
         "perSeat": true,
         "annualOnly": true,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
-        "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+        "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
       },
       "priceRegion": "US",
       "billing": [
@@ -4943,16 +4999,30 @@
           "period": "month",
           "perSeat": true,
           "source": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
-          "note": "month per user, annual commitment; Intro offer for new customers shown at 50% off (first 20 users, 12 months). Flexible (monthly) price not captured from static page."
+          "note": "month per user, annual commitment (the page: \"Save 16% with 1 year commitment\"); \"Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time.\" Flexible (monthly) price not on the static page."
+        },
+        {
+          "kind": "promo",
+          "appliesTo": "annual",
+          "value": 11,
+          "period": "month",
+          "perSeat": true,
+          "active": true,
+          "until": null,
+          "term": "first 3 months",
+          "source": "https://workspace.google.com/pricing",
+          "checked": "2026-12-07",
+          "status": "sourced",
+          "note": "limited-time offer; the page gives no end date"
         }
       ],
       "seats": {
         "min": null,
         "max": 300,
         "source": "https://workspace.google.com/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "Max 300 users on Business plans; minimum not published"
       },
@@ -5058,7 +5128,7 @@
       "sources": [
         {
           "url": "https://workspace.google.com/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "prices"
         },
         {
@@ -5066,7 +5136,11 @@
           "checked": "2026-12-02",
           "supports": "privacy/certifications"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "workspace-enterprise",
@@ -5733,11 +5807,11 @@
           "status": "sourced"
         },
         {
-          "key": "agents_coding",
-          "label": "Coding and agents",
-          "value": "Researcher and Analyst agents; in-document edits (formerly Agent Mode)",
+          "key": "deep_research",
+          "label": "Deep research",
+          "value": "Copilot research: detailed, source-cited reports (the plan page lists no coding feature)",
           "source": "https://www.microsoft.com/en-us/microsoft-365/p/microsoft-365-Premium/cfq7ttc11z3q",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced"
         },
         {
@@ -5858,7 +5932,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced"
       },
       "priceRegion": "US",
@@ -5869,19 +5943,9 @@
           "period": "month",
           "perSeat": true,
           "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
-          "note": "month per user, paid yearly"
-        },
-        {
-          "kind": "promo",
-          "value": 18,
-          "period": "month",
-          "perSeat": true,
-          "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
-          "checked": "2026-12-02",
-          "status": "sourced",
-          "note": "'Originally starting from $21.00 now starting from $18.00'"
+          "note": "Yearly tab of the pricing page: 'Originally starting from $21.00' · 'user/month, paid yearly' · 'Annual subscription—auto renews'"
         },
         {
           "kind": "monthly",
@@ -5889,15 +5953,30 @@
           "period": "month",
           "perSeat": true,
           "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
-          "checked": "2026-12-02",
-          "status": "sourced"
+          "checked": "2026-12-07",
+          "status": "sourced",
+          "note": "Monthly tab of the pricing page: '$25.20 user/month' · 'Monthly subscription—auto renews'"
+        },
+        {
+          "kind": "promo",
+          "appliesTo": "annual",
+          "value": 18,
+          "period": "month",
+          "perSeat": true,
+          "active": true,
+          "until": "2026-12-31",
+          "term": "first year",
+          "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
+          "checked": "2026-12-07",
+          "status": "sourced",
+          "note": "'Originally starting from $21.00 now starting from $18.00'; 'This discount offer is available between July 1, 2026, and December 31, 2026 … promotional pricing applies to the first year only.'"
         }
       ],
       "seats": {
         "min": null,
         "max": 300,
         "source": "https://www.microsoft.com/en-us/copilot/pricing/business",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "Up to 300 users"
       },
@@ -6006,7 +6085,7 @@
       "sources": [
         {
           "url": "https://www.microsoft.com/en-us/copilot/pricing/business",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "prices"
         },
         {
@@ -6014,7 +6093,11 @@
           "checked": "2026-12-02",
           "supports": "M365 Copilot not used for training"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "m365-copilot-enterprise",
@@ -6030,8 +6113,8 @@
         "period": "month",
         "perSeat": true,
         "annualOnly": true,
-        "source": "https://www.microsoft.com/en-us/microsoft-365/copilot/enterprise",
-        "checked": "2026-12-02",
+        "source": "https://www.microsoft.com/en-us/copilot/solutions/enterprise",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per user, paid yearly"
       },
@@ -6042,8 +6125,8 @@
           "value": 30,
           "period": "month",
           "perSeat": true,
-          "source": "https://www.microsoft.com/en-us/microsoft-365/copilot/enterprise",
-          "checked": "2026-12-02",
+          "source": "https://www.microsoft.com/en-us/copilot/solutions/enterprise",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per user, paid yearly"
         }
@@ -6146,8 +6229,8 @@
       "affiliate": null,
       "sources": [
         {
-          "url": "https://www.microsoft.com/en-us/microsoft-365/copilot/enterprise",
-          "checked": "2026-12-02",
+          "url": "https://www.microsoft.com/en-us/copilot/solutions/enterprise",
+          "checked": "2026-12-07",
           "supports": "price"
         },
         {
@@ -6155,7 +6238,11 @@
           "checked": "2026-12-02",
           "supports": "training"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "perplexity-free",
@@ -6693,7 +6780,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per seat"
       },
@@ -6705,7 +6792,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         },
@@ -6716,7 +6803,7 @@
           "perSeat": true,
           "upfront": 400,
           "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "400 per year, shown as a monthly equivalent; year per seat"
         }
@@ -6817,7 +6904,7 @@
       "sources": [
         {
           "url": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price"
         },
         {
@@ -6830,7 +6917,11 @@
           "checked": "2026-12-02",
           "supports": "SOC 2, no training"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "perplexity-enterprise-max",
@@ -6847,7 +6938,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "sourced",
         "note": "month per seat"
       },
@@ -6859,7 +6950,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "month per seat"
         },
@@ -6870,7 +6961,7 @@
           "perSeat": true,
           "upfront": 3250,
           "source": "https://www.perplexity.ai/help-center/en/articles/10352986-enterprise-pricing-and-billing-frequently-asked-questions",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "sourced",
           "note": "3250 per year, shown as a monthly equivalent; year per seat"
         }
@@ -7002,7 +7093,11 @@
           "checked": "2026-12-02",
           "supports": "video limit"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "mistral-free",
@@ -7375,7 +7470,7 @@
         "perSeat": true,
         "annualOnly": false,
         "source": "https://mistral.ai/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "inferred",
         "note": "month per user, excl. taxes; Calculator shows $50/mo (implies 2-user minimum — [INFERENCE]).; pricing page region selector showed France with $ prices; US price assumed the same"
       },
@@ -7387,7 +7482,7 @@
           "period": "month",
           "perSeat": true,
           "source": "https://mistral.ai/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "status": "inferred",
           "note": "month per user, excl. taxes; Calculator shows $50/mo (implies 2-user minimum — [INFERENCE])."
         }
@@ -7396,7 +7491,7 @@
         "min": 2,
         "max": null,
         "source": "https://mistral.ai/pricing",
-        "checked": "2026-12-02",
+        "checked": "2026-12-07",
         "status": "inferred",
         "note": "Calculator shows $50/mo, implying a 2-user minimum"
       },
@@ -7494,7 +7589,7 @@
       "sources": [
         {
           "url": "https://mistral.ai/pricing",
-          "checked": "2026-12-02",
+          "checked": "2026-12-07",
           "supports": "price/limits"
         },
         {
@@ -7507,7 +7602,11 @@
           "checked": "2026-12-02",
           "supports": "retention"
         }
-      ]
+      ],
+      "priceAudit": {
+        "checked": "2026-12-07",
+        "method": "Official pricing page fetched (curl, or headless Chrome where the page blocks curl) and every listed price, billing term, seat limit and promotion compared with the record."
+      }
     },
     {
       "id": "mistral-enterprise",

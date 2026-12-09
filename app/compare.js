@@ -13,24 +13,26 @@
 // price) or a sourced electricity price (electricity.js); unknown is shown as unknown, never 0.
 // Quality rows come from quality.js: per-task benchmark scores with their source, independent
 // first and the vendor's own number beside it, never one score of ours.
-import { artifactKey, capacityOf } from './capacity.js';
-import { CATALOG, COLLECTIONS, cannotRun, gpuChoiceOf, isServerClass } from './providers.js';
+import { artifactKey, capacityOf, priceNote as priceWords } from './capacity.js';
+import { FIT_WORDS } from './estimator.js';
+import {
+  CATALOG,
+  COLLECTIONS,
+  buildFiguresOf,
+  cannotRun,
+  capacityBaseOf,
+  energyOf,
+  isServerClass,
+} from './providers.js';
 import { DEFS, staticSvg } from './bench/build.js';
 import { iconSvg } from './icons.js';
 import { pageInto, unpage } from './pager.js';
-import { CURRENCIES, formatMoney, formatRate, regionGroups, resolvePrice } from './electricity.js';
+import { CURRENCIES, formatRate, regionGroups, resolvePrice } from './electricity.js';
 import { makeContext } from './domain.js';
 import { economicsFor, priceGapWords } from './offers.js';
 import addOptions from './compare.json' with { type: 'json' };
-import {
-  fmtMeasured,
-  measuredHtml,
-  measuredNear,
-  mixGauge,
-  ttftText,
-  usableGb,
-  withStartSpeed,
-} from './gauge.js';
+import { measuredHtml, measuredNear, mixGauge, ttftText } from './gauge.js';
+import { usableGb } from './verdict.js';
 import {
   ECI_CAPTION,
   QUALITY_TASKS,
@@ -47,12 +49,12 @@ import { NC_ALLOWED } from './rights.js';
 import {
   KIND_WORD,
   comparablePrice,
+  priceScope,
   costSources,
   costText,
   factSources,
   factValue,
   labelOf,
-  money,
   perMtokText,
   plainValue,
   privacySources,
@@ -75,6 +77,8 @@ import {
   unknownWord,
   wantedRequirements,
 } from './candidate-view.js';
+// One formatter per quantity (DE-9): the same size, speed and price as the plan shows.
+import { fmtGb as gbText, fmtTps as tps, money } from './units.js';
 
 const A = CATALOG.assumptions;
 const HARDWARE = CATALOG.hardware;
@@ -83,6 +87,9 @@ const STORE = 'vb.electricity';
 // Simple mode compares on these rows alone (speed, memory, price; for other routes cost, upfront
 // and where the data goes); advanced shows every row. Long tables page by rows, never scroll.
 const SIMPLE_ROWS = new Set(['speed', 'memory', 'price', 'monthly', 'upfront', 'privacy']);
+// Options side by side (apps, APIs, hosted models, rentals, servers): cost at your use, where
+// your data goes, speed and limits (and the score for your task, markSimple).
+const OFFER_ROWS = ['monthly', 'privacy', 'speed', 'limits'];
 /** How long the opening and closing moves take: compare.css --cmp-move (ms), read each time. */
 const moveMs = () =>
   parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cmp-move')) || 560;
@@ -94,8 +101,6 @@ const esc = (s) =>
   );
 const num = (x, digits = 0) =>
   x.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const tps = (x) => num(x, x < 10 ? 1 : 0);
-const gbText = (x) => num(x, x < 100 ? 1 : 0);
 const ctxText = (tokens) => `${Math.round(tokens / 1024)}K`;
 const sessionsText = (n) => (n === 1 ? '1 session' : `${num(n)} sessions`);
 
@@ -230,26 +235,16 @@ export function breakEvenWords(be, cand, refTitle, other = null) {
 }
 
 /**
- * Everything one column shows, from a build's context: capacity at the build's own context and
- * session count, which context windows fit at that session count, and the machine's facts.
+ * Everything one column shows, from a build's context: its figures (providers.js
+ * buildFiguresOf, as the plan, the speedometer and the data sheet read them) at the build's own
+ * context and sessions, which context windows fit at those sessions, and the machine's facts.
  * null when the build has no model or machine yet.
  */
 export function measure(c) {
   const v = c.values;
-  if (!v.model || !v.hw) return null;
-  const base = {
-    modelId: v.model,
-    recipe: v.recipe ?? null,
-    hwId: v.hw,
-    ram: v.ram ?? null,
-    count: v.count != null ? Number(v.count) : 1,
-    engineId: v.engine ?? null,
-    reserve: Boolean(v.reserve),
-    // The cache precision and GPU split the build chose, as the gauge and the map use (QA 58).
-    kvCache: v.kv ?? null,
-    ...gpuChoiceOf(v),
-  };
-  const contextTokens = Number(v.ctx ?? c.opts?.contextTokens ?? A.defaultContextTokens);
+  const base = capacityBaseOf(v);
+  if (!base) return null;
+  const contextTokens = Number(c.opts?.contextTokens ?? v.ctx ?? A.defaultContextTokens);
   // Several models on the machine, or users stated: the load model's figures, as the speedometer
   // shows them (gauge.js mixGauge): the headline speed, each user's at busy times and the whole
   // machine's memory. One model with its users keeps its capacity at the busy streams (QA 12);
@@ -259,11 +254,12 @@ export function measure(c) {
   const mix = mixGauge(c)?.result ?? null;
   const alone = (c.deployments?.length ?? 1) <= 1;
   const own = alone && (!mix || mix.fits);
+  // The sessions the build is sized for: in a hybrid, its leg's share.
   const concurrency =
-    mix?.busyStreams != null ? Math.max(1, mix.busyStreams) : Number(v.concurrency ?? 1);
-  const sized = { ...base, contextTokens, concurrency };
-  const loaded = capacityOf(sized);
-  const single = mix ? loaded : withStartSpeed(loaded, sized);
+    mix?.busyStreams != null
+      ? Math.max(1, mix.busyStreams)
+      : Number(c.concurrency ?? v.concurrency ?? 1);
+  const single = mix ? capacityOf({ ...base, contextTokens, concurrency }) : buildFiguresOf(c);
   const r = mix
     ? {
         ...single,
@@ -306,20 +302,32 @@ export function measure(c) {
   };
 }
 
-/** A difference as words, never colour alone: "+42% faster", "2.1× more", "same". */
+/** A difference as words, never colour alone: "42% faster", "65% slower", "2.1× more", "same". */
 function delta(x, base, { more, less, better = 'higher' }) {
   if (x == null || base == null || base === 0 || x === 0) return '';
   const ratio = x / base;
   if (Math.abs(ratio - 1) < 0.01) return '<span class="cmp-d" data-tone="same">same</span>';
   const up = ratio > 1;
   const good = up === (better === 'higher');
+  // The word says the direction, so the amount carries no sign ("65% slower", never "−65% slower").
   const amount =
     ratio >= 3
       ? `${num(ratio, 1)}×`
       : ratio <= 1 / 3
         ? `${num(1 / ratio, 1)}×`
-        : `${up ? '+' : '−'}${num(Math.abs(ratio - 1) * 100)}%`;
+        : `${num(Math.abs(ratio - 1) * 100)}%`;
   return `<span class="cmp-d" data-tone="${good ? 'good' : 'bad'}">${amount} ${up ? more : less}</span>`;
+}
+
+/**
+ * A delta against your build, with the version difference beside it when this column runs the
+ * same model at another version (the added machine cannot run yours): "65% slower · 8bit, yours
+ * NVFP4", so a speed gap is never read as the machine's alone.
+ */
+function vsYours(x, base, diff, m, y) {
+  const d = delta(x, base, diff);
+  if (!d || m.r.modelId !== y.r.modelId || !m.r.recipe || m.r.recipe === y.r.recipe) return d;
+  return `${d}<span class="cmp-vdiff"> · ${esc(m.r.recipe)}, yours ${esc(y.r.recipe ?? 'not chosen')}</span>`;
 }
 
 const DIFF = {
@@ -352,7 +360,16 @@ const fig = (value, unit) =>
 const unknown = (text = 'unknown') => `<span class="cmp-u">${esc(text)}</span>`;
 const small = (html) => (html ? `<small>${html}</small>` : '');
 const maxOf = (xs) => Math.max(0, ...xs.filter((x) => x != null && Number.isFinite(x)));
-const priceNote = (m) => (m.hw?.price ? `${m.hw.price.basis}, ${m.hw.price.date}` : '');
+// The price in words, as every view says it (capacity.js priceNote: a maker's price says that
+// street prices are not tracked); an unpriced machine's basis and date.
+const priceNote = (m) =>
+  m.hw?.price
+    ? m.hw.price.usd != null
+      ? priceWords(m.hw.price)
+      : `${m.hw.price.basis}, ${m.hw.price.date}`
+    : '';
+// What a list price buys, beside the figure (candidate-view priceScope).
+const SCOPE_WORD = { gpu: 'card only', system: 'whole computer', nodes: 'servers' };
 
 /**
  * The rows, grouped in sections. Each row: a label (with its unit and "est." once), and a cell
@@ -370,7 +387,7 @@ const SECTIONS = [
         est: true,
         cell: (m, y, s) =>
           m.r.fits && m.r.perStreamTps != null
-            ? `<span class="cmp-line">${fig(tps(m.r.perStreamTps), 'tok/s')}${y === m ? '' : delta(m.r.perStreamTps, y.r.perStreamTps, DIFF.speed)}</span>` +
+            ? `<span class="cmp-line">${fig(tps(m.r.perStreamTps), 'tok/s')}${y === m ? '' : vsYours(m.r.perStreamTps, y.r.perStreamTps, DIFF.speed, m, y)}</span>` +
               bar(m.r.perStreamTps, s.perStream, y.r.perStreamTps) +
               (m.r.busyTps != null
                 ? small(
@@ -394,7 +411,7 @@ const SECTIONS = [
                   : '',
               )
             : m.r.fits && m.r.aggregateTps != null
-              ? `<span class="cmp-line">${fig(tps(m.r.aggregateTps), 'tok/s')}${y === m ? '' : delta(m.r.aggregateTps, y.r.aggregateTps, DIFF.speed)}</span>` +
+              ? `<span class="cmp-line">${fig(tps(m.r.aggregateTps), 'tok/s')}${y === m ? '' : vsYours(m.r.aggregateTps, y.r.aggregateTps, DIFF.speed, m, y)}</span>` +
                 bar(m.r.aggregateTps, s.aggregate, y.r.aggregateTps) +
                 small(
                   m.r.busyStreams != null
@@ -428,7 +445,7 @@ const SECTIONS = [
         est: true,
         cell: (m, y, s) =>
           m.r.maxConcurrency != null
-            ? `<span class="cmp-line">${fig(num(m.r.maxConcurrency), m.r.limitedBy ? `${m.r.limitedBy} limit` : '')}${y === m ? '' : delta(m.r.maxConcurrency, y.r.maxConcurrency, DIFF.sessions)}</span>` +
+            ? `<span class="cmp-line">${fig(num(m.r.maxConcurrency), m.r.limitedBy ? `${m.r.limitedBy} limit` : '')}${y === m ? '' : vsYours(m.r.maxConcurrency, y.r.maxConcurrency, DIFF.sessions, m, y)}</span>` +
               bar(m.r.maxConcurrency, s.sessions, y.r.maxConcurrency) +
               (m.r.usableConcurrency != null
                 ? small(`${num(m.r.usableConcurrency)} at ≥ ${A.minUsableTps} tok/s each`)
@@ -451,13 +468,13 @@ const SECTIONS = [
           `</span><span class="cmp-ctxs">` +
           m.contexts
             .map((x) => {
-              const [mark, words] =
+              const w =
                 x.fits === true
-                  ? ['✓', 'fits']
+                  ? FIT_WORDS.unified
                   : x.fits === false
-                    ? ['✕', 'does not fit']
-                    : ['?', 'unknown'];
-              return `<span class="cmp-ctx" data-fits="${x.fits}"><span aria-hidden="true">${mark}</span> ${ctxText(x.tokens)}<span class="sr-only"> ${words}</span></span>`;
+                    ? FIT_WORDS.none
+                    : FIT_WORDS.unknown;
+              return `<span class="cmp-ctx" data-fits="${x.fits}"><span aria-hidden="true">${w.icon}</span> ${ctxText(x.tokens)}<span class="sr-only"> ${w.text.toLowerCase()}</span></span>`;
             })
             .join('') +
           `</span>`,
@@ -510,16 +527,16 @@ const SECTIONS = [
           if (p.perKwh == null) return unknown('unknown: enter your electricity price above');
           const hour = (m.r.powerW / 1000) * p.perKwh;
           const mine = y.r.powerW != null ? (y.r.powerW / 1000) * p.perKwh : null;
-          const money = (x) => formatMoney(x, p.currency);
+          const cost = (x) => money(x, p.currency);
           return (
-            `<span class="cmp-line">${fig(money(hour), 'an hour')}${y === m ? '' : delta(hour, mine, DIFF.cost)}</span>` +
+            `<span class="cmp-line">${fig(cost(hour), 'an hour')}${y === m ? '' : delta(hour, mine, DIFF.cost)}</span>` +
             bar(
               hour,
               s.power != null && p.perKwh != null ? (s.power / 1000) * p.perKwh : null,
               mine,
             ) +
             small(
-              `${money(hour * 8 * DAYS_PER_MONTH)}/month at 8 h a day · ${money(hour * 24 * DAYS_PER_MONTH)}/month at 24 h`,
+              `${cost(hour * 8 * DAYS_PER_MONTH)}/month at 8 h a day · ${cost(hour * 24 * DAYS_PER_MONTH)}/month at 24 h`,
             )
           );
         },
@@ -531,18 +548,24 @@ const SECTIONS = [
     rows: [
       {
         key: 'price',
-        label: 'List price',
+        label: 'Price',
         unit: '',
         est: false,
-        cell: (m, y, s) =>
-          m.r.hardwareUsd != null
-            ? `<span class="cmp-line">${fig(formatMoney(m.r.hardwareUsd, 'USD'))}${y === m || !comparablePrice(m.hw?.price, y.hw?.price) ? '' : delta(m.r.hardwareUsd, y.r.hardwareUsd, DIFF.cost)}</span>` +
-              bar(m.r.hardwareUsd, s.price, y.r.hardwareUsd) +
-              small(
-                `${esc(priceNote(m))}${m.r.hardwareUsdSource ? ` · <a href="${esc(m.r.hardwareUsdSource)}" target="_blank" rel="noopener">source</a>` : ''}`,
-              )
+        // Bars compare like with like: a graphics-card-only price is scaled only against other
+        // card prices, a whole computer against whole computers; each figure says what it buys.
+        cell: (m, y, s) => {
+          const scope = priceScope(m.hw?.price) ?? 'unknown';
+          const same = comparablePrice(m.hw?.price, y.hw?.price);
+          const covers = SCOPE_WORD[scope] ?? null;
+          return m.r.hardwareUsd != null
+            ? `<span class="cmp-line">${fig(money(m.r.hardwareUsd, 'USD'), covers)}${y === m || !same ? '' : delta(m.r.hardwareUsd, y.r.hardwareUsd, DIFF.cost)}</span>` +
+                bar(m.r.hardwareUsd, s.price?.[scope], same ? y.r.hardwareUsd : null) +
+                small(
+                  `${y !== m && !same ? `${esc(`Not comparable with your build's price (${SCOPE_WORD[priceScope(y.hw?.price)] ?? 'scope unknown'})`)} · ` : ''}${esc(priceNote(m))}${m.r.hardwareUsdSource ? ` · <a href="${esc(m.r.hardwareUsdSource)}" target="_blank" rel="noopener">source</a>` : ''}`,
+                )
             : unknown(priceGapWords(m.r.hardwareUsdStatus)) +
-              small(esc(priceNote(m).replace(/^not public: /, ''))),
+                small(esc(priceNote(m).replace(/^not public: /, '')));
+        },
       },
     ],
   },
@@ -620,7 +643,7 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
       ? {
           amount: hour * hours,
           currency: price.currency,
-          basis: `electricity at full power: ${formatMoney(hour, price.currency)}/h × ${hours} h (est.)`,
+          basis: `electricity at full power: ${money(hour, price.currency)}/h × ${hours} h (est.)`,
           partial: false,
           estimate: true,
           unknowns: [],
@@ -655,13 +678,13 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
       ? {
           amount: r.hardwareUsd,
           currency: 'USD',
-          basis: `list price if you buy it${m.hw?.price ? ` (${m.hw.price.basis}, ${m.hw.price.date})` : ''}`,
+          basis: `${m.hw?.price?.kind === 'maker' ? "maker's price" : 'list price'} if you buy it${m.hw?.price ? ` (${priceWords(m.hw.price)})` : ''}`,
           // What the price buys (graphics card only, whole computer), for comparablePrice.
           scope: m.hw?.price?.scope ?? null,
           sources: r.hardwareUsdSource
             ? [
                 {
-                  label: 'List price',
+                  label: m.hw?.price?.kind === 'maker' ? "Maker's price" : 'List price',
                   url: r.hardwareUsdSource,
                   checked: m.hw?.price?.date ?? null,
                   status: 'sourced',
@@ -680,7 +703,7 @@ export function localCandidate(c, m, price, scenario = null, given = null) {
           {
             key: 'measured',
             label: 'Measured',
-            value: `${fmtMeasured(r.measured.tps)}${measuredNear(r.measured) ? ` ${measuredNear(r.measured)}` : ''}`,
+            value: `${tps(r.measured.tps)}${measuredNear(r.measured) ? ` ${measuredNear(r.measured)}` : ''}`,
             unit: 'tok/s',
             row: 'speed',
             status: 'sourced',
@@ -802,6 +825,21 @@ function status(m) {
     : `<span class="cmp-status" data-tone="unknown">?&nbsp;${r.reason ? `unknown: ${esc(r.reason)}` : 'not worked out yet'}</span>`;
 }
 
+/** A CSS cubic-bezier(x1, y1, x2, y2) easing as a function of time (0 … 1). */
+function bezier(x1, y1, x2, y2) {
+  const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  return (x) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const m = (lo + hi) / 2;
+      if (at(x1, x2, m) < x) lo = m;
+      else hi = m;
+    }
+    return at(y1, y2, (lo + hi) / 2);
+  };
+}
+
 /** Union of the on-screen boxes of a figure's drawn parts, or null. */
 function partsRect(root) {
   const rects = [...root.querySelectorAll('.bench-parts, .bench-part')]
@@ -828,6 +866,7 @@ export function createCompare(
 ) {
   const uid = Math.random().toString(36).slice(2, 8);
   let entries = []; // [{ key, actions }] (a variant of your build) or [{ key, cand, snap }]
+  let shownCols = []; // the options' columns now (candidate mode), for markSimple
   let active = 0; // column with the roving tab stop
   let returnTo = null;
   let phase = 'closed'; // 'opening' | 'open' | 'closing' | 'closed'
@@ -849,7 +888,31 @@ export function createCompare(
     }
   };
   let saved = loadSaved();
-  let price = resolvePrice(saved, locale);
+  // Electricity on the audience's one basis (providers.js energyOf), as the plan prices it: a
+  // person at home the residential average, a company the commercial average × PUE. A region or a
+  // price picked in the strip's form replaces it for every column.
+  const MONTH = new Intl.DateTimeFormat('en-GB', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  function audiencePrice(you) {
+    const e = energyOf(you?.values ?? {});
+    if (e.usdPerKwh == null)
+      return { kind: 'unknown', zone: locale.timeZone, perKwh: null, currency: null };
+    return {
+      kind: 'audience',
+      perKwh: e.usdPerKwh,
+      currency: 'USD',
+      label: e.short,
+      url: e.source,
+      sourceName: 'EIA',
+      sourceTitle: e.label,
+      periodShort: e.month ? MONTH.format(Date.parse(`${e.month}-01T00:00:00Z`)) : '',
+    };
+  }
+  const priceOf = (you) => (saved ? resolvePrice(saved, locale) : audiencePrice(you));
+  let price = null; // update() sets it from your build, before anything reads it
 
   host.classList.add('cmp');
   host.setAttribute('aria-labelledby', `cmp-t-${uid}`);
@@ -886,13 +949,12 @@ export function createCompare(
     if (price.kind === 'custom')
       return `Electricity: <b>${formatRate(price.perKwh, price.currency)}</b> · your price`;
     if (price.kind === 'unknown')
-      return `Electricity: <b>unknown</b> for your time zone${price.zone ? ` (${esc(price.zone)})` : ''}; enter your price`;
+      return `Electricity: <b>unknown</b>${price.zone ? ` for your time zone (${esc(price.zone)})` : ''}; enter your price`;
     const flag = price.flag ? `, ${price.flag}` : '';
-    return (
-      `Electricity: <b>${formatRate(price.perKwh, price.currency)}</b> · ${esc(price.label)}, residential ` +
-      `(<a href="${esc(price.url)}" target="_blank" rel="noopener" title="${esc(price.sourceTitle)}">${esc(price.sourceName)}, ${esc(price.periodShort)}</a>${flag})` +
-      (price.kind === 'auto' ? ' · from your time zone' : '')
-    );
+    const source = `(<a href="${esc(price.url)}" target="_blank" rel="noopener" title="${esc(price.sourceTitle)}">${esc(price.sourceName)}, ${esc(price.periodShort)}</a>${flag})`;
+    return price.kind === 'audience'
+      ? `Electricity: <b>${formatRate(price.perKwh, price.currency)}</b> · ${esc(price.label)}, as in your plan ${source}`
+      : `Electricity: <b>${formatRate(price.perKwh, price.currency)}</b> · ${esc(price.label)}, residential ${source}`;
   }
   function renderForm() {
     const groups = regionGroups();
@@ -900,7 +962,7 @@ export function createCompare(
     const custom = price.kind === 'custom';
     form.innerHTML =
       `<label>Region <select name="region">` +
-      `<option value=""${!picked && !custom ? ' selected' : ''}>From my time zone (${esc(locale.timeZone || 'unknown')})</option>` +
+      `<option value=""${!picked && !custom ? ' selected' : ''}>As in my plan (${esc(audiencePrice(current()).label ?? 'rate unknown')})</option>` +
       groups
         .map(
           (g) =>
@@ -920,13 +982,12 @@ export function createCompare(
       `<label class="sr-only" for="cmp-cur-${uid}">Currency</label>` +
       `<select name="currency" id="cmp-cur-${uid}">${CURRENCIES.map((c) => `<option${(custom ? price.currency : (price.currency ?? 'USD')) === c ? ' selected' : ''}>${c}</option>`).join('')}</select>` +
       `<button type="submit">Use my price</button>` +
-      `<p class="cmp-hint">Household prices from official statistics (EIA, Eurostat, Ofgem); a business tariff is usually lower. Your choice stays in this browser.</p>`;
+      `<p class="cmp-hint">Region prices are household averages from official statistics (EIA, Eurostat, Ofgem); a business tariff is usually lower. Your choice stays in this browser.</p>`;
   }
   function setSaved(next) {
     saved = next;
     if (next) localStorage.setItem(STORE, JSON.stringify(next));
     else localStorage.removeItem(STORE);
-    price = resolvePrice(saved, locale);
     update();
   }
   function closeForm(focusLink) {
@@ -1011,7 +1072,17 @@ export function createCompare(
       sessions: maxOf(all.map((m) => m.r.maxConcurrency)),
       capacity: maxOf(all.map((m) => m.r.memory.capacityGb)),
       power: maxOf(all.map((m) => m.r.powerW)),
-      price: maxOf(all.map((m) => m.r.hardwareUsd)),
+      // One scale per kind of purchase (priceScope): a card is never barred against a computer,
+      // and a price with no other of its kind gets no bar (a lone full bar reads as "as dear").
+      price: Object.fromEntries(
+        [...new Set(all.map((m) => priceScope(m.hw?.price) ?? 'unknown'))].map((k) => {
+          const usd = all
+            .filter((m) => (priceScope(m.hw?.price) ?? 'unknown') === k)
+            .map((m) => m.r.hardwareUsd)
+            .filter((x) => x != null);
+          return [k, usd.length > 1 ? maxOf(usd) : null];
+        }),
+      ),
     };
     const n = cols.length;
     const conditions = `${ctxText(y.contextTokens)} context, ${sessionsText(y.concurrency)}`;
@@ -2098,7 +2169,7 @@ export function createCompare(
               `${col.cand.title}: cost at this use`,
               band
                 ? `${bandMain}/month · electricity at full power, 8 h to 24 h a day`
-                : [`${t.main}${t.period ?? ''}`, t.basis].filter(Boolean).join(' · '),
+                : [`${t.main}${t.period ?? ''}`, t.basis, t.billing].filter(Boolean).join(' · '),
               costSources(mc),
               mc?.estimate || band ? ESTIMATE : null,
             ) +
@@ -2107,7 +2178,9 @@ export function createCompare(
               esc(
                 band
                   ? `Electricity at full power (${money(band.hour, band.currency)}/h): 8 h a day to 24 h a day; your hours of use are not stated`
-                  : [t.basis !== t.sub ? t.basis : '', t.sub].filter(Boolean).join(' · '),
+                  : [t.basis !== t.sub ? t.basis : '', t.sub, t.billing, t.then]
+                      .filter(Boolean)
+                      .join(' · '),
               ),
             )
           );
@@ -2220,9 +2293,35 @@ export function createCompare(
       addPager();
   }
 
-  function update() {
+  // The build's own comparison (engine state.compare: "compare them" said or typed at a
+  // shortlist): its offers open here side by side, once per request (`n`); closing the view
+  // leaves it closed until another comparison is asked for.
+  let followed = null;
+  function follow(asked) {
+    const key = asked ? `${asked.n ?? ''}:${asked.slot}:${asked.values.join('|')}` : null;
+    if (key === followed) return false;
+    followed = key;
+    if (!asked) return false;
+    const you = current();
+    const all = [...(you.shortlist ?? []), ...(you.more ?? [])];
+    const keys = asked.values
+      .map((v) => all.find((x) => x.action === `set:${asked.slot}:${v}`)?.key)
+      .filter(Boolean);
+    if (keys.length < 2) return false;
+    if (phase === 'closed' || phase === 'closing') entries = [];
+    for (const k of keys)
+      if (!entries.some((e) => e.cand === k))
+        entries.push({ key: `cand:${k}`, cand: k, snap: null });
+    showEntry(entries.findIndex((e) => e.cand === keys[0]));
+    return true;
+  }
+
+  /** Lay the view out again for the build now; `asked`: the build's comparison (follow). */
+  function update(asked) {
+    if (asked !== undefined && follow(asked)) return;
     if (phase === 'closed' || phase === 'closing') return;
     const you = current();
+    price = priceOf(you);
     const y = measure(you);
     const cand = candidateMode();
     let cols;
@@ -2230,8 +2329,10 @@ export function createCompare(
       cols = candidateColumns(you, y);
       if (!cols.length) return close();
       sheetModule ?? loadSheet();
+      shownCols = cols;
     } else {
       if (!y) return close();
+      shownCols = [];
       cols = [
         { c: you, m: y, index: -1 },
         ...entries
@@ -2288,9 +2389,7 @@ export function createCompare(
     grid.style.zoom = '';
     scroller.style.scrollPaddingLeft = '';
     if (phone.matches) return;
-    grid.style.minHeight = '0';
     const need = grid.scrollHeight;
-    grid.style.minHeight = '';
     const z = Math.max(0.86, Math.min(1, scroller.clientHeight / need));
     if (z === 1) return;
     grid.style.zoom = String(z);
@@ -2307,10 +2406,21 @@ export function createCompare(
   // ----- simple rows and pages: the view never scrolls up and down -----
   let rowPage = 0;
   let addPage = 0;
-  /** Simple mode keeps the summary rows (SIMPLE_ROWS); a section with none of them goes too. */
+  /**
+   * Simple mode keeps the summary rows (SIMPLE_ROWS; for options, OFFER_ROWS and the score for
+   * your task, with Upfront only when one of them has something to buy); a section with none of
+   * them goes too.
+   */
   function markSimple() {
+    const keep = candidateMode()
+      ? new Set([
+          ...OFFER_ROWS,
+          `q-${current().values?.task ?? ''}`,
+          ...(shownCols.some((col) => col.cand?.upfront?.amount > 0) ? ['upfront'] : []),
+        ])
+      : SIMPLE_ROWS;
     for (const tr of table.querySelectorAll('tbody tr[data-row]'))
-      tr.classList.toggle('vb-adv', !SIMPLE_ROWS.has(tr.dataset.row));
+      tr.classList.toggle('vb-adv', !keep.has(tr.dataset.row));
     for (const tb of table.tBodies) {
       const rows = [...tb.rows].filter((r) => r.dataset.row);
       if (rows.length)
@@ -2326,6 +2436,27 @@ export function createCompare(
     prev.disabled = page === 0;
     next.disabled = page === count - 1;
   };
+  /**
+   * Simple mode on a wide screen with room under its summary rows: the next rows of the table (in
+   * its order) show too while the whole table still fits, so the cards fill the view instead of
+   * leaving its lower part empty (V-6). Phones scroll the view instead.
+   */
+  function fillSimple() {
+    if (phone.matches || document.documentElement.dataset.mode === 'advanced') return;
+    grid.style.zoom = '';
+    const fits = () => grid.scrollHeight <= scroller.clientHeight;
+    for (const tr of table.querySelectorAll('tbody tr[data-row].vb-adv')) {
+      if (!fits()) return;
+      const tb = tr.parentElement;
+      const section = tb.classList.contains('vb-adv');
+      tr.classList.remove('vb-adv');
+      tb.classList.remove('vb-adv');
+      if (fits()) continue;
+      tr.classList.add('vb-adv');
+      tb.classList.toggle('vb-adv', section);
+      return;
+    }
+  }
   /** Rows that do not fit page (Previous / Next rows); so does the add column's list. */
   function layout() {
     markSimple();
@@ -2340,6 +2471,7 @@ export function createCompare(
       tb.toggleAttribute('data-split', !end);
       tb.toggleAttribute('data-pin', end);
     }
+    fillSimple();
     fit();
     if (scroller.scrollHeight > scroller.clientHeight + 1) {
       rowNav.hidden = false;
@@ -2413,8 +2545,19 @@ export function createCompare(
         ([th]) => getComputedStyle(th).left === 'auto' && th.getBoundingClientRect().left < view,
       )
       .map(([, k]) => `.cmp-table tr > :nth-child(${k})`);
-    underStyle.textContent = under.length
-      ? `${under.join(',')}{clip-path:inset(0 100% 0 0);pointer-events:none}`
+    // Options page by whole columns (N-2): one cut off at the right edge waits for the next page.
+    const edge = scroller.getBoundingClientRect().right + 2;
+    const cut = candidateMode()
+      ? [...table.querySelectorAll('thead th.cmp-col')]
+          .map((th, i) => [th, i + 2])
+          .filter(([th]) => th.getBoundingClientRect().right > edge)
+          .map(([, k]) => `.cmp-table tr > :nth-child(${k})`)
+      : [];
+    const addCut = candidateMode() && addBox.getBoundingClientRect().right > edge;
+    addBox.style.clipPath = addCut ? 'inset(0 0 0 100%)' : '';
+    addBox.style.pointerEvents = addCut ? 'none' : '';
+    underStyle.textContent = [...under, ...cut].length
+      ? `${[...under, ...cut].join(',')}{clip-path:inset(0 100% 0 0);pointer-events:none}`
       : '';
   }
   let ticking = false;
@@ -2635,29 +2778,62 @@ export function createCompare(
   // ----- moving in and out -----
   // The figure flies between its place on the page and your column's thumbnail: a transform from
   // its own drawn parts onto the thumbnail's, so the machine lands where its still picture is.
-  function flight() {
+  // While the view shows, the figure shows only inside your column's head (a clip-path kept on
+  // that box at every step of the move): it never draws over the columns (r10 V-1).
+  const FLIGHT_STEPS = 16;
+  const flightEase = bezier(0.32, 0.72, 0, 1); // compare.css --cmp-ease
+  let flying = null;
+  /** The move's keyframes, `dir` 'in' (to the thumbnail) or 'out' (home), or null. */
+  function flight(dir) {
     const target = table.querySelector('th.cmp-you .cmp-thumb');
-    if (!figure || !target) return null;
-    const saved = figure.style.transform;
-    figure.style.transition = 'none';
-    figure.style.transform = 'none';
+    const cell = target?.closest('th');
+    if (!figure || !target || !cell) return null;
+    flying?.cancel();
+    flying = null;
     const src = partsRect(figure);
     const box = figure.getBoundingClientRect();
-    figure.style.transform = saved;
     const tgt = partsRect(target);
     if (!src || !tgt) return null;
     const s = Math.min(tgt.width / src.width, tgt.height / src.height);
-    return {
-      origin: `${src.left + src.width / 2 - box.left}px ${src.top + src.height / 2 - box.top}px`,
-      transform: `translate(${tgt.left + tgt.width / 2 - (src.left + src.width / 2)}px, ${tgt.top + tgt.height / 2 - (src.top + src.height / 2)}px) scale(${s})`,
-    };
+    const ox = src.left + src.width / 2 - box.left;
+    const oy = src.top + src.height / 2 - box.top;
+    const dx = tgt.left + tgt.width / 2 - (src.left + src.width / 2);
+    const dy = tgt.top + tgt.height / 2 - (src.top + src.height / 2);
+    const head = cell.getBoundingClientRect();
+    const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    const mix = (a, b, k) => a + (b - a) * k;
+    const frames = [];
+    for (let i = 0; i <= FLIGHT_STEPS; i++) {
+      const t = i / FLIGHT_STEPS;
+      const e = flightEase(t);
+      const u = dir === 'in' ? e : 1 - e; // 0 at home, 1 on the thumbnail
+      const k = 1 + (s - 1) * u;
+      // Out: the head until the view has faded (60 % of the move), then the whole screen.
+      const w = dir === 'in' || t <= 0.6 ? 0 : (t - 0.6) / 0.4;
+      const r = Object.fromEntries(
+        ['left', 'top', 'right', 'bottom'].map((side) => [side, mix(head[side], screen[side], w)]),
+      );
+      // That box on screen in the figure's own coordinates, before its transform.
+      const x = (v) => ox + (v - box.left - ox - dx * u) / k;
+      const y = (v) => oy + (v - box.top - oy - dy * u) / k;
+      frames.push({
+        offset: t,
+        transform: `translate(${dx * u}px, ${dy * u}px) scale(${k})`,
+        clipPath: `inset(${y(r.top)}px ${box.width - x(r.right)}px ${box.height - y(r.bottom)}px ${x(r.left)}px)`,
+      });
+    }
+    return { origin: `${ox}px ${oy}px`, frames };
+  }
+  function fly(path) {
+    figure.style.transformOrigin = path.origin;
+    flying = figure.animate(path.frames, { duration: moveMs(), fill: 'forwards' });
   }
   function resetFigure() {
     if (!figure) return;
+    flying?.cancel();
+    flying = null;
     figure.classList.remove('cmp-flying', 'cmp-landed');
-    figure.style.transform = '';
     figure.style.transformOrigin = '';
-    figure.style.transition = '';
   }
   function setAside(on) {
     for (const el of aside) if (el) el.inert = on;
@@ -2674,7 +2850,6 @@ export function createCompare(
     syncDock();
     host.hidden = false;
     host.classList.remove('cmp-leaving');
-    host.classList.add('cmp-entering');
     rowPage = 0;
     addPage = 0;
     update();
@@ -2682,17 +2857,13 @@ export function createCompare(
     root.classList.add('vb-comparing', 'vb-cmp-moving');
     setAside(true);
     const thumb = table.querySelector('th.cmp-you .cmp-thumb');
-    const path = moving() ? flight() : null;
+    const path = moving() ? flight('in') : null;
     if (path) {
       thumb.classList.add('cmp-thumb-waiting');
       figure.classList.remove('cmp-landed');
       figure.classList.add('cmp-flying');
-      figure.style.transformOrigin = path.origin;
-      figure.style.transition = '';
+      fly(path);
     }
-    void host.offsetWidth; // start the transitions from the current frame
-    host.classList.remove('cmp-entering');
-    if (path) figure.style.transform = path.transform;
     timer = setTimeout(() => {
       phase = 'open';
       root.classList.remove('vb-cmp-moving');
@@ -2710,18 +2881,13 @@ export function createCompare(
     root.classList.add('vb-cmp-moving');
     root.classList.remove('vb-comparing');
     host.classList.add('cmp-leaving');
-    const path = moving() ? flight() : null;
+    const path = moving() ? flight('out') : null;
     if (path && figure) {
-      // Start from the thumbnail, then fly home.
-      figure.style.transition = 'none';
-      figure.style.transformOrigin = path.origin;
-      figure.style.transform = path.transform;
+      // From the thumbnail, home.
       figure.classList.add('cmp-flying');
       figure.classList.remove('cmp-landed');
       table.querySelector('th.cmp-you .cmp-thumb')?.classList.add('cmp-thumb-waiting');
-      void figure.offsetWidth;
-      figure.style.transition = '';
-      figure.style.transform = 'none';
+      fly(path);
     } else resetFigure();
     setAside(false);
     if (hadFocus && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
@@ -2737,12 +2903,27 @@ export function createCompare(
     }, moveMs());
   }
 
+  /**
+   * A machine's actions with your version kept when that machine runs it (the engine keeps an
+   * offered `set:recipe`), so the two columns differ by the machine alone. Otherwise the machine
+   * takes its own largest version that fits, and each delta names the difference (vsYours).
+   */
+  function withYourVersion(actions) {
+    if (actions.length !== 1 || !actions[0].startsWith('set:hw:')) return actions;
+    const recipe = measure(current())?.r?.recipe;
+    if (!recipe) return actions;
+    const kept = [...actions, `set:recipe:${recipe}`];
+    const c = build(kept);
+    const m = c.values.recipe === recipe ? measure(c) : null;
+    return m && !cannotRun(m.r) ? kept : actions;
+  }
+
   /** Open the view with a build made of `actions` added (or shown again if already there). */
   function add(actions = []) {
     const key = actions.join(' ');
     let index = entries.findIndex((e) => e.key === key);
     if (actions.length && index < 0) {
-      entries.push({ key, actions });
+      entries.push({ key, actions: withYourVersion(actions) });
       index = entries.length - 1;
     }
     showEntry(index);

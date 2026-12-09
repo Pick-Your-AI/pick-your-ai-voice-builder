@@ -38,8 +38,8 @@ import {
   keyFacts,
   labelOf,
   licenseText,
-  money,
   perMtokText,
+  rentalHostText,
   plainValue,
   privacyLines,
   tcoText,
@@ -52,7 +52,8 @@ import endpointsFile from './offers/endpoints.json' with { type: 'json' };
 import communityFile from './offers/models-dev.json' with { type: 'json' };
 import rentalsFile from './offers/rentals.json' with { type: 'json' };
 import catalogFile from './catalog.json' with { type: 'json' };
-import { GPU_CLASSES, labelVramGb } from './offers/sources.js';
+import { GPU_CLASSES, dayText, labelVramGb } from './offers/sources.js';
+import { DAYS_PER_MONTH, approx, money } from './units.js';
 import teamAdminFile from './offers/team-admin.json' with { type: 'json' };
 import complianceFile from './offers/compliance.json' with { type: 'json' };
 import onpremFile from './offers/onprem.json' with { type: 'json' };
@@ -62,10 +63,12 @@ import coloFile from './offers/colo.json' with { type: 'json' };
 import catalog from './catalog.json' with { type: 'json' };
 import {
   UC,
+  azureRecheck,
   coloFromSources,
   coloRange,
   freshnessLabel,
   isFractional,
+  mergeRentals,
   regionWord,
   rentalFreshness,
   ucRows,
@@ -206,7 +209,8 @@ function walkFacts(obj, path, visit) {
 }
 function assertFact(f, path) {
   assert.ok(
-    ['sourced', 'inferred', 'unknown', 'community'].includes(f.status),
+    // 'unverified': a marketplace price seen once, not reproduced since (DE-11).
+    ['sourced', 'inferred', 'unknown', 'community', 'unverified'].includes(f.status),
     `${path} status ${f.status}`,
   );
   // Community data (models.dev) is labelled and licensed wherever it shows.
@@ -426,7 +430,7 @@ check('API: uncached/cached/output split at their own rates; batch never assumed
     outputTokens: 500,
     cachedShare: 0.5,
   });
-  const n = 1000 * 30;
+  const n = 1000 * DAYS_PER_MONTH;
   const [unc, cac, out] = q.lines;
   assert.equal(unc.quantity, n * 1500);
   assert.equal(cac.quantity, n * 1500);
@@ -494,7 +498,7 @@ check('API: economics use the long-context rates for a prompt above the threshol
   const below = above - 1;
   const outputTokens = 500;
   const requestsPerDay = 100;
-  const outputMtok = (requestsPerDay * 30 * outputTokens) / 1e6;
+  const outputMtok = (requestsPerDay * DAYS_PER_MONTH * outputTokens) / 1e6;
   const scenarioAt = (inputTokens) => ({ requestsPerDay, inputTokens, outputTokens });
   const cand = { kind: 'api', id: haiku };
   // The unit cost is the quote's monthly total over the output volume, on each side of the line.
@@ -589,11 +593,14 @@ check('endpointsFor: catalog id, HF id and quantization filter', () => {
   );
   // Not-in-catalog models resolve by slug and keep their name.
   assert.ok(endpointsFor({ openModelId: 'glm-5.3' }).length > 0);
-  // Provider-page policy unknown stays unknown (no OpenRouter ZDR substitute).
+  // No endpoint policy: Together's own sourced no-training answer (compliance.json, D-6), never
+  // an OpenRouter ZDR substitute; retention stays unstated.
   const together = endpointsFor({ openModelId: 'glm-5.3' }).find(
     (e) => e.provider === 'together' && e.via.includes('direct'),
   );
-  assert.equal(together.retention.status, 'unknown');
+  assert.equal(together.retention.status, 'sourced');
+  assert.equal(together.retention.noTraining, true);
+  assert.match(together.retention.source, /^https:\/\/docs\.together\.ai\//);
   assert.equal(together.retention.zeroRetention, null);
 });
 
@@ -727,6 +734,101 @@ check('United Compute: stale, sold-out, unmapped and 16-GPU offers are excluded'
   const at = Date.parse(rentalsFile.sources.unitedcompute.updatedAt);
   for (const r of rentalsFile.rentals.filter((x) => x.via === 'unitedcompute'))
     assert.ok(at - Date.parse(r.checkedAt) <= 2 * 3600e3, r.id);
+});
+
+check(
+  'rentals merge: a newly tracked cloud keeps the hand rows United Compute does not list',
+  () => {
+    // Azure joined United Compute's tracked clouds on 2026-12-08 with two spot machines; its
+    // on-demand, low-priority, reserved and other-machine rows are still Azure's own list prices.
+    const hand = (id, sku, commitment, term, checked = '2026-12-02') => ({
+      id: `azure:${sku}:${id}`,
+      provider: 'azure',
+      sku,
+      gpu: 'h100-nvl-94gb',
+      gpusPerUnit: 1,
+      commitment,
+      term,
+      checked,
+    });
+    const nc = 'Standard_NC40ads_H100_v5';
+    const base = {
+      providers: [{ id: 'azure', name: 'Azure' }],
+      rentals: [
+        hand('on_demand', nc, 'on_demand', 'on demand'),
+        hand('spot', nc, 'spot', 'spot'),
+        hand('low_priority', nc, 'spot', 'low priority (can be evicted)'),
+        hand('spot', 'Standard_ND96isr_H100_v5', 'spot', 'spot'),
+      ],
+    };
+    const uc = {
+      rows: [{ id: 'uc:x', via: 'unitedcompute', provider: 'azure', sku: nc, commitment: 'spot' }],
+      meta: { updatedAt: '2026-12-08T02:18:57Z', providersTracked: ['azure'] },
+    };
+    const ids = (b) => mergeRentals(b, uc).rentals.map((r) => r.id);
+    assert.deepEqual(ids(base), [
+      `azure:${nc}:on_demand`,
+      `azure:${nc}:low_priority`,
+      'azure:Standard_ND96isr_H100_v5:spot',
+      'uc:x',
+    ]);
+    // Re-checked at Azure's own price API that day, the hand spot row stays beside United Compute's.
+    const rechecked = {
+      ...base,
+      rentals: base.rentals.map((r) => ({ ...r, checked: '2026-12-08' })),
+    };
+    assert.equal(ids(rechecked).length, 5);
+  },
+);
+
+check('Azure re-check: each hand row reads its own retail meter; a vanished meter drops it', () => {
+  const row = (kind, gpusPerUnit = 8) => ({
+    id: `azure:Standard_ND96isr_H100_v5:${kind}`,
+    provider: 'azure',
+    sku: 'Standard_ND96isr_H100_v5',
+    region: 'eastus',
+    gpusPerUnit,
+    checked: '2026-12-02',
+  });
+  const item = (meterName, retailPrice, extra = {}) => ({
+    armSkuName: 'Standard_ND96isr_H100_v5',
+    armRegionName: 'eastus',
+    productName: 'Virtual Machines NDsr H100 v5 Series',
+    meterName,
+    retailPrice,
+    type: 'Consumption',
+    ...extra,
+  });
+  // Shapes and prices as prices.azure.com/api/retail/prices returned them on 2026-12-08.
+  const items = [
+    item('ND96isrH100v5', 98.32),
+    item('ND96isrH100v5', 102.736, { productName: 'Virtual Machines NDsr H100 v5 Series Windows' }),
+    item('ND96isrH100v5 Spot', 18.169536),
+    item('ND96isrH100v5 Low Priority', 19.664),
+    item('ND96isrH100v5 Low Priority', 19.664, { type: 'DevTestConsumption' }),
+    item('ND96isrH100v5', 551221, { type: 'Reservation', reservationTerm: '1 Year' }),
+  ];
+  const { rows, gone } = azureRecheck(
+    [
+      'on_demand',
+      'spot',
+      'low_priority',
+      'reserved_1year_per_hour',
+      'reserved_3years_per_hour',
+    ].map((k) => row(k)),
+    items,
+    '2026-12-08',
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.id.split(':').at(-1), r.instanceHour, r.perGpuHour, r.checked]),
+    [
+      ['on_demand', 98.32, 12.29, '2026-12-08'],
+      ['spot', 18.169536, 2.2712, '2026-12-08'],
+      ['low_priority', 19.664, 2.458, '2026-12-08'],
+      ['reserved_1year_per_hour', 62.925, 7.8656, '2026-12-08'],
+    ],
+  );
+  assert.deepEqual(gone, ['azure:Standard_ND96isr_H100_v5:reserved_3years_per_hour']);
 });
 
 check('United Compute: credit on the file, every row and every rental it prices', () => {
@@ -919,14 +1021,17 @@ check('colocation: per-kW ranges by state and load; unknown regions stay unknown
       [false, null, null, null],
       state,
     );
+    // Below the reference's 250–500 kW scale it is no guide: unknown, quote required.
     const line = coloLine({ state, itKw: 20 }, colo);
     assert.deepEqual(
-      [line.status, line.amount, line.amountRange],
-      ['reference', null, null],
+      [line.status, line.amount, line.amountRange, line.rate],
+      ['unknown', null, null, null],
       state,
     );
     assert.match(line.label, /no published rate/);
-    assert.equal(line.rate, 196.25, 'the CBRE reference stays cited');
+    // At its scale the CBRE reference stays cited.
+    const at = coloLine({ state, itKw: 300 }, colo);
+    assert.deepEqual([at.status, at.rate], ['reference', 196.25], state);
   }
   const unknownLoad = coloRange(colo, { state: 'VA' });
   assert.deepEqual([unknownLoad.tier, unknownLoad.amountRange], [null, null]);
@@ -947,6 +1052,85 @@ check('colocation snapshot: sourced, credited, US-only USD per-kW cards', () => 
   const line = coloLine({ state: 'VA', itKw: 20 });
   assert.deepEqual(line.credit, coloFile.credit);
   assert.ok(line.sources.every((s) => s.url && s.checked && s.note));
+});
+
+check('plan promotions: shown on their term with the list price until they end', () => {
+  const copilot = (today) =>
+    plansFor({ seats: 5, today }).find((p) => p.id === 'm365-copilot-business').monthlyCost.terms;
+  const annual = copilot('2026-12-07').find((t) => t.kind === 'annual');
+  assert.equal(annual.value, 18);
+  assert.equal(annual.list, 21);
+  assert.equal(annual.label, 'billed annually');
+  assert.equal(annual.promoText, 'first-year promo until 31 Dec 2026, list $21');
+  // The monthly figure stays on the list price the plan bills on (monthly, $25.20).
+  assert.equal(copilot('2026-12-07')[0].kind, 'monthly');
+  const after = copilot('2027-01-01').find((t) => t.kind === 'annual');
+  assert.equal(after.value, 21);
+  assert.equal(after.list, undefined);
+  // A promotion without an end date shows only while its check is recent.
+  const starter = (today) =>
+    plansFor({ seats: 5, today }).find((p) => p.id === 'workspace-business-starter').monthlyCost
+      .terms[0];
+  assert.match(starter('2026-12-10').promoText, /promo, end date not published, list \$7$/);
+  assert.equal(starter('2027-02-01').value, 7);
+});
+
+check('usage costs: sub-cent bills stay exact and read as themselves', () => {
+  const q = apiQuote({
+    modelId: apiModels()[0].id,
+    requestsPerDay: 1,
+    inputTokens: 10,
+    outputTokens: 10,
+  });
+  assert.ok(q.monthly.amount > 0 && q.monthly.amount < 0.01, String(q.monthly.amount));
+  assert.equal(money(0.0057, 'USD'), '$0.0057');
+  assert.equal(money(0.0105, 'USD'), '$0.011');
+  assert.equal(costText({ amount: 0.0068, currency: 'USD' }).main, '$0.0068');
+});
+
+check('rentals: an offer age counts local calendar days, not 24-hour periods (DE-7)', () => {
+  const row = rentalsFor({ gpu: 'H100' }).find((r) => r.via !== 'unitedcompute' && r.checked);
+  const [y, m, d] = row.checked.split('-').map(Number);
+  const at = (days, h, min) => new Date(y, m - 1, d + days, h, min).getTime();
+  const age = (now) => rentalsFor({ gpu: 'H100', now }).find((r) => r.id === row.id).ageDays;
+  // Checked on the 2nd, read just after midnight on the 3rd: yesterday, though under 24 h could pass.
+  assert.equal(age(at(0, 12, 0)), 0);
+  assert.equal(age(at(1, 0, 5)), 1);
+  assert.equal(age(at(1, 23, 55)), 1);
+  assert.equal(age(at(2, 0, 5)), 2);
+  assert.equal(age(at(-1, 12, 0)), 0);
+  // The card prints the check's own date, never "today": it may be read days later.
+  const short = rentalHostText({
+    offer: { ageDays: 1, checkedAt: row.checked, stock: null },
+  }).short;
+  assert.ok(short.includes(`checked ${dayText(row.checked)}`), short);
+  assert.doesNotMatch(short, /today|yesterday/);
+});
+
+check('rentals: every offer shows its own age; only an offer old at the refresh sorts last', () => {
+  const refreshed = Date.parse(rentalsFile.sources.unitedcompute.updatedAt);
+  const ids = (list) => list.map((r) => r.id);
+  // At the refresh nothing is stale and every row, marketplace or list price, has an age.
+  const fresh = rentalsFor({ gpu: 'H100', now: refreshed });
+  assert.ok(fresh.length && fresh.every((r) => !r.stale && r.ageDays != null && !r.mayBeGone));
+  // The snapshot ageing 20 days changes each age and marks marketplace listings as maybe gone,
+  // but neither demotes nor drops any offer: the order stays by cost.
+  const aged = rentalsFor({ gpu: 'H100', now: refreshed + 20 * 86_400_000 });
+  assert.deepEqual(ids(aged), ids(fresh));
+  assert.ok(aged.every((r) => !r.stale));
+  for (const r of aged) {
+    const f = fresh.find((x) => x.id === r.id);
+    // A check dated after the reader's local today is clamped to 0 days, so it ages 19 or 20 days.
+    if (f.ageDays > 0) assert.equal(r.ageDays, f.ageDays + 20, r.id);
+    else assert.ok(r.ageDays >= 19 && r.ageDays <= 20, r.id);
+    assert.equal(r.mayBeGone, r.via === 'unitedcompute', r.id);
+  }
+  // Refreshed five days after these marketplace checks (a United Compute fetch that no longer
+  // saw them), they are stale and follow every current offer; an 11-day-old list price is not.
+  const later = rentalsFor({ gpu: 'H100', now: refreshed, refreshed: Date.parse('2026-12-13') });
+  const firstStale = later.findIndex((r) => r.stale);
+  assert.ok(firstStale > 0 && later.slice(firstStale).every((r) => r.stale));
+  assert.ok(later.every((r) => r.stale === (r.via === 'unitedcompute')));
 });
 
 check('rentals: commitment variants and reserved billing every hour', () => {
@@ -973,12 +1157,17 @@ check(
           r.monthly.unknowns.includes('data transfer (egress)'),
       );
     }
+    // Hand-checked rows kept through the 2026-12-08 refresh: Together's GPU clusters are not a
+    // United Compute cloud; Azure's NC40ads on-demand price ($6.98/h, eastus) was re-read from
+    // prices.azure.com/api/retail/prices that day (United Compute lists only its spot price).
     const together = rentalsFor({ gpu: 'H100' }).find(
       (r) => r.provider === 'together-gpu-clusters',
     );
     assert.ok(together.monthly.unknowns.includes('minimum cluster size'));
     const nc = rentalsFor({ gpu: 'H100 NVL' }).find((r) => r.sku === 'Standard_NC40ads_H100_v5');
     assert.match(nc.gpusPerUnit.note, /inferred/);
+    assert.equal(nc.instanceHour.value, 6.98);
+    assert.equal(nc.checked, '2026-12-08');
   },
 );
 
@@ -1226,16 +1415,23 @@ check('onpremFor: quote-required cost stays unknown; limits exclude, unknowns do
   assert.equal(lenovo.price.value, null);
   assert.match(lenovo.price.note, /starting-at/);
   const hw = new Set(catalog.hardware.map((h) => h.id));
-  assert.deepEqual(
-    all
-      .filter((s) => s.catalogHw)
-      .map((s) => [s.id, s.catalogHw])
-      .sort(),
-    [
-      ['nvidia-dgx-spark', 'dgxspark'],
-      ['supermicro-sys-422ga-nrt-02-g2', 'rtxproserver'],
-    ],
-  );
+  // D-1: every system whose GPUs a catalog machine models gets that machine (so its speed is
+  // estimated, not left "not confirmed"), with the same GPU count and GPU memory.
+  const mapped = all.filter((s) => s.catalogHw);
+  assert.ok(mapped.length >= 5, 'the DGX Spark and the 2-, 4- and 8-GPU RTX PRO servers');
+  for (const s of mapped) {
+    const h = catalog.hardware.find((x) => x.id === s.catalogHw);
+    if (!(h?.gpusPerMachine > 1)) continue;
+    assert.equal(s.gpus, h.gpusPerMachine, `${s.id}: GPU count of ${h.id}`);
+    assert.equal(s.memoryGb, h.vramGb * h.gpusPerMachine, `${s.id}: GPU memory of ${h.id}`);
+  }
+  for (const s of all.filter((x) => !x.catalogHw && x.gpus > 1 && x.price?.value != null)) {
+    const twin = mapped.find((m) => m.class === s.class);
+    assert.ok(
+      !twin,
+      `${s.id}: same GPUs as ${twin?.id}, but no catalog machine to estimate its speed`,
+    );
+  }
   assert.ok(all.every((s) => s.catalogHw == null || hw.has(s.catalogHw)));
   const big = onpremFor({ gpusNeeded: 8, memoryGb: 700, budget: 250000 });
   const byId = new Map(big.map((s) => [s.id, s]));
@@ -1259,15 +1455,25 @@ check('onpremFor: quote-required cost stays unknown; limits exclude, unknowns do
 check(
   'facilityCost: itKw × PUE × hours × tariff, editable PUE, tariff switch, colo reference',
   () => {
-    const tx = facilityCost({ state: 'TX', itKw: 10 });
+    // In a data centre (colocation) the industry-average PUE counts; on your own site none does.
+    const tx = facilityCost({ state: 'TX', itKw: 10, colo: true });
     const txRow = facilityFile.electricity.rows.find((r) => r.code === 'TX');
     assert.ok(Math.abs(tx.monthly.amount - (10 * 1.52 * 730 * txRow.commercial) / 100) < 0.02);
+    const site = facilityCost({ state: 'TX', itKw: 10 });
+    assert.ok(Math.abs(site.monthly.amount - (10 * 730 * txRow.commercial) / 100) < 0.02);
+    assert.deepEqual(
+      [
+        site.assumptions.find((a) => a.key === 'pue').value,
+        site.assumptions.find((a) => a.key === 'pue').status,
+      ],
+      [1, 'assumed'],
+    );
     assert.equal(tx.tariff, 'commercial');
     assert.ok(tx.monthly.partial);
-    assert.ok(tx.monthly.unknowns.includes('demand charges and time-of-use rates'));
+    assert.ok(tx.monthly.unknowns.includes('demand and time-of-use electricity charges'));
     assert.deepEqual(
       tx.lines.map((l) => l.key),
-      ['it', 'overhead'],
+      ['it', 'overhead', 'colo'],
     );
     const pue = tx.assumptions.find((a) => a.key === 'pue');
     assert.deepEqual([pue.value, pue.status, pue.editable], [1.52, 'sourced', true]);
@@ -1275,7 +1481,7 @@ check(
     assert.ok(Math.abs(own.monthly.amount - (10 * 1.2 * 730 * txRow.commercial) / 100) < 0.02);
     assert.equal(own.assumptions.find((a) => a.key === 'pue').status, 'user');
     assert.equal(facilityCost({ state: 'TX', itKw: 10, pue: 0.9 }).monthly.amount, null);
-    const ind = facilityCost({ state: 'TX', itKw: 10, tariff: 'industrial' });
+    const ind = facilityCost({ state: 'TX', itKw: 10, tariff: 'industrial', colo: true });
     assert.ok(ind.monthly.amount < tx.monthly.amount);
     assert.equal(ind.assumptions.find((a) => a.key === 'tariff').status, 'user');
     const home = facilityCost({ state: 'TX', itKw: 0.4, tariff: 'residential' });
@@ -1290,14 +1496,22 @@ check(
     assert.equal(facilityCost({ state: 'TX', itKw: 10, tariff: 'cheap' }).monthly.amount, null);
     const colo = facilityCost({ state: 'VA', itKw: 20, colo: true });
     const ref = colo.lines.find((l) => l.key === 'colo');
-    assert.deepEqual([ref.amount, ref.rate, ref.status], [null, 196.25, 'range']);
+    // 20 kW is below the reference's 250–500 kW scale: no reference rate, the range stands.
+    assert.deepEqual(
+      [ref.amount, ref.rate, ref.reference, ref.status],
+      [null, null, null, 'range'],
+    );
     assert.match(ref.label, /not a quote/);
     assert.deepEqual(ref.amountRange, coloRange(coloFile, { state: 'VA', itKw: 20 }).amountRange);
-    assert.equal(ref.reference.citation, 'CBRE, North America Data Center Trends H2 2025');
+    const big = facilityCost({ state: 'VA', itKw: 300, colo: true }).lines.find(
+      (l) => l.key === 'colo',
+    );
+    assert.equal(big.rate, 196.25);
+    assert.equal(big.reference.citation, 'CBRE, North America Data Center Trends H2 2025');
     const r = ref.amountRange;
     assert.ok(
       colo.monthly.unknowns.includes(
-        `colocation space and power fee (published rates $${Math.round(r.low).toLocaleString('en-US')}–$${Math.round(r.high).toLocaleString('en-US')} a month; quote required)`,
+        `the colocation fee for space and power (published rates ${approx(r.low, 'USD')}–${approx(r.high, 'USD')} a month; quote required)`,
       ),
     );
     const states = facilityStates();
@@ -1592,7 +1806,10 @@ check('QA 46: number formats in capitals, sources by name, live times with date 
 
 // ---------------------------------------------------------------- unit economics
 check('economics: request cost and output tokens a month, unknowns named, never 0', () => {
-  assert.equal(outputTokensPerMonth({ requestsPerDay: 100, outputTokens: 500 }), 1.5e6);
+  assert.equal(
+    outputTokensPerMonth({ requestsPerDay: 100, outputTokens: 500 }),
+    100 * 500 * DAYS_PER_MONTH,
+  );
   assert.equal(outputTokensPerMonth({ requestsPerDay: null, outputTokens: 500 }), null);
   const r = requestCost({ inputRate: 0.1, outputRate: 0.5, inputTokens: 2000, outputTokens: 500 });
   assert.ok(close(r.amount * 1e6, 450));
@@ -1633,7 +1850,7 @@ check('economics: cost per million output tokens per route', () => {
   assert.equal(apiUnknown.amount, null, 'request size unknown: not worked out');
   assert.equal(apiUnknown.listOutput, 0.5, 'the list rate still shows');
   assert.equal(perMtokText(apiUnknown).main, '$0.50 list');
-  // Rental: $2/h × 730 h ÷ min(demand, capacity). Demand 1000 × 500 × 30 = 15M tokens.
+  // Rental: $2/h × 730 h ÷ min(demand, capacity). Demand 1000 × 500 × 365/12 ≈ 15.2M tokens.
   const rent = costPerMtok({
     kind: 'rental',
     hourly: 2,
@@ -1642,9 +1859,11 @@ check('economics: cost per million output tokens per route', () => {
     requestsPerDay: 1000,
     outputTokens: 500,
   });
-  assert.ok(close(rent.amount, (2 * 730) / 15));
+  assert.ok(close(rent.amount, (2 * 730) / ((1000 * 500 * DAYS_PER_MONTH) / 1e6)));
   assert.ok(close(rent.atFullUse, (2 / 3.6e6) * 1e6), 'full use: $/h ÷ tokens an hour');
-  assert.ok(close(rent.utilisation, 15e6 / (1000 * 3600 * 730)));
+  assert.ok(
+    Math.abs(rent.utilisation - (1000 * 500 * DAYS_PER_MONTH) / (1000 * 3600 * 730)) < 1e-9,
+  );
   // Owned: $36,000 over 3 years + $500 electricity, at full use of 730 h × 2000 tok/s.
   const own = costPerMtok({
     kind: 'owned',
@@ -1713,11 +1932,11 @@ check('economics: break-even requests a day, capacity and chart series', () => {
     capacityRequestsPerDay: 100000,
     requestsPerDay: 60000,
   });
-  assert.equal(b.requestsPerDay, 50000);
+  assert.ok(close(b.requestsPerDay, 1500 / (DAYS_PER_MONTH * 0.001)));
   assert.equal(b.within, true);
   assert.equal(b.statedBeats, true);
   assert.ok(b.series.length > 2 && b.series[0].requestsPerDay === 0);
-  for (const p of b.series) assert.ok(close(p.api, p.requestsPerDay * 30 * 0.001));
+  for (const p of b.series) assert.ok(close(p.api, p.requestsPerDay * DAYS_PER_MONTH * 0.001));
   const tooSmall = breakEven({
     fixedMonthly: 1500,
     apiPerRequest: 0.001,
@@ -1738,8 +1957,8 @@ check('economics: break-even requests a day, capacity and chart series', () => {
     fixedHigh: 1800,
     apiPerRequest: 0.001,
   });
-  assert.equal(band.low, 50000);
-  assert.equal(band.high, 60000);
+  assert.ok(close(band.low, 1500 / (DAYS_PER_MONTH * 0.001)));
+  assert.ok(close(band.high, 1800 / (DAYS_PER_MONTH * 0.001)));
 });
 
 check('economics: cash over 1/3/5 years, with ranges and named unknowns', () => {
@@ -1799,8 +2018,8 @@ check('economicsFor: candidates of every route, against a reference API', () => 
       ],
       monthly: {
         unknowns: [
-          'demand charges and time-of-use rates',
-          'colocation space and power fee (quote required)',
+          'demand and time-of-use electricity charges',
+          'the colocation fee for space and power (quote required)',
         ],
       },
     },
@@ -1810,15 +2029,17 @@ check('economicsFor: candidates of every route, against a reference API', () => 
   assert.equal(e.perMtok.inputs.find((i) => i.key === 'tokensPerSecond').value, 1280);
   const energy = 1.2 * 1.5 * 730 * 0.13;
   assert.ok(close(e.perMtok.monthly, 41700 / 36 + energy + 200));
-  assert.ok(e.perMtok.unknowns.includes('demand charges and time-of-use rates'));
+  assert.ok(e.perMtok.unknowns.includes('demand and time-of-use electricity charges'));
   assert.ok(
     !e.perMtok.unknowns.some((u) => /colocation/.test(u)),
     'the range stands in for the fee',
   );
-  assert.ok(close(e.breakEven.requestsPerDay, (41700 / 36 + energy + 200) / (30 * perReq)));
+  assert.ok(
+    close(e.breakEven.requestsPerDay, (41700 / 36 + energy + 200) / (DAYS_PER_MONTH * perReq)),
+  );
   assert.equal(e.reference.id, api.id);
   assert.equal(e.tco.years.length, 3);
-  assert.ok(close(e.tco.years[0].api.amount, perReq * 1000 * 30 * 12));
+  assert.ok(close(e.tco.years[0].api.amount, perReq * 1000 * 365));
   assert.ok(e.tco.years[0].rent.unknowns[0].includes('64 sessions'), 'no rental of another size');
   const sized = economicsFor(sys, {
     scenario,
@@ -1955,7 +2176,7 @@ check(
     assert.equal(sys.monthlyCost.excludes[0].amount, sys.upfront.amount);
     assert.match(
       costText(sys.monthlyCost).sub,
-      /hardware purchase \(\$[\d,.]+ up front, about \$[\d,]+ a month if spread over 3 years\)/,
+      /hardware purchase \(\$[\d,.]+ up front, about \$[\d,]+ a month if spread over 3 years, as of \d{1,2} [A-Z][a-z]{2} \d{4}\)/,
     );
     assert.equal(upfrontText(sys.upfront).scope, 'nodes');
     assert.ok(sys.economics.perMtok.applies);

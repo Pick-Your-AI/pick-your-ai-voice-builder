@@ -24,10 +24,16 @@
 //               load event, whichever is later, plus 2 s)
 //   idle        the next 10 s untouched with the cloud open: long tasks, main-thread rAF intervals
 //               (the band) and the cloud worker's rAF intervals
-// and on one walk per profile: option click -> next question painted (the click's input timestamp
-// to the frame after the rail shows the next question), the JS heap after the walk (after GC), and
-// console errors/warnings. Browser "Failed to load resource" lines for the four stubbed endpoints
-// are the harness's own 503s and are counted apart.
+// and on one walk per profile (the default path, then the app, API and own-hardware routes from a
+// fresh start; with the first click of every fresh load, at least 30 clicks): each option click
+// timed two ways,
+//   event       Chrome's Event Timing, the INP method: for the click's interaction (pointerdown,
+//               pointerup, click), the longest entry's duration, from the input's timestamp to the
+//               next paint after its handlers ran (8 ms granularity; an interaction under the
+//               16 ms threshold reports no entry and counts as 16 ms)
+//   frame       the click's input timestamp to the frame after the rail shows the next question
+// and the JS heap after the walk (after GC), and console errors/warnings. Browser "Failed to load
+// resource" lines for the four stubbed endpoints are the harness's own 503s and are counted apart.
 /* global document, window, requestAnimationFrame, self */
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -79,11 +85,16 @@ const GATES = [
   ['transferKB', 1200, 600, 'KB'],
   ['lcpMs', 1000, 2500, 'ms'],
   ['usableMs', 1500, 3500, 'ms'],
-  ['tbtMs', 100, 300, 'ms'],
+  ['tbtMs', 80, 300, 'ms'],
+  ['eventP95Ms', 100, 200, 'ms'],
   ['clickP95Ms', 100, 200, 'ms'],
+  // A fresh page's click 1.5 s after it is usable (soonClick), the slowest of them.
+  ['soonClickEventMs', 100, 150, 'ms'],
   ['idleLongTasks', 0, 2, ''],
-  ['bandP95Ms', 20, null, 'ms'],
-  ['cloudP95Ms', 20, null, 'ms'],
+  // Idle with the cloud open: nothing restarts a compositor animation or draws past the budget's
+  // rate, so no frame is held (r10 P-2).
+  ['bandP95Ms', 17, null, 'ms'],
+  ['cloudP95Ms', 17, null, 'ms'],
   ['heapMB', 120, 120, 'MB'],
   ['consoleIssues', 0, 0, ''],
 ];
@@ -130,7 +141,7 @@ async function ensureServer() {
 // In the page from the first byte: paint, LCP and long-task observers, and the first frame with a
 // clickable option of the first question.
 function pageProbe(selector) {
-  const P = (window.__perf = { lt: [], lcp: [], fcp: null, usable: null, raf: [] });
+  const P = (window.__perf = { lt: [], lcp: [], fcp: null, usable: null, raf: [], events: [] });
   const watch = (type, fn) => {
     try {
       new PerformanceObserver((list) => list.getEntries().forEach(fn)).observe({
@@ -144,10 +155,23 @@ function pageProbe(selector) {
   watch('longtask', (e) => P.lt.push([e.startTime, e.duration]));
   watch('largest-contentful-paint', (e) => P.lcp.push(e.startTime));
   watch('paint', (e) => e.name === 'first-contentful-paint' && (P.fcp = e.startTime));
-  // Options on screen: laid out, enabled, not in a group the rail is animating out.
+  // Event Timing (the click's interaction): name, duration, start.
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) P.events.push([e.name, e.duration, e.startTime]);
+    }).observe({ type: 'event', durationThreshold: 16, buffered: true });
+  } catch {
+    // no Event Timing
+  }
+  // Options on screen: laid out, visible (not in a rail still hidden while it fits), enabled, not
+  // in a group the rail is animating out.
   window.__live = (sel) =>
     [...document.querySelectorAll(sel)].filter(
-      (el) => el.offsetParent !== null && !el.disabled && !el.closest('.leaving, [hidden]'),
+      (el) =>
+        el.offsetParent !== null &&
+        el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+        !el.disabled &&
+        !el.closest('.leaving, [hidden]'),
     );
   const tick = () => {
     if (window.__live(selector).length) P.usable = performance.now();
@@ -278,32 +302,56 @@ async function measureLoad(browser, profile, keepOpen) {
     cloudOpen: idle.cloudOpen,
     cloudWorker: Boolean(worker),
   };
+  // A fresh page's first click (the walk's page makes its own).
+  const first = keepOpen
+    ? null
+    : await clickOption(run.page, { action: (await liveOptions(run.page))[0] });
   if (!keepOpen) await run.context.close();
-  return { result, run };
+  return { result, run, first };
 }
 
-// One option click: input timestamp -> the frame after the rail shows a different question.
-async function clickOption(page, action) {
+const TARGETS = '#rail [data-action]';
+const POINTER_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'];
+// One click on the rail (`target`: { action }, { prefix } of an action, or { text } a button starts
+// with), timed by Event Timing and by frames: { action, ms (frames), event (Event Timing) };
+// { missing } when no such control is on screen.
+async function clickOption(page, target) {
   await page.mouse.move(1, 1); // no hover popover over the option
   const point = await page.evaluate(
-    ([selector, action]) => {
-      const el = window.__live(selector).find((b) => b.dataset.action === action);
+    ([selector, all, target]) => {
+      const el = window
+        .__live(all)
+        .find((b) =>
+          target.text
+            ? b.textContent.replace(/\s+/g, ' ').trim().startsWith(target.text)
+            : target.prefix
+              ? b.dataset.action.startsWith(target.prefix)
+              : b.dataset.action === target.action,
+        );
+      if (!el) return { missing: true };
       el.scrollIntoView({ block: 'center' });
       const r = el.getBoundingClientRect();
       const x = r.x + r.width / 2;
       const y = r.y + r.height / 2;
-      if (document.elementFromPoint(x, y)?.closest('.rt') !== el) return null;
+      if (document.elementFromPoint(x, y)?.closest('[data-action]') !== el) return null;
       const sig = () =>
         window
           .__live(selector)
           .map((b) => b.dataset.action)
           .join(',');
       const before = sig();
+      window.__down = null;
+      window.__clickAt = null;
+      document.addEventListener('pointerdown', (e) => (window.__down = e.timeStamp), {
+        capture: true,
+        once: true,
+      });
       window.__click = new Promise((resolve) => {
         document.addEventListener(
           'click',
           (e) => {
             const t0 = e.timeStamp;
+            window.__clickAt = t0;
             const limit = performance.now() + 5000;
             const poll = () => {
               if (sig() !== before)
@@ -317,16 +365,34 @@ async function clickOption(page, action) {
           { capture: true, once: true },
         );
       });
-      return { x, y };
+      return { x, y, action: el.dataset.action };
     },
-    [OPTION, action],
+    [OPTION, TARGETS, target],
   );
-  if (!point) throw new Error(`${action} is covered`);
+  if (point?.missing) return { missing: true };
+  if (!point) throw new Error(`${JSON.stringify(target)} is covered`);
   await page.mouse.click(point.x, point.y);
   const ms = await page.evaluate(() => window.__click);
+  // The interaction's entries come after its next paint: the longest of them, else (none over the
+  // threshold) the threshold.
+  const event = await page
+    .waitForFunction(
+      (names) => {
+        const from = (window.__down ?? window.__clickAt) - 1;
+        const to = window.__clickAt + 1;
+        const own = window.__perf.events.filter(
+          ([name, , start]) => names.includes(name) && start >= from && start <= to,
+        );
+        return own.some(([name]) => name === 'click') ? Math.max(...own.map(([, d]) => d)) : null;
+      },
+      POINTER_EVENTS,
+      { timeout: 1500 },
+    )
+    .then((h) => h.jsonValue())
+    .catch(() => 16);
   // The previous question animates out; the next pick waits until it is gone.
   await page.waitForFunction(() => !document.querySelector('.leaving'), null, { timeout: 5000 });
-  return ms;
+  return { action: point.action, ms, event };
 }
 
 const liveOptions = (page) =>
@@ -336,11 +402,40 @@ async function walkPath(page, pick, clicks) {
   for (let step = 0; step < 15; step++) {
     const options = await liveOptions(page);
     if (!options.length) return;
-    const action = options[Math.min(pick, options.length - 1)];
-    clicks.push({ action, ms: await clickOption(page, action) });
+    clicks.push(await clickOption(page, { action: options[Math.min(pick, options.length - 1)] }));
     await page.waitForTimeout(150);
   }
 }
+
+// The routes a visitor takes from the first screen, by the controls they click (an action's
+// prefix picks the first such option on screen).
+const ROUTE_WALKS = [
+  [
+    { text: 'Use an app' },
+    { prefix: 'set:needs:writing' },
+    { prefix: 'set:use:regular' },
+    { prefix: 'set:hostedPlan:' },
+  ],
+  [
+    { text: 'From my code' },
+    { prefix: 'set:route:model_api' },
+    { prefix: 'set:task:coding' },
+    { prefix: 'set:use:regular' },
+    { prefix: 'set:apiModel:' },
+  ],
+  [
+    { prefix: 'set:family:qwen' },
+    { prefix: 'set:model:' },
+    { prefix: 'set:hw:' },
+    { prefix: 'set:ram:64' },
+  ],
+  [
+    { prefix: 'set:family:openai' },
+    { prefix: 'set:model:' },
+    { prefix: 'set:hw:' },
+    { prefix: 'set:ram:' },
+  ],
+];
 
 // A full walk: the default path answered to the end, then each route from a fresh start.
 async function walk(page) {
@@ -361,24 +456,67 @@ async function walk(page) {
     await page.waitForTimeout(300);
     await walkPath(page, 0, clicks);
   }
+  for (const steps of ROUTE_WALKS) {
+    await startOver();
+    for (const target of steps) {
+      const click = await clickOption(page, target);
+      if (click.missing) break;
+      clicks.push(click);
+      await page.waitForTimeout(150);
+    }
+  }
   return clicks;
+}
+
+// A fresh page clicked 1.5 s after its first question is usable, as a visitor who reads it and
+// taps: the start-up work still running then, and the first layout of the screen its option
+// brings, are that click's. One per kind of first screen: a family's models, a route's first
+// question (from code, in an app) and the advice path.
+const SOON_MS = 1500;
+const SOON_TARGETS = [
+  { prefix: 'set:family:' },
+  { action: 'set:fromCode:true' },
+  { action: 'set:route:assistant_app' },
+  { action: 'set:advice:true' },
+];
+async function soonClick(browser, profile, target) {
+  const run = await openPage(browser, profile);
+  const { page } = run;
+  await page.goto(URL_, { waitUntil: 'load', timeout: 60_000 });
+  await page.waitForFunction(() => window.__perf.usable !== null, null, { timeout: 60_000 });
+  await page.waitForFunction((t) => performance.now() >= window.__perf.usable + t, SOON_MS, {
+    timeout: 60_000,
+  });
+  const click = await clickOption(page, target);
+  await run.context.close();
+  return click;
 }
 
 async function profileRun(browser, profile) {
   const loads = [];
+  const firsts = []; // each fresh load's first click
   let walked = null;
   for (let i = 0; i < RUNS; i++) {
     const last = i === RUNS - 1;
-    const { result, run } = await measureLoad(browser, profile, last);
+    const { result, run, first } = await measureLoad(browser, profile, last);
     loads.push(result);
+    if (first) firsts.push(first);
     if (last) walked = run;
   }
+  const soon = [];
+  for (const target of SOON_TARGETS) {
+    const click = await soonClick(browser, profile, target);
+    if (click && !click.missing) soon.push(click);
+  }
   const { page, cdp, issues, context } = walked;
-  const clicks = await walk(page);
+  const walkClicks = await walk(page);
+  if (walkClicks[0]) firsts.push(walkClicks[0]);
   await cdp.send('HeapProfiler.collectGarbage');
   const heap = await cdp.send('Runtime.getHeapUsage');
   await context.close();
+  const clicks = [...firsts.slice(0, -1), ...walkClicks];
   const ms = clicks.map((c) => c.ms).filter((x) => x !== null);
+  const events = clicks.map((c) => c.event);
   const pick = (k) => median(loads.map((l) => l[k]).filter((x) => x !== null));
   const out = {};
   for (const k of Object.keys(loads[0]))
@@ -389,9 +527,17 @@ async function profileRun(browser, profile) {
     ...out,
     clicks: clicks.length,
     clicksTimedOut: clicks.filter((c) => c.ms === null).length,
+    eventP95Ms: pct(events, 95),
+    eventMedianMs: median(events),
+    eventMaxMs: Math.max(...events),
+    firstClickEventMs: Math.max(...firsts.map((c) => c.event)),
+    soonClickEventMs: Math.max(...soon.map((c) => c.event)),
+    soonClicks: soon.map((c) => ({ action: c.action, event: c.event, ms: c.ms })),
+    firstClicks: firsts.map((c) => ({ action: c.action, event: c.event, ms: c.ms })),
     clickP95Ms: pct(ms, 95),
     clickMedianMs: median(ms),
-    slowestClicks: [...clicks].sort((a, b) => (b.ms ?? 1e9) - (a.ms ?? 1e9)).slice(0, 3),
+    slowestClicks: [...clicks].sort((a, b) => b.event - a.event).slice(0, 3),
+    clickLog: clicks,
     heapMB: heap.usedSize / 1024 / 1024,
     consoleIssues: issues.app.length,
     consoleLines: issues.app.slice(0, 20),
@@ -424,10 +570,13 @@ function report(results) {
   console.log(lines.join('\n'));
   for (const [profile, r] of Object.entries(results)) {
     console.log(
-      `\n${profile}: ${round(r.requestsBeforeUsable)} requests before usable, ${round(r.totalTransferKB)} KB in all, FCP ${round(r.fcpMs)} ms, band ${round(r.bandFps, 1)} fps, cloud ${round(r.cloudFps, 1)} fps (worker ${r.cloudWorker}, open ${r.cloudOpen}), ${r.clicks} clicks (${r.clicksTimedOut} timed out, median ${round(r.clickMedianMs)} ms), ${r.stubbed503Lines} stubbed-503 lines`,
+      `\n${profile}: ${round(r.requestsBeforeUsable)} requests before usable, ${round(r.totalTransferKB)} KB in all, FCP ${round(r.fcpMs)} ms, band ${round(r.bandFps, 1)} fps, cloud ${round(r.cloudFps, 1)} fps (worker ${r.cloudWorker}, open ${r.cloudOpen}), ${r.stubbed503Lines} stubbed-503 lines`,
     );
     console.log(
-      `  slowest clicks: ${r.slowestClicks.map((c) => `${c.action} ${round(c.ms)} ms`).join(', ')}`,
+      `  ${r.clicks} clicks: Event Timing median ${round(r.eventMedianMs)} ms, max ${round(r.eventMaxMs)} ms, first click on a fresh page up to ${round(r.firstClickEventMs)} ms; frames median ${round(r.clickMedianMs)} ms (${r.clicksTimedOut} timed out)`,
+    );
+    console.log(
+      `  slowest clicks (Event Timing / frames): ${r.slowestClicks.map((c) => `${c.action} ${round(c.event)} / ${round(c.ms)} ms`).join(', ')}`,
     );
     for (const line of r.consoleLines) console.log(`  console ${line}`);
   }
@@ -438,12 +587,13 @@ const chromium = await loadPlaywright();
 const server = await ensureServer();
 const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const results = {};
-// One unmeasured load first: a cold browser's first navigation (process and GPU start-up) is not the
-// page's cost.
+// One unmeasured load of a plain page first: a cold browser's first navigation (process and GPU
+// start-up) is not the page's cost. Not of the page itself: what the page is first to start in a
+// browser (its media stack, a 2D canvas's raster) is its own cost, and a load that pays it shows it.
 {
   const warm = await openPage(browser, 'desktop');
-  await warm.page.goto(URL_, { waitUntil: 'load', timeout: 60_000 });
-  await warm.page.waitForFunction(() => window.__perf.usable !== null, null, { timeout: 60_000 });
+  await warm.page.goto('data:text/html,<p>warm</p>', { waitUntil: 'load', timeout: 60_000 });
+  await warm.page.waitForTimeout(300);
   await warm.context.close();
 }
 try {

@@ -83,6 +83,10 @@ export const UNMATCHED = Object.freeze({
       "GB300 Desktop Superchip (252 GB, 7.1 TB/s); Epoch's GB300 row is the 288 GB, 8 TB/s data-centre part",
     rtxproserver:
       'Server Edition (1,597 GB/s); Epoch has only the Workstation Edition (1,792 GB/s)',
+    rtxproserver2:
+      'Server Edition (1,597 GB/s); Epoch has only the Workstation Edition (1,792 GB/s)',
+    rtxproserver4:
+      'Server Edition (1,597 GB/s); Epoch has only the Workstation Edition (1,792 GB/s)',
   },
   rentalGpus: {
     'a100-80gb':

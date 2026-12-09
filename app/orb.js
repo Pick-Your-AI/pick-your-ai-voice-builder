@@ -1,18 +1,27 @@
 // Voice band: the agent's reply and the user's live transcript floating over soft rainbow swells.
-// A canvas draws overlapping elliptical glows in rows, like ocean swells stacked toward the horizon,
-// mixed with `screen` on the dark theme and `multiply` on the light one (<html data-theme>).
-// Modes ease into each other:
+// Overlapping elliptical glows (one element each, a radial gradient) lie in rows, like ocean swells
+// stacked toward the horizon, mixed with `screen` on the dark theme and `multiply` on the light one
+// (<html data-theme>). Each glow's colour is set once per theme; it then only moves, stretches and
+// fades (transform and opacity), so the browser's compositor draws every frame and the page's own
+// thread writes a few numbers. Modes ease into each other:
 //   idle       slow, calm drift, low glow
 //   listening  the swells are pulled in and rise with the microphone; rings travel inward (received)
-//   thinking   a gentle shimmer: hues turn, glows flicker softly, a glint sweeps across
+//   thinking   a gentle shimmer: glows flicker softly, a glint sweeps across
 //   speaking   faint rings ripple outward from behind the text with the voice's loudness
-// Levels come from `micLevel()` / `voiceLevel()` (0..1) and are smoothed with attack/decay envelopes.
-// Drawn only while on screen and the tab is visible. With reduced motion: one still frame per mode
-// and a stepped, non-animated level meter; the mode is always written out as text. Paused (the
-// page's Pause motion control): the swells hold where they are and the stepped meter shows.
+// Levels come from `micLevel()` / `voiceLevel()` (0..1) and are smoothed with attack/decay envelopes;
+// louder voices brighten the glows. Animated only while on screen and the tab is visible. With
+// reduced motion: one still frame per mode and a stepped, non-animated level meter; the mode is
+// always written out as text. Paused (the page's Pause motion control): the swells hold where they
+// are and the stepped meter shows.
 //
-// createOrb(root, { micLevel, voiceLevel }) →
-//   { setMode, setReply, setTranscript, setPaused, destroy }
+// createOrb(root, { micLevel, voiceLevel, onChoice }) →
+//   { setMode, setReply, setTranscript, setPaused, setVoice, destroy }
+// setReply(text, lead, choices): `choices` ({ action, label }) show as buttons under the reply until
+// the next one; a tap calls onChoice(action).
+// setVoice(false): no voice can be heard or is listening (muted, unavailable): the swells fold
+// into a thin line and the band keeps only the room its words need (orb.css data-voice).
+
+import { termify } from './terms.js';
 
 const MODES = ['idle', 'listening', 'thinking', 'speaking'];
 const LABELS = { idle: '', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' };
@@ -25,9 +34,11 @@ const PARAMS = {
 };
 const KEYS = Object.keys(PARAMS.idle);
 const MODE_TAU = 0.6; // s, mode cross-fade
-const RES = 0.5; // canvas pixels per device pixel: the glows are soft, a coarse canvas is enough
-const MAX_DPR = 1.5;
 const MAX_RINGS = 8;
+// A ring's glow peaks this far out in its element (closest-side units), this wide either way; the
+// element is scaled so the peak lies where the ring has travelled to.
+const RING_PEAK = 0.9;
+const RING_W = 0.07;
 const METER_BARS = 5;
 const METER_MS = 200;
 
@@ -37,16 +48,17 @@ const ROWS = [
   { y: 0.7, rx: 0.27, ry: 0.5, alpha: 0.5, count: 4, speed: 1 },
   { y: 1.02, rx: 0.36, ry: 0.72, alpha: 0.58, count: 3, speed: 1.35 },
 ];
-// Palette: a muted teal-to-indigo band; colour and brightness rise with the voices, so it stays
-// calm when nobody talks and still answers sound.
+const SWELLS = ROWS.reduce((n, row) => n + row.count, 0);
+// Palette: a muted teal-to-indigo band; brightness rises with the voices, so it stays calm when
+// nobody talks and still answers sound.
 const HUE_FROM = 175;
 const HUE_SPAN = 85;
-const SAT = 36; // % at rest
-const SAT_REACT = 32; // % added at full mic/voice level
-// Per page theme: how the glows mix and how light they are. On dark paper they add light
-// (`screen`); on light paper they tint it (`multiply`), darker where the voices are louder.
+const SAT = 36; // %
+// Per page theme: how the glows mix (CSS mix-blend-mode) and how light they are. On dark paper
+// they add light (`screen`); on light paper they tint it (`multiply`), darker where the voices are
+// louder.
 const THEMES = {
-  dark: { wash: 'screen', rings: 'lighter', dim: 0.74, lights: [52, 48, 44], ring: 70 },
+  dark: { wash: 'screen', rings: 'plus-lighter', dim: 0.74, lights: [52, 48, 44], ring: 70 },
   light: { wash: 'multiply', rings: 'multiply', dim: 0.9, lights: [62, 58, 54], ring: 56 },
 };
 const themeOf = () => THEMES[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
@@ -91,26 +103,84 @@ const clampLevel = (fn) => {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 };
 
-export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {}) {
+// ---------- the caption: a short lead, the rest one tap away ----------
+// A reply shows what the voice says of it (speech.js, the `lead` given to setReply), so what is
+// heard and what is read match; without one, at most two sentences that say something (a short
+// "Okay: a chat app." or "That's everything." does not count) within a length budget. Anything
+// further waits behind "Read more", which opens the whole written reply unclipped. Screen
+// readers always hear all of it.
+const FILLER = 24; // chars: an acknowledgement this short is not one of the two sentences
+const LEAD_SENTENCES = 2;
+const LEAD_CHARS = { wide: 170, narrow: 110 };
+const PHONE = '(max-width: 600px), (max-height: 760px)';
+const ABBR = /(?:^|[\s(])(?:e\.g|i\.e|vs|approx|est|etc|incl|no)\.$/i;
+
+/** Split a reply into sentences: after . ! ? or … and a space, never inside "e.g." or "3.8". */
+export function sentencesOf(text) {
+  const out = [];
+  const re = /[.!?…]["”’)]?\s+(?=\S)/g;
+  let start = 0;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const end = m.index + m[0].trimEnd().length;
+    if (ABBR.test(text.slice(start, end))) continue;
+    out.push(text.slice(start, end).trim());
+    start = m.index + m[0].length;
+  }
+  const tail = text.slice(start).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+/** The lead a reply shows: whole sentences only, never cut mid-sentence; at least the first. */
+export function leadOf(text, budget = LEAD_CHARS.wide) {
+  let lead = '';
+  let counted = 0;
+  for (const s of sentencesOf(String(text ?? '').trim())) {
+    const next = lead ? `${lead} ${s}` : s;
+    // Only once a sentence that says something is in: a lone "Okay: a company." is no lead.
+    if (counted && (counted >= LEAD_SENTENCES || next.length > budget)) break;
+    lead = next;
+    if (s.length > FILLER) counted += 1;
+  }
+  return lead;
+}
+
+export function createOrb(
+  root,
+  { micLevel = () => 0, voiceLevel = () => 0, onChoice = () => {} } = {},
+) {
   root.classList.add('orb');
   root.dataset.mode = 'idle';
+  const rid = `${root.id || 'orb'}-reply`;
   root.innerHTML = `
-    <canvas class="orb-canvas" aria-hidden="true"></canvas>
+    <div class="orb-swells" aria-hidden="true">${'<i class="orb-swell"></i>'.repeat(SWELLS)}<i class="orb-glint"></i>${'<i class="orb-ring"></i>'.repeat(MAX_RINGS)}</div>
     <div class="orb-text" data-empty="true">
       <p class="orb-mode"><span class="orb-meter" aria-hidden="true" hidden>${'<i></i>'.repeat(METER_BARS)}</span><span class="orb-mode-label"></span></p>
-      <p class="orb-reply" aria-live="polite"></p>
+      <p class="orb-reply" id="${rid}"><span class="orb-shown" aria-hidden="true"></span> <button type="button" class="orb-more" aria-expanded="false" aria-controls="${rid}" hidden>Read more</button></p>
+      <p class="orb-sr orb-said" aria-live="polite"></p>
+      <p class="orb-choices" role="group" hidden></p>
       <p class="orb-heard" hidden><span class="orb-sr">You said: </span><span class="orb-committed"></span> <span class="orb-partial"></span></p>
     </div>`;
-  const canvas = root.querySelector('.orb-canvas');
-  const ctx = canvas.getContext('2d', { alpha: true });
+  const layer = root.querySelector('.orb-swells');
+  const swellEls = [...layer.querySelectorAll('.orb-swell')];
+  const glintEl = layer.querySelector('.orb-glint');
+  const spareRings = [...layer.querySelectorAll('.orb-ring')]; // ring elements not in use
   const box = root.querySelector('.orb-text');
   const modeLabel = root.querySelector('.orb-mode-label');
   const meterEl = root.querySelector('.orb-meter');
   const bars = [...meterEl.children];
   const replyEl = root.querySelector('.orb-reply');
+  const shownEl = root.querySelector('.orb-shown');
+  const moreEl = root.querySelector('.orb-more');
+  const saidEl = root.querySelector('.orb-said');
   const heardEl = root.querySelector('.orb-heard');
   const committedEl = root.querySelector('.orb-committed');
   const partialEl = root.querySelector('.orb-partial');
+  const choicesEl = root.querySelector('.orb-choices');
+  const phoneQuery = globalThis.matchMedia?.(PHONE);
+  let replyText = '';
+  let replyLead = ''; // the spoken words shown before "Read more"; '' shows leadOf the text
+  let open = false;
 
   const blobs = makeBlobs();
   const weights = { idle: 1, listening: 0, thinking: 0, speaking: 0 };
@@ -122,7 +192,6 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   let frame = 0;
   let width = 0;
   let height = 0;
-  let scale = 1;
   // Envelopes: `slow` is the body of the sound, `fast` follows syllables; rings start on onsets.
   const env = {
     mic: { slow: 0, fast: 0, since: 0 },
@@ -138,13 +207,22 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   let theme = themeOf();
 
   // ---------- drawing ----------
-  function resize() {
-    const dpr = Math.min(globalThis.devicePixelRatio || 1, MAX_DPR);
-    width = root.clientWidth;
-    height = root.clientHeight;
-    scale = dpr * RES;
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+  // The band's size, from the ResizeObserver (no layout read of its own). Each glow's element is
+  // sized to its row's resting ellipse; a frame moves and stretches it from there.
+  function resize(w, h) {
+    width = w;
+    height = h;
+    blobs.forEach(({ row }, i) => {
+      const s = swellEls[i].style;
+      s.width = `${2 * width * row.rx}px`;
+      s.height = `${2 * height * row.ry}px`;
+    });
+    glintEl.style.width = `${2 * width * 0.12}px`;
+    glintEl.style.height = `${2 * height * 0.32}px`;
+    for (const el of layer.querySelectorAll('.orb-ring')) {
+      el.style.width = `${2 * width * 0.56}px`;
+      el.style.height = `${2 * height * 0.9}px`;
+    }
     if (reduced || !frame) draw();
   }
 
@@ -158,25 +236,38 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     }
   }
 
-  function ellipse(x, y, rx, ry, stops) {
-    ctx.setTransform(rx * scale, 0, 0, ry * scale, x * scale, y * scale);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    for (const [at, color] of stops) g.addColorStop(at, color);
-    ctx.fillStyle = g;
-    ctx.fillRect(-1, -1, 2, 2);
+  // The glows' colours, once per theme (a paint); their hue is the one they rest at.
+  function paintColors() {
+    const [l0, l1, l2] = theme.lights;
+    blobs.forEach((b, i) => {
+      const h = HUE_FROM + HUE_SPAN * fold(b.hue + 0.04 * wave(b.p1));
+      const s = swellEls[i].style;
+      s.background = `radial-gradient(closest-side, hsl(${h} ${SAT}% ${l0}%), hsl(${h} ${SAT}% ${l1}% / 0.42) 45%, hsl(${h} ${SAT}% ${l2}% / 0))`;
+      s.mixBlendMode = theme.wash;
+    });
+    const gh = HUE_FROM + HUE_SPAN / 2;
+    glintEl.style.background = `radial-gradient(closest-side, hsl(${gh} 30% 78%), hsl(${gh} 30% 76% / 0))`;
+    for (const ring of rings) ringColor(ring);
+  }
+  function ringColor(ring) {
+    const color = (alpha) => `hsl(${ring.hue} 40% ${theme.ring}% / ${alpha})`;
+    const s = ring.el.style;
+    s.background = `radial-gradient(closest-side, ${color(0)} ${(RING_PEAK - RING_W) * 100}%, ${color(1)} ${RING_PEAK * 100}%, ${color(0)} ${(RING_PEAK + RING_W) * 100}%)`;
+    s.mixBlendMode = theme.rings;
+  }
+  /** An element `w`×`h` (css px) centred at x, y, stretched sx, sy, at opacity a. */
+  function place(el, x, y, w, h, sx, sy, a) {
+    el.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px) scale(${sx}, ${sy})`;
+    el.style.opacity = String(a);
   }
 
   function draw() {
     const W = width;
     const H = height;
     if (!W || !H) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.globalCompositeOperation = theme.wash;
     const cx = W / 2;
     const mic = env.mic.slow * p.pull;
     const voice = env.voice.slow * p.push;
-    const hueTurn = phase * 6 + p.shimmer * time * 24;
     for (let i = 0; i < blobs.length; i += 1) {
       const b = blobs[i];
       const { row } = b;
@@ -191,51 +282,35 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
         H * (row.y + 0.06 * swell + 0.04 * n2) -
         H * lift * (0.24 * mic + 0.07 * voice) -
         H * 0.03 * p.pull;
-      const rx = W * row.rx * (1 + 0.14 * n2 + 0.1 * voice);
-      const ry = H * row.ry * (1 + 0.55 * mic + 0.22 * voice + 0.06 * swell);
+      const sx = 1 + 0.14 * n2 + 0.1 * voice;
+      const sy = 1 + 0.55 * mic + 0.22 * voice + 0.06 * swell;
       const flicker = 1 + p.shimmer * 0.28 * Math.sin(time * 4.6 + i * 2.3);
-      const lively = Math.min(1, mic + voice);
       const a = Math.min(
         0.75,
         theme.dim * row.alpha * p.glow * (1 + 1.1 * mic + 0.7 * voice) * flicker,
       );
-      const h = HUE_FROM + HUE_SPAN * fold(b.hue + hueTurn / 360 + 0.04 * n1);
-      const s = SAT + SAT_REACT * lively;
-      const [l0, l1, l2] = theme.lights;
-      ellipse(x, y, rx, ry, [
-        [0, `hsla(${h},${s}%,${l0}%,${a})`],
-        [0.45, `hsla(${h},${s}%,${l1}%,${a * 0.42})`],
-        [1, `hsla(${h},${s}%,${l2}%,0)`],
-      ]);
+      place(swellEls[i], x, y, 2 * W * row.rx, 2 * H * row.ry, sx, sy, a);
     }
     // Thinking: a soft glint sweeps along the water.
-    if (p.shimmer > 0.01) {
-      ctx.globalCompositeOperation = 'screen'; // a glint lightens on either paper
-      const gx = cx + W * 0.36 * Math.sin(time * 1.3);
-      const gh = HUE_FROM + HUE_SPAN * fold(time * 0.05);
-      ellipse(gx, H * 0.6, W * 0.12, H * 0.32, [
-        [0, `hsla(${gh},30%,78%,${0.16 * p.shimmer})`],
-        [1, `hsla(${gh},30%,76%,0)`],
-      ]);
-    }
+    place(
+      glintEl,
+      cx + W * 0.36 * Math.sin(time * 1.3),
+      H * 0.6,
+      2 * W * 0.12,
+      2 * H * 0.32,
+      1,
+      1,
+      p.shimmer > 0.01 ? 0.16 * p.shimmer : 0,
+    );
     // Rings: received (inward) while listening, let out (outward) while speaking.
-    ctx.globalCompositeOperation = theme.rings;
-    const cy = H * 0.6;
     for (const ring of rings) {
       const at = ring.r;
-      const w = 0.07;
       const progress = ring.dir > 0 ? (at - 0.12) / 0.88 : (1 - at) / 0.92;
       const fade = Math.sin(Math.PI * Math.min(1, Math.max(0, progress)));
       const a = ring.strength * fade * (ring.dir > 0 ? 0.15 : 0.26 * (0.45 + 0.55 * progress));
-      if (a < 0.004) continue;
-      const color = (alpha) => `hsla(${ring.hue},40%,${theme.ring}%,${alpha})`;
-      ellipse(cx, cy, W * 0.56, H * 0.9, [
-        [Math.max(0, at - w), color(0)],
-        [Math.min(1, Math.max(0, at)), color(a)],
-        [Math.min(1, at + w), color(0)],
-      ]);
+      const k = at / RING_PEAK;
+      place(ring.el, cx, H * 0.6, 2 * W * 0.56, 2 * H * 0.9, k, k, a < 0.004 ? 0 : a);
     }
-    ctx.globalCompositeOperation = 'source-over';
   }
 
   // ---------- motion ----------
@@ -248,14 +323,17 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     // An onset (fast above slow) or a long steady sound sends a ring.
     const onset = e.fast - e.slow > 0.08 && e.since > 0.2;
     const steady = e.fast > 0.18 && e.since > 0.7;
-    if ((onset || steady) && rings.length < MAX_RINGS) {
+    if ((onset || steady) && spareRings.length) {
       e.since = 0;
-      rings.push({
+      const ring = {
         dir,
         r: dir > 0 ? 0.12 : 1,
         strength: Math.min(1, 0.35 + e.fast) * weight,
         hue: HUE_FROM + HUE_SPAN * fold(time * 0.1 + (dir > 0 ? 0 : 0.5)),
-      });
+        el: spareRings.pop(),
+      };
+      ringColor(ring);
+      rings.push(ring);
     }
   }
 
@@ -271,12 +349,27 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     listen(env.mic, clampLevel(micLevel), dt, -1);
     listen(env.voice, clampLevel(voiceLevel), dt, 1);
     for (const ring of rings) ring.r += ring.dir * dt * (ring.dir > 0 ? 0.32 : 0.55);
-    rings = rings.filter((ring) => (ring.dir > 0 ? ring.r < 1 : ring.r > 0.08));
+    rings = rings.filter((ring) => {
+      if (ring.dir > 0 ? ring.r < 1 : ring.r > 0.08) return true;
+      ring.el.style.opacity = '0';
+      spareRings.push(ring.el);
+      return false;
+    });
     draw();
+    // Back at rest: the band holds this frame until a voice is active again (sync()).
+    if (!running()) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
   }
 
+  // The swells move only while a voice is active (listening, thinking, speaking) and while they
+  // ease back to rest afterwards; at rest the band is a still frame.
+  function settling() {
+    return weights.idle < 0.995 || rings.length > 0;
+  }
   function running() {
-    return onScreen && !document.hidden && !reduced && !paused;
+    return onScreen && !document.hidden && !reduced && !paused && (mode !== 'idle' || settling());
   }
 
   function sync() {
@@ -296,6 +389,10 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   function still() {
     for (const m of MODES) weights[m] = m === mode ? 1 : 0;
     blend();
+    for (const ring of rings) {
+      ring.el.style.opacity = '0';
+      spareRings.push(ring.el);
+    }
     rings = [];
     env.mic.slow = env.voice.slow = 0;
     phase = 4;
@@ -325,11 +422,8 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
 
   // ---------- text ----------
   function syncBox() {
-    const empty = !replyEl.textContent && heardEl.hidden && !modeLabel.textContent;
+    const empty = !replyText && heardEl.hidden && !modeLabel.textContent;
     box.dataset.empty = String(empty);
-    // A scrolled reply must be reachable by keyboard.
-    if (box.scrollHeight > box.clientHeight + 1) box.tabIndex = 0;
-    else box.removeAttribute('tabindex');
   }
 
   function setMode(next) {
@@ -338,21 +432,89 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     root.dataset.mode = mode;
     modeLabel.textContent = LABELS[mode];
     if (reduced) still();
-    syncMeter();
+    sync();
     syncBox();
   }
 
-  function setReply(text) {
+  /** Voice on (the swells) or off (a thin line; the words stay). */
+  function setVoice(on) {
+    root.dataset.voice = on ? 'on' : 'off';
+  }
+
+  /** The reply as shown: its lead, or all of it once "Read more" is open. */
+  function syncReply() {
+    const lead =
+      replyLead || leadOf(replyText, phoneQuery?.matches ? LEAD_CHARS.narrow : LEAD_CHARS.wide);
+    const more = lead !== replyText;
+    if (!more) open = false;
+    // Jargon in the reply is a term: a tap explains it (terms.js). The caption is hidden from
+    // screen readers: they hear the same words from the live line, the short spoken one, and the
+    // whole reply once "Read more" opens it (its terms stay out of the tab order; the same words
+    // are terms on the rail too).
+    const shown = open ? replyText : lead;
+    shownEl.innerHTML = termify(shown);
+    for (const t of shownEl.querySelectorAll('.term')) t.tabIndex = -1;
+    if (saidEl.textContent !== shown) saidEl.textContent = shown;
+    moreEl.hidden = !more;
+    moreEl.textContent = open ? 'Show less' : 'Read more';
+    moreEl.setAttribute('aria-expanded', String(open));
+    root.classList.toggle('is-open', open);
+  }
+
+  // The reply fades in afresh with each new one: a Web Animation, so starting it again reads no
+  // layout (the turn that sets the reply is drawing the next question too).
+  let fade = null;
+  /**
+   * `text`: the written reply; `lead`: what the voice says of it, shown until "Read more";
+   * `choices`: options to tap under it ({ action, label }; the reader's nearest ones, r10 S-4).
+   */
+  function setReply(text, lead = '', choices = []) {
     const value = String(text ?? '').trim();
-    if (value === replyEl.textContent) return;
-    replyEl.textContent = value;
-    replyEl.classList.remove('orb-in');
-    if (value) {
-      void replyEl.offsetWidth; // restart the fade-in
-      replyEl.classList.add('orb-in');
-    }
+    const said = String(lead ?? '').trim();
+    const taps = choices.map((c) => `${c.action}\n${c.label}`).join('\n');
+    if (value === replyText && said === replyLead && taps === choicesEl.dataset.drawn) return;
+    choicesEl.dataset.drawn = taps;
+    choicesEl.replaceChildren(
+      ...choices.map((c) =>
+        Object.assign(document.createElement('button'), {
+          type: 'button',
+          className: 'orb-choice',
+          textContent: c.label,
+          onclick: () => onChoice(c.action),
+        }),
+      ),
+    );
+    choicesEl.hidden = !choices.length;
+    choicesEl.setAttribute('aria-label', value);
+    replyText = value;
+    replyLead = said;
+    open = false;
+    syncReply();
+    fade?.cancel();
+    fade =
+      value && !reduced && replyEl.animate
+        ? replyEl.animate([{ opacity: 0, transform: 'translateY(4px)' }], {
+            duration: 360,
+            easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+          })
+        : null;
     syncBox();
   }
+
+  function setOpen(on) {
+    if (on === open) return;
+    open = on;
+    syncReply();
+  }
+  moreEl.addEventListener('click', () => setOpen(!open));
+  // Escape folds an opened reply back to its lead; focus stays on the button.
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !open) return;
+    e.stopPropagation();
+    setOpen(false);
+    moreEl.focus();
+  });
+  phoneQuery?.addEventListener?.('change', syncReply);
 
   function setTranscript(committed = '', partial = '') {
     committedEl.textContent = String(committed ?? '').trim();
@@ -362,8 +524,10 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
   }
 
   // ---------- lifecycle ----------
-  const resizer = new ResizeObserver(() => {
-    resize();
+  // The size as laid out (no layout read here); the band is drawn at its first.
+  const resizer = new ResizeObserver((entries) => {
+    const [size] = entries[entries.length - 1].borderBoxSize;
+    resize(size.inlineSize, size.blockSize);
     syncBox();
   });
   resizer.observe(root);
@@ -381,16 +545,28 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     sync();
   };
   reducedQuery?.addEventListener?.('change', onReduced);
-  // The page theme is read here, not per frame; a still frame is redrawn in the new colours.
+  // The page theme is read here, not per frame; a still frame takes its colours and glow.
   const themer = new MutationObserver(() => {
     theme = themeOf();
+    paintColors();
     if (!frame) draw();
   });
   themer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   root.classList.toggle('orb-still', reduced);
-  resize();
+  paintColors();
   if (reduced) still();
   sync();
+  // The band's frosted backdrop (.orb-text, backdrop-filter) is first drawn with the first reply,
+  // and the GPU prepares its blur then, in that click's frame. Drawn once beforehand, unseen
+  // (orb.css is-warm), while the page is idle after it loaded, that work is done before any click.
+  const warmBackdrop = () => {
+    if (box.dataset.empty !== 'true' || !root.isConnected) return;
+    box.classList.add('is-warm');
+    requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove('is-warm')));
+  };
+  const idle = globalThis.requestIdleCallback ?? setTimeout;
+  if (document.readyState === 'complete') idle(warmBackdrop);
+  else addEventListener('load', () => idle(warmBackdrop), { once: true });
 
   function destroy() {
     cancelAnimationFrame(frame);
@@ -410,5 +586,5 @@ export function createOrb(root, { micLevel = () => 0, voiceLevel = () => 0 } = {
     sync();
   }
 
-  return { setMode, setReply, setTranscript, setPaused, destroy };
+  return { setMode, setReply, setTranscript, setPaused, setVoice, destroy };
 }

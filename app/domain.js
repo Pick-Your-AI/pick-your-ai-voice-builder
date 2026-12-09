@@ -7,15 +7,35 @@ import { holds } from './expressions.js';
 import { splitKey } from './group.js';
 import {
   COLLECTIONS,
+  SPOKEN_NAMES,
   LEG_CLASSES,
   LEG_ROUTES,
+  LEG_SCALED,
   activeRoutes,
   deriveContext,
   legsOf,
+  legShareOf,
   legsValue,
 } from './providers.js';
 import { CATEGORIES, ENTRIES, buildFacts, entryOf } from './knowledge.js';
+import { onLateData } from './late-data.js';
+import { routeCost, siteOf } from './route-gauge.js';
+import {
+  asOfText,
+  costFigure,
+  estimated,
+  hostOf,
+  monthRangeFigure,
+  measuredSpeedText,
+  privacySources,
+  freeTierText,
+  upfrontFigure,
+} from './candidate-view.js';
 import { createPhrasebook, get } from './template.js';
+import { dayText } from './offers/sources.js';
+// Money as published, one formatter everywhere (DE-9): cents kept, whole dollars without them;
+// an estimate to two or three significant figures (approx, D-7).
+import { approx, fmtTps, usd as money } from './units.js';
 
 // Named conditions: "@needsPath" wherever a condition goes stands for schema.conditions.needsPath.
 const NAMED = rawSchema.conditions ?? {};
@@ -31,16 +51,21 @@ function expandNamed(node) {
 }
 const schema = expandNamed(rawSchema);
 
-export const phrases = createPhrasebook(phrasebook);
+export const phrases = createPhrasebook(phrasebook, { names: SPOKEN_NAMES });
 export const PROMPTS = schema.prompts;
 export const CONVERSATION = schema.conversation;
 export const BUDGET = schema.budget;
 
 // A context depends on its inputs alone, and a turn asks for the same one many times over (the
 // engine's checks, the rail, the reply, the gauges): each is made once, from a copy of the values,
-// and shared, so frozen. The most recent ones are kept.
+// and shared, so frozen. The most recently used ones are kept (the app's speculation makes many
+// that may never be used; the screen's own stay).
 const CONTEXTS = new Map();
 const CONTEXTS_MAX = 64;
+// Made before the late data was in (late-data.js): made again.
+onLateData(() => CONTEXTS.clear());
+// The detail level a step chip's words are said at, in every mode (pill().chip).
+const CHIP_DETAIL = 2;
 
 /**
  * Context for the decided values (all members of the repeatable group, group.js): `focus` is the
@@ -51,10 +76,13 @@ const CONTEXTS_MAX = 64;
 export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = {}) => {
   const key = JSON.stringify([values, detail, focus, view, talk]);
   let c = CONTEXTS.get(key);
-  if (!c) {
+  if (c) {
+    CONTEXTS.delete(key);
+    CONTEXTS.set(key, c);
+  } else {
     if (CONTEXTS.size >= CONTEXTS_MAX) CONTEXTS.delete(CONTEXTS.keys().next().value);
     const own = structuredClone(values);
-    c = Object.freeze(withWords(deriveContext(unparked(own), detail, focus, view, talk)));
+    c = Object.freeze(withWords(deriveContext(unparked(own), detail, focus, view, talk, wordTops)));
     CONTEXTS.set(key, c);
   }
   return c;
@@ -66,6 +94,8 @@ export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = 
 const ROUTED = new Map(rawSchema.slots.filter((s) => s.routes).map((s) => [s.id, s.routes]));
 export const inRouteOf = (id, routes) =>
   !routes.length || !ROUTED.has(id) || ROUTED.get(id).some((r) => routes.includes(r));
+/** The routes a step applies on (schema `routes`), or null for a step of every route. */
+export const routedOf = (id) => ROUTED.get(id) ?? null;
 export { activeRoutes };
 
 function unparked(values) {
@@ -85,10 +115,6 @@ const TRAINING = (v) => {
   if (/^user/.test(s)) return 'user_choice';
   return 'unknown';
 };
-
-// Money as published: cents kept ($19.99 stays $19.99), whole dollars without them.
-const money = (v) =>
-  `$${Number.isInteger(v) ? v.toLocaleString('en') : v < 1 ? v.toFixed(2) : (Math.round(v * 100) / 100).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Cost inputs the speaker can state (their own use); anything else is a fact nobody here knows.
 const ASKABLE_COST = new Set(['requestsPerDay', 'inputTokens', 'outputTokens']);
@@ -112,15 +138,39 @@ function costWords(cost, scope) {
       ? 'cost.partial'
       : scope.seats > 1
         ? 'cost.seats'
-        : 'cost.month';
-  return phrases.say(key, { ...scope, amount: money(cost.amount), unknowns });
+        : estimated(cost)
+          ? 'cost.about'
+          : 'cost.month';
+  // A free tier for it (an API model's, D-4) comes first: "$0 on the free tier (trains on
+  // prompts) or about $2.40 a month paid".
+  const free = cost.freeTier ? freeTierText(cost.freeTier) : null;
+  const words = phrases.say(free ? `${key}_paid` : key, {
+    ...scope,
+    amount: costFigure(cost),
+    unknowns,
+  });
+  // An intro price is never said without its end and the regular month after it.
+  const said =
+    cost.promo && cost.regular?.amount != null
+      ? `${words}${phrases.say(cost.partial || unknowns.length ? 'cost.intro_then_about' : 'cost.intro_then', { until: dayText(cost.promo.until), regular: costFigure(cost, cost.regular.amount) })}`
+      : words;
+  return free ? phrases.say('cost.free_tier_or', { free, paid: said }) : said;
 }
 
 function privacyWords(x) {
+  // A marketplace rental says whose machine it runs on (a third-party host or the cloud's own).
+  if (
+    x.kind === 'rental' &&
+    x.offer?.cloudType &&
+    phrases.has(`privacy.rental.${x.offer.cloudType}`)
+  )
+    return phrases.say(`privacy.rental.${x.offer.cloudType}`, {});
   if (['rental', 'local', 'system'].includes(x.kind))
     return phrases.say(`privacy.${x.route === 'own_server' ? 'server' : x.kind}`, {});
   if (!x.privacy) return phrases.say('privacy.unknown', {});
-  return phrases.say(`privacy.${x.kind}.${TRAINING(x.privacy.trainingDefault)}`, {});
+  const words = phrases.say(`privacy.${x.kind}.${TRAINING(x.privacy.trainingDefault)}`, {});
+  // The answer's scope where the vendor gives one ("paid tier; free-tier requests …").
+  return x.privacy.note ? `${words} (${x.privacy.note})` : words;
 }
 
 /** Money paid once (a purchase): the total for its nodes, or why it is unknown (a quote). */
@@ -128,7 +178,7 @@ function upfrontWords(x) {
   const u = x.upfront;
   if (!u || x.kind !== 'system') return null;
   if (u.amount != null)
-    return phrases.say('upfront.nodes', { amount: money(u.amount), nodes: x.nodes });
+    return phrases.say('upfront.nodes', { amount: upfrontFigure(u), nodes: x.nodes });
   if (!u.quote && u.unknowns?.includes('nodes') && !u.unknowns.includes('price'))
     return phrases.say('upfront.size_unknown', {});
   return phrases.say(u.quote ? 'upfront.quote' : 'upfront.unknown', {});
@@ -150,8 +200,60 @@ function worded(x, c) {
   x.subtitle = x.vendor && !x.title.startsWith(x.vendor) ? x.vendor : null;
   x.why = x.reasonText ?? phrases.say(`why.route.${x.reason}`, {});
   x.spoken = x.spokenTitle ?? x.title;
+  // An API shortlist pick (providers.js apiRanked): "best coding score", "best value", "cheapest".
+  x.pickText = x.pick
+    ? phrases.list(
+        x.pick
+          .split('+')
+          .map((id) => phrases.say(`pick.${id}`, { task: c.task?.label.toLowerCase() ?? '' })),
+      )
+    : null;
+  x.named = x.pickText
+    ? phrases.say('shortlist.named', { title: x.spoken, pick: x.pickText })
+    : x.spoken;
   x.upfrontText = upfrontWords(x);
+  x.costBasis = basisWords(routeCost(x).source);
+  x.speedLine = speedWords(x);
   return x;
+}
+
+/** Where a plan's cost comes from, after its figure: " (price: chatgpt.com, 2026-12-02)". */
+function basisWords(s) {
+  if (!s?.site) return '';
+  return ` ${phrases.say(s.checked ? 'summary.route.basis' : 'summary.route.basis_undated', { ...s, checked: dayText(s.checked) })}`;
+}
+
+/** A plan's speed, as its gauge reads it (route-gauge.js); null where no gauge reads one. */
+function speedWords(x) {
+  // Servers to buy: each session's speed with the target sessions at once, and all together
+  // (providers.js systemCandidate `figures`, figuresOf); none before a speed is estimated.
+  if (x.kind === 'system')
+    return x.figures
+      ? phrases.say(`summary.route.speed.${x.figures.sessions > 1 ? 'nodes_many' : 'nodes_one'}`, {
+          tps: fmtTps(x.figures.perStreamTps),
+          total: fmtTps(x.figures.aggregateTps ?? x.figures.perStreamTps),
+          sessions: x.figures.sessions,
+        })
+      : null;
+  if (!['plan', 'api', 'endpoint', 'rental'].includes(x.kind)) return null;
+  const tps = x.facts?.find((f) => f.key === 'tps' && Number.isFinite(f.value));
+  if (!tps)
+    return phrases.say(
+      `summary.route.speed.${x.kind === 'endpoint' ? 'unmeasured' : 'unpublished'}`,
+      {},
+    );
+  // A provider's speed as the router measured it: its readings' range and days (D-6).
+  const measured = x.kind === 'endpoint' && tps.status !== 'estimated' && measuredSpeedText(tps);
+  if (measured)
+    return phrases.say('summary.route.speed.measured_range', {
+      range: measured.range,
+      when: measured.when ?? '',
+      site: siteOf(tps.source ?? '') ?? '',
+    });
+  return phrases.say(`summary.route.speed.${tps.status === 'estimated' ? 'est' : 'measured'}`, {
+    tps: fmtTps(x.throughput?.perStreamTps ?? tps.value),
+    site: siteOf(tps.source ?? '') ?? '',
+  });
 }
 
 const reqList = (keys) => phrases.list(keys.map((k) => phrases.say(`req.label.${k}`, {})));
@@ -184,13 +286,17 @@ function loadWords(load) {
   });
 }
 
-/** The facility bill in words: power × PUE at the tariff, and colocation as a market reference. */
+/**
+ * The facility bill in words: power × PUE at the tariff (no data-centre PUE on your own site),
+ * and colocation as a market reference at its scale, else the published range at this size.
+ */
 function facilityWords(f) {
   if (!f) return '';
+  const range = f.colo ? f.lines?.find((l) => l.key === 'colo')?.amountRange : null;
   const parts = [
     f.monthly.amount != null
-      ? phrases.say('facility.energy', {
-          amount: money(f.monthly.amount),
+      ? phrases.say(!f.colo && f.pue === 1 ? 'facility.energy_site' : 'facility.energy', {
+          amount: approx(f.monthly.amount, 'USD'),
           kw: f.itKw,
           pue: f.pue,
           tariff: phrases.say(`tariff.spoken.${f.tariff}`, {}),
@@ -201,19 +307,32 @@ function facilityWords(f) {
       ? phrases.say('facility.colo', {
           rate: f.coloReference.value,
           unit: f.coloReference.unit,
+          scope: f.coloReference.scope,
         })
-      : '',
+      : range
+        ? phrases.say('facility.colo_range', {
+            low: approx(range.low, 'USD'),
+            high: approx(range.high, 'USD'),
+          })
+        : f.colo
+          ? phrases.say('facility.colo_quote', {})
+          : '',
   ];
   return parts.filter(Boolean).join(' ');
 }
 
 const say1 = (key, scope = {}) => phrases.say(key, scope);
 
+/** The route tops (the best candidate per route) in words, once deriveContext makes them. */
+function wordTops(tops, c) {
+  for (const x of Object.values(tops)) worded(x, c);
+}
+
 /** Sentences about the shortlist as a whole, for the questions and the screen (schema.json). */
 function withWords(c) {
   for (const x of c.shortlist ?? []) worded(x, c);
   for (const x of c.notConfirmed ?? []) worded(x, c);
-  for (const x of Object.values(c.routeTops ?? {})) worded(x, c);
+  for (const x of c.more ?? []) worded(x, c);
   for (const x of c.havePlans ?? []) worded(x, c);
   for (const leg of c.legs ?? []) worded(leg.candidate, c);
   worded(c.candidate, c);
@@ -255,9 +374,10 @@ function withWords(c) {
       ? list[0].monthlyCost.unknowns
       : null;
   for (const x of list)
-    x.costShort = shared
-      ? phrases.say('cost.about', { amount: money(x.monthlyCost.amount) })
-      : x.cost;
+    x.costShort =
+      shared && !x.monthlyCost.promo
+        ? phrases.say('cost.about', { amount: costFigure(x.monthlyCost) })
+        : x.cost;
   const need = list[0]?.facts?.find((f) => f.key === 'need');
   c.shortlistInfo = {
     count: list.length,
@@ -269,7 +389,7 @@ function withWords(c) {
     marketLine: c.market?.unknown
       ? say1('shortlist.market.unknown')
       : checked
-        ? say1('shortlist.market.us', { checked })
+        ? say1('shortlist.market.us', { checked: dayText(checked) })
         : '',
     haveLine: have.length
       ? say1(haveTotal != null ? 'shortlist.have' : 'shortlist.have_unknown', {
@@ -292,9 +412,444 @@ function withWords(c) {
           ),
         })
       : '',
+    // How the shortlist is ordered, in words (rail's note above the list).
+    orderNote: orderNote(c, list),
+    moreLine: moreWords(c, list),
+    // Options priced only from models.dev community data: listed last, as their own group (D-4).
+    communityMore: (c.more ?? []).filter(isCommunity).length,
+    // Free plans that fall behind paid ones at the use stated: why none is first (rail's note).
+    // Only free plans whose limits are unknown or likely past fall behind; one whose published
+    // limit covers the use ranks with the plans that fit (providers.js planFit, D-2).
+    freeLine:
+      c.route === 'assistant_app' &&
+      list[0]?.fit?.band &&
+      list[0].fit.band !== 'light' &&
+      !list.some((x) => x.free) &&
+      c.more?.some((x) => x.free && x.fit?.limit !== 'within')
+        ? say1('shortlist.free_after', { n: list[0].fit.messagesPerDay })
+        : '',
     ...phase3Words(c),
+    ...planCardWords(c),
   };
+  const head = costHeadline(c);
+  // The headline speed (providers.js) and the headline cost, side by side on one object.
+  if (head) c.headline = { ...(c.headline ?? {}), ...head };
   return c;
+}
+
+/**
+ * A chosen app plan's own card lines (D-5): `seatsLine`, the seats it bills × the price a seat on
+ * each billing the vendor publishes, with the month and the year; `quoteLine`, how to get a price
+ * the vendor gives only on request (its sales team, from the page the start link opens). Empty
+ * for anything that is not a plan.
+ */
+function planCardWords(c) {
+  const x = c.candidate;
+  if (x?.kind !== 'plan' || x.free) return { seatsLine: '', quoteLine: '' };
+  const seats = Number(c.scenario?.seats) || null;
+  const mc = x.monthlyCost ?? {};
+  const per = x.perSeat ? 'seat' : 'subscription';
+  // Each term leads with what it bills ("10 seats billed monthly, …"): the row's short value is
+  // its first clause, so the seat count shows on the plan, not the billing alone (D-2).
+  const term = (t) => {
+    const units = (t.value > 0 ? Math.round(t.amount / t.value) : null) ?? seats ?? 1;
+    return say1('plan.card.term', {
+      count: `${units.toLocaleString('en-US')} ${units === 1 ? per : `${per}s`}`,
+      label: t.label,
+      units,
+      per,
+      price: money(t.value),
+      month: money(t.amount),
+      year: money(Math.round(t.amount * 1200) / 100),
+      promo: t.promoText ? `, ${t.promoText}` : '',
+    });
+  };
+  const terms = mc.terms ?? [];
+  const seatsLine = terms.length
+    ? say1('plan.card.seats', { terms: terms.map(term).join('; ') })
+    : mc.amount == null && seats
+      ? say1('plan.card.seats_unpriced', { seats })
+      : '';
+  const host = hostOf(x.start?.url);
+  const quoteLine =
+    x.salesLed && mc.amount == null && host
+      ? say1(seats ? 'plan.card.quote_seats' : 'plan.card.quote', {
+          vendor: x.vendor ?? x.title,
+          seats,
+          host,
+        })
+      : '';
+  return { seatsLine, quoteLine };
+}
+
+/** An option priced only from models.dev community data (offers/models-dev.js), not a vendor page. */
+const isCommunity = (x) => x?.origin === 'models.dev';
+
+/**
+ * The options under More, counted: those priced from vendor pages, then those priced only from
+ * community data, named apart (D-4: they are not among the API models the cloud counts).
+ */
+function moreWords(c, list) {
+  const more = c.more ?? [];
+  if (!more.length) return '';
+  const community = more.filter(isCommunity).length;
+  const vendor = more.length - community;
+  return [
+    vendor
+      ? say1(
+          list[0]?.kind === 'endpoint'
+            ? 'shortlist.more_line_providers'
+            : c.route === 'assistant_app'
+              ? 'shortlist.more_line_plans'
+              : 'shortlist.more_line',
+          { n: vendor },
+        )
+      : '',
+    community
+      ? say1(
+          list[0]?.kind === 'endpoint'
+            ? 'shortlist.more_community_providers'
+            : 'shortlist.more_community',
+          {
+            n: community,
+          },
+        )
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** An estimate rounded (approx), a published fee as published (D-7). */
+const figureOf = (amount, estimate) => (estimate ? approx(amount, 'USD') : money(amount));
+/** What a price up front leaves unpriced: a card-only price ('gpu', 'gpus') the rest of the computer. */
+const restOf = (scope) => (scope === 'gpu' || scope === 'gpus' ? 'computer' : null);
+
+/**
+ * The plan's cost as one headline that every surface says the same way (D-1): what is paid once
+ * (the hardware bought) and what each month costs, a month that is energy alone named as energy,
+ * never as "the cost", and what is not counted named. `text` for the plan's Cost row and the
+ * reply ("$229,000 up front for 33 nodes + about $1,250 a month for energy, not counting …"),
+ * `spoken` for the voice (no brackets, at most two figures), `short` for a pill ("$229,000 +
+ * $1,250+/mo energy"), and the figures it adds (`upfront`, `monthly`, `energy`). null before the
+ * plan has a cost to state.
+ */
+function costHeadline(c) {
+  const x = c.candidate;
+  // What is bought up front: a server to buy, the machine of a local plan, a split's own hardware.
+  let up = null;
+  // The month: its cost, whether it is all energy, and what it leaves out.
+  let month = null;
+  if (c.route === 'hybrid') {
+    const t = c.hybridTotal;
+    if (!t || t.blocked) return null;
+    const u = t.upfront;
+    if (u)
+      up = {
+        amount: u.amount,
+        figure: u.amount == null ? null : `${money(u.amount)}${u.partial ? '+' : ''}`,
+        // What the sum covers: whole computers, or the graphics cards alone, the rest of those
+        // computers then named as unknown (D-2).
+        what: say1(
+          u.cover && phrases.has(`cost.headline.what.${u.cover}`)
+            ? `cost.headline.what.${u.cover}`
+            : 'cost.headline.what.onsite',
+        ),
+        rest: restOf(u.cover),
+        scope: u.cover,
+      };
+    if (t.amount != null)
+      month = {
+        amount: t.amount,
+        figure: figureOf(t.amount, t.estimate),
+        estimate: Boolean(t.estimate),
+        partial: Boolean(t.partial || t.unknowns?.length),
+        energy: t.energy != null && Math.abs(t.energy - t.amount) < 0.005 ? 'all' : t.energy,
+      };
+    const text = c.shortlistInfo?.totalLine;
+    return text ? { ...headlineWords(up, month, null), text } : null;
+  }
+  if (x?.kind === 'system') {
+    const u = x.upfront;
+    if (u)
+      up = {
+        amount: u.amount,
+        figure: u.amount == null ? null : upfrontFigure(u),
+        // A store's price read on a day: rounded, said "about", with that day (D-4).
+        about: u.amount != null && Boolean(u.asOf),
+        asOf: asOfText(u),
+        what: u.nodes ? say1('cost.headline.what.nodes', { nodes: u.nodes }) : '',
+        unknown: u.amount == null ? x.upfrontText : null,
+      };
+    const mc = x.monthlyCost;
+    // The month is energy plus colocation rent at its published range where one fits (D-2): a
+    // range, its parts named.
+    if (mc?.amount != null)
+      month = {
+        amount: mc.total?.low ?? mc.amount,
+        figure: monthRangeFigure(mc) ?? approx(mc.amount, mc.currency ?? 'USD'),
+        estimate: true,
+        partial: Boolean(mc.partial || mc.unknowns?.length),
+        energy: mc.total ? 'rent' : 'all',
+        energyAmount: mc.amount,
+        parts: mc.total
+          ? {
+              energy: approx(mc.amount, mc.currency ?? 'USD'),
+              rent: `${approx(mc.rent.low, 'USD')}–${approx(mc.rent.high, 'USD')}`,
+            }
+          : null,
+        unknowns: unknownWords(mc),
+      };
+    return up || month ? headlineWords(up, month, x.cost) : null;
+  }
+  if (x) {
+    const mc = x.monthlyCost;
+    if (mc?.amount == null) return { text: x.cost, spoken: null, short: 'cost unknown' };
+    const est = estimated(mc);
+    const partial = Boolean(mc.partial || mc.unknowns?.length);
+    const fig = costFigure(mc);
+    const per = x.kind === 'rental' ? 'hours' : ['api', 'endpoint'].includes(x.kind) ? 'use' : '';
+    const seats = x.perSeat && c.scenario?.seats > 1 ? c.scenario.seats : null;
+    // What a usage bill's screen cost leaves out is said with it (D-6): the first named unknown,
+    // its note in brackets dropped, and how many more ("reasoning tokens", "… and 2 other costs").
+    const left =
+      partial && per === 'use' ? unknownWords(mc).map((u) => u.replace(/\s*\([^)]*\)/g, '')) : [];
+    const notCounting = left.length
+      ? say1(
+          left.length > 1
+            ? 'cost.headline.spoken.not_counting_more'
+            : 'cost.headline.spoken.not_counting',
+          {
+            what: left[0],
+            more: left.length - 1,
+          },
+        )
+      : '';
+    const paidSaid = [
+      say1(`cost.headline.spoken.month${seats ? '_seats' : per ? `_${per}` : ''}`, {
+        amount: `${est || partial ? 'about ' : ''}${fig}`,
+        seats,
+      }),
+      notCounting,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const short = `${fig}${partial ? '+' : ''}/mo`;
+    // A free tier for it (D-4) is said first, with what it costs in privacy.
+    const ft = mc.freeTier;
+    return {
+      text: x.cost,
+      spoken:
+        mc.amount === 0 && x.kind === 'plan'
+          ? say1('cost.headline.spoken.free')
+          : ft
+            ? say1(`cost.headline.spoken.free_tier${ft.trainsOnPrompts ? '_trains' : ''}`, {
+                paid: paidSaid,
+              })
+            : paidSaid,
+      short: ft ? say1('cost.headline.short.free_tier', { paid: short }) : short,
+      upfront: null,
+      monthly: mc.amount,
+      energy: null,
+    };
+  }
+  // A machine of yours: its price (hwPrice), and its energy where the plan works it out (a server).
+  const p = c.hwPrice;
+  if (!p) return null;
+  up = {
+    amount: p.priceUsd ?? null,
+    figure: p.priceUsd != null ? money(p.priceUsd) : null,
+    what: phrases.has(`cost.headline.what.${p.priceScope}`)
+      ? say1(`cost.headline.what.${p.priceScope}`)
+      : '',
+    unknown: p.priceUsd == null ? say1('price.row', { item: p }) : null,
+    scope: p.priceScope,
+    rest: restOf(p.priceScope),
+  };
+  const fm = c.facility?.monthly;
+  if (fm?.amount != null)
+    month = {
+      amount: fm.amount,
+      figure: approx(fm.amount, 'USD'),
+      estimate: true,
+      partial: Boolean(fm.partial || fm.unknowns?.length),
+      energy: 'all',
+      unknowns: unknownWords(fm),
+    };
+  return headlineWords(up, month, null);
+}
+
+/**
+ * The headline's words from its parts (costHeadline): `up` ({ amount, figure, about, asOf, what,
+ * unknown }) and `month` ({ amount, figure, estimate, partial, energy: 'all' | 'rent' | amount |
+ * null, energyAmount, parts, unknowns }): 'rent' is energy plus colocation rent, a range (D-2).
+ * `monthText` stands for a month that is not energy and is already worded (x.cost).
+ */
+function headlineWords(up, month, monthText) {
+  // A rounded store price says "about" and the day it was read (D-4).
+  const upFigure = up?.figure != null ? `${up.about ? 'about ' : ''}${up.figure}` : null;
+  const upText = up
+    ? upFigure != null
+      ? say1('cost.headline.upfront', {
+          amount: upFigure,
+          what: `${up.what ? ` ${up.what}` : ''}${up.asOf ? ` (${up.asOf})` : ''}`,
+        }) + (up.rest ? ` + ${say1(`cost.headline.rest.${up.rest}`)}` : '')
+      : say1('cost.headline.upfront_unknown', { words: up.unknown ?? say1('upfront.unknown') })
+    : '';
+  // Said with a card-only figure: what it covers, and the unpriced rest as unknown (D-2). A whole
+  // system's price says neither (its nodes are on screen; the voice keeps room for its speed).
+  const restSaid = up?.rest ? say1(`cost.headline.spoken.rest.${up.rest}`) : '';
+  const upWords = {
+    what: restSaid && up.what ? ` ${up.what}` : '',
+    // Mid-sentence ("…, the rest of the computer unknown, and …") and at a clause's end.
+    rest: restSaid ? `, ${restSaid},` : '',
+    restEnd: restSaid ? `; ${restSaid}` : '',
+  };
+  const about = (m) => `${m.estimate ? 'about ' : ''}${m.figure}`;
+  const unknownsKey = (key) => (month.unknowns?.length ? `${key}_partial` : key);
+  const mText = month
+    ? month.energy === 'all'
+      ? say1(unknownsKey('cost.headline.energy'), {
+          amount: about(month),
+          unknowns: month.unknowns ?? [],
+        })
+      : month.energy === 'rent'
+        ? say1(unknownsKey('cost.headline.rent'), {
+            amount: about(month),
+            ...month.parts,
+            unknowns: month.unknowns ?? [],
+          })
+        : (monthText ?? say1('cost.headline.month', { amount: about(month) }))
+    : '';
+  const text = [upText, mText].filter(Boolean).join(' + ');
+  const energy = month?.energy === 'all';
+  const rent = month?.energy === 'rent';
+  const spoken =
+    upFigure != null && month
+      ? say1(
+          energy
+            ? 'cost.headline.spoken.upfront_energy'
+            : rent
+              ? 'cost.headline.spoken.upfront_rent'
+              : 'cost.headline.spoken.upfront_month',
+          {
+            upfront: upFigure.replace(/\+$/, ''),
+            ...upWords,
+            // A range is two figures: the voice says where it starts, the screen the range (a
+            // result line says at most three numbers, speech.js MAX_RESULT_NUMBERS).
+            amount: rent ? `from ${approx(month.amount, 'USD')}` : about(month),
+          },
+        )
+      : upFigure != null
+        ? say1(
+            phrases.has(`cost.headline.spoken.lists.${up.scope}`)
+              ? `cost.headline.spoken.lists.${up.scope}`
+              : 'cost.headline.spoken.upfront',
+            { amount: upFigure.replace(/\+$/, ''), ...upWords },
+          )
+        : month
+          ? say1(
+              energy
+                ? 'cost.headline.spoken.energy'
+                : rent
+                  ? 'cost.headline.spoken.rent'
+                  : 'cost.headline.spoken.month',
+              { amount: about(month) },
+            )
+          : null;
+  const plus = month?.partial ? '+' : '';
+  const tail = energy ? ' energy' : rent ? ' with rent' : '';
+  // A card-only price says so even in a pill ("$1,198 cards + $79/mo energy").
+  const cards = up?.rest ? (up.scope === 'gpu' ? ' card' : ' cards') : '';
+  const short =
+    up?.figure != null && month
+      ? `${up.figure}${cards} + ${month.figure}${plus}/mo${tail}`
+      : up?.figure != null
+        ? `${up.figure}${cards} up front`
+        : month
+          ? `${month.figure}${plus}/mo${tail}`
+          : 'cost unknown';
+  return {
+    text,
+    spoken,
+    short,
+    upfront: up?.amount ?? null,
+    monthly: month?.amount ?? null,
+    energy: energy
+      ? (month?.amount ?? null)
+      : rent
+        ? (month.energyAmount ?? null)
+        : typeof month?.energy === 'number'
+          ? month.energy
+          : null,
+  };
+}
+
+/**
+ * The API shortlist's order (providers.js apiRanked): the picks and the benchmark they compare,
+ * or by cost when no benchmark is shared. The providers' (hostedRanked): speed and price picks,
+ * where speed and prices come from, and the model's own score once, as it is the same on each.
+ * Null for other routes (the rail words theirs).
+ */
+function orderNote(c, list) {
+  if (list[0]?.kind === 'endpoint') {
+    const q = list[0].quality;
+    const words = { task: q?.task.label.toLowerCase(), model: c.model?.name ?? 'this model' };
+    const measured = list.some((x) => x.facts?.some((f) => f.key === 'tps'));
+    // One measured provider is compared with none (providers.js namePick): never "fastest"; nor
+    // is one whose readings overlap another's (D-6).
+    const one = list.some((x) => x.pickOf?.only_measured != null);
+    const fastest = list.some((x) => x.pickOf?.fastest != null);
+    return [
+      say1(
+        one
+          ? 'shortlist.order.endpoint_one'
+          : !measured
+            ? 'shortlist.order.endpoint_unmeasured'
+            : fastest
+              ? 'shortlist.order.endpoint'
+              : 'shortlist.order.endpoint_overlap',
+      ),
+      q?.score
+        ? say1('shortlist.order.endpoint_score', {
+            ...words,
+            score: q.score.text,
+            bench: q.score.vendor
+              ? say1('shortlist.bench_vendor', { name: q.score.name })
+              : q.score.name,
+          })
+        : q
+          ? say1('shortlist.order.endpoint_unscored', words)
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (list[0]?.kind !== 'api') return null;
+  const b = c.rankBench;
+  const task = c.task?.label.toLowerCase();
+  if (!task) return say1('shortlist.order.api_cost');
+  if (!b) return say1('shortlist.order.api_unscored', { task });
+  return say1('shortlist.order.api', {
+    task,
+    bench: b.vendor ? say1('shortlist.bench_vendor', { name: b.name }) : b.name,
+  });
+}
+
+/** The evidence in words: what is missing, what needs a signature, and where the questions are. */
+function evidenceWords(ev, open, unsigned, checklistKey) {
+  return [
+    open.length ? say1('evidence.missing', { what: reqList(open) }) : '',
+    unsigned.length ? say1('evidence.unsigned', { what: reqList(unsigned) }) : '',
+    ev.checklist.length
+      ? say1(checklistKey, {
+          count: ev.checklist.length,
+          title: say1('evidence.questions_title', { count: ev.checklist.length }),
+        })
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**
@@ -324,11 +879,16 @@ function phase3Words(c) {
       : '',
     notConfirmedLine: apart.length
       ? say1('shortlist.not_confirmed', {
-          items: apart.map((x) =>
-            x.unresolvedText
-              ? say1('shortlist.not_confirmed_item', { title: x.title, what: x.unresolvedText })
-              : x.title,
-          ),
+          items: [
+            ...apart
+              .slice(0, 3)
+              .map((x) =>
+                x.unresolvedText
+                  ? say1('shortlist.not_confirmed_item', { title: x.title, what: x.unresolvedText })
+                  : x.title,
+              ),
+            ...(apart.length > 3 ? [say1('shortlist.more_count', { n: apart.length - 3 })] : []),
+          ],
         })
       : '',
     // A rental states nothing about training: under the no-training rule none is confirmed.
@@ -337,20 +897,15 @@ function phase3Words(c) {
         ? say1('shortlist.rental_training')
         : '',
     missingCount: missing.length,
-    evidenceLine: ev
-      ? [
-          open.length ? say1('evidence.missing', { what: reqList(open) }) : '',
-          unsigned.length ? say1('evidence.unsigned', { what: reqList(unsigned) }) : '',
-          ev.checklist.length ? say1('evidence.checklist', { count: ev.checklist.length }) : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : '',
+    // On the evidence panel itself its questions are on screen; anywhere else the reply names the
+    // link that opens them (rail.js foot, titled 'evidence.questions_title'), never "on screen".
+    evidenceLine: ev ? evidenceWords(ev, open, unsigned, 'evidence.checklist') : '',
+    evidenceTapLine: ev ? evidenceWords(ev, open, unsigned, 'evidence.checklist_tap') : '',
     licenseLine:
       c.license && c.load?.peakStreams != null
         ? say1('license.line', {
             seats: c.license.seats,
-            peak: c.load.peakStreams,
+            peak: ofYours(c, 'peakConcurrency', c.load.peakStreams),
             amount: c.license.monthly != null ? money(c.license.monthly) : null,
           })
         : '',
@@ -367,24 +922,144 @@ function phase3Words(c) {
           ),
         })
       : '',
+    // A hybrid leg being picked: its options are priced for its share of the traffic, said so in
+    // the sentence that quotes the prices (the caption keeps only that one).
+    ...legShareWords(c),
+    legShareTag: c.legShare ? ` · ${say1('leg.share_tag', { share: c.legShare.share })}` : '',
     totalLine: total
       ? total.amount == null
         ? say1('legs.total_unknown')
         : say1(total.partial ? 'legs.total_partial' : 'legs.total', {
-            amount: money(total.amount),
+            // What the split buys once (its own hardware), before its month (D-1): what the sum
+            // covers, and the rest of the computer as unknown when it is graphics cards alone (D-2).
+            upfront:
+              total.upfront?.amount != null
+                ? `${say1('legs.total_upfront', {
+                    amount: `${money(total.upfront.amount)}${total.upfront.partial ? '+' : ''}`,
+                    what: say1(
+                      phrases.has(`cost.headline.what.${total.upfront.cover}`)
+                        ? `cost.headline.what.${total.upfront.cover}`
+                        : 'cost.headline.what.onsite',
+                    ),
+                  })}${restOf(total.upfront.cover) ? ` + ${say1(`cost.headline.rest.${restOf(total.upfront.cover)}`)}` : ''} + `
+                : '',
+            // A usage bill rounded to 0 is under a cent, not free (only a plan fee of 0 is free).
+            amount:
+              total.amount === 0 &&
+              legs.some((l) => l.monthlyCost.amount === 0 && l.monthlyCost.basisCode !== 'plan')
+                ? 'under $0.01'
+                : figureOf(total.amount, total.estimate),
+            // The part of the month that is energy, named as energy.
+            energy:
+              total.energy == null
+                ? ''
+                : Math.abs(total.energy - total.amount) < 0.005
+                  ? ` ${say1('legs.total_energy_all')}`
+                  : total.amount > 0 && total.energy / total.amount >= 0.95
+                    ? say1('legs.total_energy_most')
+                    : say1('legs.total_energy', { amount: approx(total.energy, 'USD') }),
+            // A leg without a cost is named by its data; a leg whose cost leaves something out
+            // (reasoning tokens, storage) names what, so the sentence never ends "the part for,".
             unknowns: legs
-              .filter((l) => l.monthlyCost.amount == null)
-              .map((l) => say1(`legclass.label.${l.dataClass}`)),
-          })
+              .filter((l) => l.monthlyCost.amount == null || l.monthlyCost.partial)
+              .map((l) => {
+                const data = say1(`legclass.label.${l.dataClass}`);
+                const what = l.monthlyCost.amount == null ? [] : unknownWords(l.monthlyCost);
+                return what.length ? say1('legs.unknown_part', { what, data }) : data;
+              }),
+          }) +
+          (total.promo && total.regular?.amount != null
+            ? ' ' +
+              say1('legs.total_intro', {
+                until: dayText(total.promo.until),
+                regular: money(total.regular.amount),
+              })
+            : '')
       : '',
   };
 }
 
+const unknownWords = (cost) =>
+  (cost?.unknowns ?? []).map((u) => (phrases.has(`unknown.${u}`) ? say1(`unknown.${u}`) : u));
+
+/**
+ * A number the visitor stated, as the part a hybrid leg serves of it ("5 of your 10"), when the
+ * figure is that leg's share; else the figure as it is.
+ */
+function ofYours(c, id, n) {
+  const total = c.values?.[id];
+  return c.legShare && total != null && total !== '' && Number(total) !== n
+    ? say1('leg.of_yours', { n, total: Number(total) })
+    : n;
+}
+
+/**
+ * What the hybrid leg being picked is sized for, as its share of each number the visitor said
+ * that is asked here and applies to that leg's route: a sentence (`legShareLine`), a clause after
+ * a shortlist's subject (`legShareFor`), and the requests a day after the visitor's own figure
+ * (`legShareAt`).
+ */
+function legShareWords(c) {
+  const leg = c.legShare;
+  const none = { legShareLine: '', legShareFor: '', legShareAt: '' };
+  if (!leg) return none;
+  const ids = LEG_SCALED.filter(
+    (id) =>
+      c.values?.[id] != null &&
+      c.values[id] !== '' &&
+      inRouteOf(id, [leg.route]) &&
+      SLOT(id).relevant(c),
+  );
+  if (!ids.length) return none;
+  const n = (id) => legShareOf(c.values[id], leg.share);
+  const parts = ids.map((id) => say1(`leg.share.${id}`, { n: n(id), total: Number(c.values[id]) }));
+  return {
+    legShareLine: say1('leg.share_line', {
+      share: leg.share,
+      route: say1(`route.spoken.${leg.route}`),
+      parts,
+    }),
+    legShareFor: `, ${say1('leg.share_for', { share: leg.share, parts })}`,
+    legShareAt: ids.includes('requestsPerDay')
+      ? ` (${say1('leg.share_at', { share: leg.share, n: n('requestsPerDay') })})`
+      : '',
+  };
+}
+
+/**
+ * In a hybrid, a number every leg serves a share of keeps the visitor's own figure, and each leg
+ * the step applies to shows its share beside it ("100 requests a day · Own server 50 · Model API
+ * 50"). A leg with all the work, or no stated share, adds nothing.
+ */
+function legSharesPill(c, id) {
+  if (c.route !== 'hybrid' || !LEG_SCALED.includes(id)) return null;
+  const said = c.values?.[id];
+  if (said == null || said === '') return null;
+  const legs = (c.legs ?? []).filter(
+    (l) => l.share > 0 && l.share < 100 && inRouteOf(id, [l.route]),
+  );
+  return legs.length
+    ? legs.map((l) =>
+        // One leg's share never breaks across lines ("Own server 70"): a crumb wraps between legs.
+        say1('pill.leg_share', {
+          route: say1(`route.short.${l.route}`),
+          n: legShareOf(said, l.share),
+        }).replace(/ /g, '\u00a0'),
+      )
+    : null;
+}
+
+// `item` and `option` are read when an expression asks for them: a step's scope lists its options
+// only then (slotScope).
 const envOf = (c, scope = {}, changed, changedAny) => ({
   answers: c.values,
   context: c,
-  item: scope.item,
-  option: scope.option,
+  get item() {
+    return scope.item;
+  },
+  get option() {
+    return scope.option;
+  },
   changed,
   changedAny,
 });
@@ -421,12 +1096,19 @@ function buildOptions(spec, c) {
   const out = [];
   for (const source of sources) {
     let items = source.list ?? COLLECTIONS[source.from](c);
-    if (source.orderBy) {
-      const desc = source.orderBy.startsWith('-');
-      const key = source.orderBy.replace(/^-/, '');
-      items = [...items].sort(
-        (a, b) => String(a[key]).localeCompare(String(b[key])) * (desc ? -1 : 1),
-      );
+    // One field ("-created": newest first) or several, comma-separated, each breaking the ties of
+    // the one before; `{ when, text }` alternatives order by route (the hosted model step).
+    const order =
+      typeof source.orderBy === 'string' ? source.orderBy : resolve(source.orderBy, c, envOf(c));
+    if (order) {
+      const keys = order.split(',').map((k) => [k.replace(/^-/, ''), k.startsWith('-') ? -1 : 1]);
+      items = [...items].sort((a, b) => {
+        for (const [key, dir] of keys) {
+          const d = String(a[key]).localeCompare(String(b[key])) * dir;
+          if (d) return d;
+        }
+        return 0;
+      });
     }
     for (const item of items) {
       const fields = source.item ?? item;
@@ -455,24 +1137,61 @@ function buildOptions(spec, c) {
   return out;
 }
 
+/**
+ * A step's words see its options, the one chosen and the suggested one. Each is worked out when
+ * first read: a chip that names the build's model ("{model.short}") rates no other model.
+ */
 function slotScope(slot, c, extra = {}) {
-  const options = slot.kind === 'choice' ? slot.options(c) : [];
-  const selected =
-    options.find((o) => String(o.value) === String(c.values[slot.id])) ??
-    (c.values[slot.id] != null ? slot.option(c, c.values[slot.id]) : undefined);
-  return {
-    ...c,
-    options,
-    // What can be said aloud as choices: only options that can actually be picked.
-    optionsSpoken: options.filter((o) => !o.disabled).map((o) => o.spoken),
-    optionLabels: options.filter((o) => !o.disabled).map((o) => o.label),
-    selected,
-    // The option a `recommend` rule picked, for words that name it ("Here's my pick: …").
-    suggested: options.find((o) => o.recommended && !o.disabled),
-    option: selected,
-    item: selected?.item,
-    ...extra,
+  const once = (make) => {
+    let done = false;
+    let value;
+    return () => {
+      if (!done) {
+        value = make();
+        done = true;
+      }
+      return value;
+    };
   };
+  const options = once(() => (slot.kind === 'choice' ? slot.options(c) : []));
+  const selected = once(
+    () =>
+      options().find((o) => String(o.value) === String(c.values[slot.id])) ??
+      (c.values[slot.id] != null ? slot.option(c, c.values[slot.id]) : undefined),
+  );
+  const lazy = (get) => ({ get, enumerable: true, configurable: true });
+  const scope = { ...c };
+  Object.defineProperties(scope, {
+    options: lazy(options),
+    // What can be said aloud as choices: only options that can actually be picked.
+    optionsSpoken: lazy(
+      once(() =>
+        options()
+          .filter((o) => !o.disabled)
+          .map((o) => o.spoken),
+      ),
+    ),
+    optionLabels: lazy(
+      once(() =>
+        options()
+          .filter((o) => !o.disabled)
+          .map((o) => o.label),
+      ),
+    ),
+    selected: lazy(selected),
+    // The option a `recommend` rule picked, for words that name it ("Here's my pick: …").
+    suggested: lazy(once(() => options().find((o) => o.recommended && !o.disabled))),
+    option: lazy(selected),
+    item: lazy(() => selected()?.item),
+  });
+  for (const [k, value] of Object.entries(extra))
+    Object.defineProperty(scope, k, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  return scope;
 }
 
 function renderItems(slot, sec, c, r, scope) {
@@ -514,12 +1233,10 @@ function renderItems(slot, sec, c, r, scope) {
     more = hidden.map(optionItem);
   }
   if (sec.each) {
-    get(c, sec.each)
-      .slice(0, sec.limit ?? Infinity)
-      .forEach((each, i) => {
-        const s = { ...scope, each };
-        items.push({ key: `${slot.id}-${sec.each}-${i}`, ...resolve(sec.item, s, envOf(c, s)) });
-      });
+    (get(c, sec.each) ?? []).slice(0, sec.limit ?? Infinity).forEach((each, i) => {
+      const s = { ...scope, each };
+      items.push({ key: `${slot.id}-${sec.each}-${i}`, ...resolve(sec.item, s, envOf(c, s)) });
+    });
   }
   // Status is drawn as [tone, text].
   for (const it of [...items, ...more])
@@ -539,7 +1256,12 @@ export function renderSections(slot, specs, c, r, scope) {
     } else if (sec.type === 'summary') {
       const lines = sec.lines
         .filter((l) => l.when === undefined || holds(l.when, envOf(c, scope)))
-        .map((l) => [l.cls, resolve(l.text, scope, envOf(c, scope)), l.size])
+        .map((l) => [
+          l.cls,
+          resolve(l.text, scope, envOf(c, scope)),
+          l.size,
+          ...(l.src ? [lineSources(c, l.src)] : []),
+        ])
         .filter((l) => l[1]);
       out.push({ type: 'summary', key, lines });
     } else {
@@ -552,6 +1274,189 @@ export function renderSections(slot, specs, c, r, scope) {
     }
   });
   return out;
+}
+
+/** A fact's page as a source row: { label, url, checked, status, note }; null without a URL. */
+const sourceRow = (url, extra = {}) =>
+  url
+    ? {
+        label: extra.label ?? null,
+        url,
+        checked: extra.checked ?? null,
+        status: extra.status ?? 'sourced',
+        ...(extra.note ? { note: extra.note } : {}),
+      }
+    : null;
+/** Source rows, one per page and label, in order. */
+const uniqueSources = (rows) => {
+  const seen = new Set();
+  return rows.filter((s) => {
+    const k = s && `${s.url}|${s.label ?? ''}`;
+    if (!s?.url || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+/** A cost's own source rows (offers.js `sources`: rates, prices, tariffs). */
+const costRows = (mc) =>
+  (mc?.sources ?? []).map((s) => sourceRow(s.url, { ...s, label: s.label ?? 'price' }));
+/** A machine price (providers.js machinePrice) as a source row: the maker's page and its date. */
+const priceRow = (p) =>
+  p?.price?.source
+    ? sourceRow(p.price.source, {
+        label: `price: ${p.price.basis ?? 'list price'}`,
+        checked: p.price.checked ?? p.price.date ?? null,
+      })
+    : null;
+/**
+ * The facility bill's pages, each beside the figure it is the source of (D-3): the price per kWh
+ * of each energy line (EIA), the PUE (its own source, the Uptime Institute survey, where it is the
+ * data-centre average), and the colocation rate cards it ranges over.
+ */
+function facilityRows(f) {
+  if (!f) return [];
+  const lines = f.lines ?? [];
+  const energy = lines.filter((l) => l.rateUnit);
+  return [
+    ...energy.map((l) =>
+      sourceRow(l.source, {
+        label: say1('src.row.energy_price', { label: l.label }),
+        checked: l.checked,
+        status: l.status,
+      }),
+    ),
+    ...(f.assumptions ?? [])
+      .filter((a) => a.source)
+      .map((a) => sourceRow(a.source, { label: a.label, checked: a.checked, status: a.status })),
+    ...lines
+      .filter((l) => !energy.includes(l))
+      .flatMap((l) => [
+        sourceRow(l.source, { label: l.label, checked: l.checked, status: l.status }),
+        ...(l.retail?.sources ?? l.sources ?? []).map((s) =>
+          sourceRow(s.url, {
+            label: `colocation: ${s.label}`,
+            checked: s.checked,
+            status: 'sourced',
+          }),
+        ),
+        ...(l.reference?.url
+          ? [
+              sourceRow(l.reference.url, {
+                label: l.reference.citation,
+                checked: l.reference.checked,
+              }),
+            ]
+          : []),
+      ]),
+  ];
+}
+/** How the facility's month is worked out, in words; null before its power is known. */
+function facilityDerived(f) {
+  const rate = f?.lines?.find((l) => l.key === 'it')?.rate;
+  return f?.itKw != null && rate != null
+    ? say1('src.derived.energy', {
+        kw: f.itKw,
+        pue: f.pue,
+        cents: Math.round(rate * 10000) / 100,
+      })
+    : null;
+}
+
+/**
+ * A plan row's sources (D-3), by what the row states (schema `src`): `sources` (the pages its
+ * figures come from, each with its check date) and `derived` (how a figure worked out here is
+ * computed from them). A row with neither says its source is unknown; one worked out here names
+ * its inputs' sources, never "unknown".
+ */
+function lineSources(c, what) {
+  const x = c.candidate;
+  const s = c.scenario ?? {};
+  const out = (rows, derived = null) => ({ sources: uniqueSources(rows), derived });
+  if (what === 'cost') {
+    if (c.route === 'hybrid')
+      return out(
+        (c.legs ?? []).flatMap((l) => [
+          ...costRows(l.monthlyCost),
+          ...costRows(l.candidate?.upfront),
+          ...facilityRows(l.candidate?.facility),
+        ]),
+        say1('src.derived.total'),
+      );
+    if (x?.kind === 'system')
+      return out(
+        [...costRows(x.upfront), ...facilityRows(x.facility ?? c.facility)],
+        [
+          x.upfront?.nodes > 1 && x.upfront.amount != null
+            ? say1('src.derived.nodes', {
+                each: money(x.upfront.amount / x.upfront.nodes),
+                nodes: x.upfront.nodes,
+              })
+            : null,
+          facilityDerived(x.facility ?? c.facility),
+        ]
+          .filter(Boolean)
+          .join(' ') || null,
+      );
+    if (x) {
+      const mc = x.monthlyCost;
+      const derived = !estimated(mc)
+        ? x.perSeat && s.seats > 1
+          ? say1('src.derived.seats', { seats: s.seats })
+          : null
+        : x.kind === 'rental' && s.hoursPerMonth != null
+          ? say1('src.derived.hours', { hours: s.hoursPerMonth })
+          : s.requestsPerDay != null
+            ? say1('src.derived.usage', {
+                requests: s.requestsPerDay,
+                input: s.inputTokens ?? 0,
+                output: s.outputTokens ?? 0,
+              })
+            : null;
+      return out(costRows(mc), derived);
+    }
+    return out([priceRow(c.hwPrice), ...facilityRows(c.facility)], facilityDerived(c.facility));
+  }
+  if (what === 'price') return out([priceRow(c.hwPrice)]);
+  if (what === 'facility') {
+    const f = x?.facility ?? c.facility;
+    return out(facilityRows(f), facilityDerived(f));
+  }
+  if (what === 'load') return out([], say1('src.derived.load'));
+  if (what === 'speed') {
+    const tps = x?.facts?.find((f) => f.key === 'tps' && Number.isFinite(f.value));
+    if (tps?.source && tps.status !== 'estimated')
+      return out([
+        sourceRow(tps.source, { label: 'speed', checked: tps.checked, status: 'measured' }),
+      ]);
+    // A plan or an API that publishes no speed: nothing estimated here, nothing to source.
+    if (x && x.kind !== 'system' && !tps) return out([]);
+    const m = x ? null : c.chosen?.measured;
+    return out(
+      [
+        // An estimate's input page (a rental GPU's memory bandwidth), and a public run beside it.
+        tps?.source
+          ? sourceRow(tps.source, { label: 'bandwidth', checked: tps.checked, status: 'estimated' })
+          : null,
+        m?.source
+          ? sourceRow(m.source, { label: 'a public measurement', checked: m.checked })
+          : null,
+      ],
+      // Your own build has a Formula panel (Advanced); an offer's estimate (a rental, a server to
+      // buy) has none, so its words never send you to one (D-8).
+      x
+        ? say1('src.derived.speed_offer')
+        : phrases.say('src.derived.speed', {}, { detail: c.detail }),
+    );
+  }
+  if (what === 'privacy') return out(privacySources(x?.privacy));
+  // A price on request: the page whose Contact sales asks for a quote (D-5).
+  if (what === 'quote')
+    return out(
+      x?.start?.url
+        ? [sourceRow(x.start.url, { label: say1('plan.card.quote_source'), status: 'sourced' })]
+        : [],
+    );
+  return out([]);
 }
 
 function facts(spec, c, value, slot) {
@@ -718,7 +1623,22 @@ function buildSlot(spec) {
     pill: (c) => {
       if (!spec.pill) return null;
       const scope = slotScope(slot, c);
-      return resolve(spec.pill, scope, envOf(c, scope)) ?? null;
+      const pill = resolve(spec.pill, scope, envOf(c, scope)) ?? null;
+      if (!pill?.label) return pill;
+      // The step chip's words come from one source in both modes: the pill at the plain detail
+      // ("6-bit MLX" whether or not Advanced is on, r10 V-4).
+      const plain =
+        c.detail === CHIP_DETAIL
+          ? pill.label
+          : (resolve(
+              spec.pill,
+              Object.assign(Object.create(scope), { detail: CHIP_DETAIL }),
+              envOf(c, scope),
+            )?.label ?? pill.label);
+      const shares = legSharesPill(c, spec.id);
+      const withShares = (label) =>
+        shares ? say1('pill.leg_shares', { label, legs: shares.join(' · ') }) : label;
+      return { ...pill, label: withShares(pill.label), chip: withShares(plain) };
     },
     render: (c, r) => {
       const scope = slotScope(slot, c, {
@@ -740,7 +1660,10 @@ function buildSlot(spec) {
       const scope = { ...c, item: option?.item, option };
       return resolve(spec.say, scope, envOf(c, scope));
     };
-  /** Resolve an option's side effects ({ when, slot, value }) into actions. */
+  /**
+   * Resolve an option's side effects ({ when, slot, value, assumed }) into actions. `assumed`: the
+   * value is an example for what was said (a gaming PC's card), marked until stated (engine.js).
+   */
   slot.effects = (c, option) =>
     (option.effect ?? [])
       .filter((e) => e.when === undefined || holds(e.when, envOf(c, { item: option.item })))
@@ -748,6 +1671,7 @@ function buildSlot(spec) {
         type: 'set',
         slot: e.slot,
         value: resolve(e.value, { ...c, item: option.item }, envOf(c)),
+        ...(e.assumed ? { assumed: true } : {}),
       }));
   /**
    * The option for a value: a listed one; for a number step any whole number in its range; for a
@@ -776,6 +1700,26 @@ function buildSlot(spec) {
     const n = Number(value);
     if (!Number.isInteger(n) || n < spec.range.min || n > spec.range.max) return undefined;
     return buildOptions({ options: { ...spec.options, list: [{ n }] } }, c)[0];
+  };
+  // A step whose rows are a collection's rows as they are (no `where`, never disabled, the row's
+  // id as the value) offers a value when a row has that id: checking that an answer still stands
+  // then rates no row (COLLECTIONS `ids`).
+  const src = spec.options && !Array.isArray(spec.options) ? spec.options : null;
+  const byId =
+    src?.from &&
+    !src.where &&
+    src.item &&
+    !('disabled' in src.item) &&
+    src.item.value === '{item.id}' &&
+    !spec.multi &&
+    !spec.range;
+  /** Whether `value` is an option of this step in this context, and not disabled. */
+  slot.offers = (c, value) => {
+    const ids = byId && !listed.has(c) ? COLLECTIONS[src.from].ids : null;
+    if (ids) return ids(c).has(String(value));
+    const option =
+      slot.options(c).find((o) => String(o.value) === String(value)) ?? slot.option(c, value);
+    return Boolean(option && !option.disabled);
   };
   return slot;
 }
@@ -857,15 +1801,15 @@ export const onceSay = (id, c) =>
   resolve(CONVERSATION.once.find((x) => x.id === id).say, c, envOf(c));
 
 /**
- * What changed in the build, said out loud after a turn. `changed`: steps of the model in view
- * (and shared steps); `changedAny`: steps changed for any model on the machine.
+ * What changed in the build, said after a turn, as one function per line (the engine works each
+ * out for the screen, and again in spoken words for the one it says). `changed`: steps of the
+ * model in view (and shared steps); `changedAny`: steps changed for any model on the machine.
  */
 export function consequences(c, changed, changedAny = changed) {
   const env = envOf(c, {}, changed, changedAny);
   return schema.consequences
     .filter((x) => holds(x.when, env))
-    .map((x) => resolve(x.say, c, env))
-    .filter(Boolean);
+    .map((x) => () => resolve(x.say, c, env));
 }
 
 // ---------- explanations (knowledge.json, numbers from knowledge.js) ----------
@@ -1072,7 +2016,10 @@ export function explainView(id, c, { step = null } = {}) {
       .map(entryOf)
       .filter(Boolean)
       .map((x) => ({ id: x.id, title: x.title })),
-    sources: e.sources.map((s) => ({ ...s, checkedText: ui('checked', s) })),
+    sources: e.sources.map((s) => ({
+      ...s,
+      checkedText: ui('checked', { checked: dayText(s.checked) }),
+    })),
   };
 }
 

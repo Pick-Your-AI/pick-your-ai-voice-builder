@@ -4,9 +4,12 @@
 // Unknown speed shows a dashed "?" dial, never a guess. Shared formatters and the speed bands
 // are exported for the capacity map (capacity-map.js).
 import catalog from './catalog.json' with { type: 'json' };
-import { capacityOf } from './capacity.js';
 import { phrases } from './domain.js';
-import { aloneSpeedOf, cannotRun } from './providers.js';
+import { mixFiguresOf } from './providers.js';
+import { UNKNOWN_CODES, fitVerdict, usableGb } from './verdict.js';
+import { termHtml, termify } from './terms.js';
+import { dayText } from './offers/sources.js';
+import { fmtGb, fmtTps, usd } from './units.js';
 
 const A = catalog.assumptions;
 const NS = 'http://www.w3.org/2000/svg';
@@ -15,58 +18,15 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 export const NB = '\u00a0';
 
 /**
- * The one headline speed: one conversation at its start. `result` is capacityOf() for `input`,
- * whose per-stream figures have every asked session active; with more than one session this
- * swaps in the single-conversation speed (and its full-window speed), keeping the all-active
- * figure as `loadedTps`. Memory, totals and the verdict stay those of the sized build. Every
- * surface that quotes "at the start" takes it from here. A build that cannot serve its asked
- * sessions keeps its failed verdict and has no running speed: one conversation alone is only
- * `aloneTps` / `aloneSpeed`, said as "alone" wherever it is shown.
- */
-export function withStartSpeed(result, input) {
-  if (cannotRun(result)) {
-    const alone = aloneSpeedOf(input);
-    return {
-      ...result,
-      perStreamTps: null,
-      aggregateTps: null,
-      speed: null,
-      aloneTps: alone?.tps ?? null,
-      aloneSpeed: alone ? { full: alone.full, fullTokens: input.contextTokens ?? null } : null,
-    };
-  }
-  if (!result?.fits || !(Number(input.concurrency) > 1)) return result;
-  const solo = capacityOf({ ...input, concurrency: 1 });
-  return {
-    ...result,
-    loadedTps: result.perStreamTps,
-    perStreamTps: solo.perStreamTps ?? null,
-    speed: solo.speed ?? null,
-  };
-}
-
-/**
  * With several models on the machine (or users stated), the model in view as the load model sees
- * it (load.js): the headline speed (one conversation at its start, as everywhere), its per-user
- * speed at busy times (the percentile, labelled beside it), the whole machine's memory, and what
- * limits it, as the fields of a capacityOf() result, with a label naming the workload. null when
- * the build has no mix or the model in view is not ready. The speedometer and the comparison both
- * read it, so they show the same workload.
+ * it: the mix's figures (providers.js mixFiguresOf, the context's own `figures`) with an invalid
+ * mix worded, and the member's label. null when the build has no mix or the model in view is not
+ * ready.
  */
 export function mixGauge(c) {
-  const d = c.deployments?.find((m) => m.focused);
-  if (!c.mix || !d?.ready) return null;
-  const m = c.mix.machine;
-  const fits = c.mixFit === 'yes' || c.mixFit === 'swap';
-  // A failed requested-capacity verdict (providers.js requestedFirst) keeps its own code and the
-  // speed of one conversation alone, never the workload's.
-  const failure = c.mix.requestedFailure ?? null;
-  const reason =
-    c.mixFit === 'invalid'
-      ? phrases.say('members.fit.invalid', c)
-      : fits
-        ? null
-        : (c.mix.reason ?? null);
+  const figures = mixFiguresOf(c);
+  if (!figures) return null;
+  const d = c.deployments.find((m) => m.focused);
   const label = [
     d.name,
     `${d.users}${NB}×${NB}${d.profile?.label ?? ''}`.trim(),
@@ -74,70 +34,17 @@ export function mixGauge(c) {
   ]
     .filter(Boolean)
     .join(`${NB}· `);
-  const full = d.startTpsFull ?? null;
   return {
-    result: {
-      fits,
-      reasonCode:
-        c.mixFit === 'no'
-          ? (failure?.code ?? 'too_big')
-          : fits
-            ? null
-            : c.mixUnknown === 'kv'
-              ? 'kv_unknown'
-              : 'speed_unknown',
-      reason,
-      perStreamTps: fits ? (d.startTps ?? null) : null,
-      // What the member in view would run at alone: its own figure, never another member's.
-      aloneTps: d.capacityFailure?.aloneTps ?? null,
-      aloneSpeed:
-        d.capacityFailure?.aloneTps != null
-          ? { full: d.capacityFailure.aloneTpsFull ?? null, fullTokens: d.contextTokens ?? null }
-          : null,
-      // Each user's speed at busy times (load.js percentile): labelled, never the headline.
-      busyTps: fits ? (d.tps ?? null) : null,
-      percentile: c.mix.percentile ?? null,
-      // Busy streams at that percentile and all of them together (load.js).
-      busyStreams: d.result?.streams?.pq ?? null,
-      users: d.users ?? null,
-      aggregateTps: fits ? (d.result?.aggregateTps ?? null) : null,
-      // The rate given at least one active stream: what an idle percentile's zero hides.
-      aggregateTpsBusy: fits ? (d.result?.aggregateTpsBusy ?? null) : null,
-      speed:
-        fits && full != null && d.contextTokens != null
-          ? { full, fullTokens: d.contextTokens }
-          : null,
-      measured: fits ? (d.chosen?.measured ?? null) : null,
-      memory: m
-        ? {
-            capacityGb: c.memoryUse?.capacityGb ?? m.poolGb,
-            poolGb: m.poolGb,
-            usedGb: m.memoryGb.pq,
-            weightsGb: c.mixMemory?.weightsGb ?? null,
-            overheadGb: c.mixMemory?.overheadGb ?? null,
-          }
-        : null,
-      bound: ['bandwidth', 'compute'].includes(d.result?.binding) ? d.result.binding : null,
-      powerW: m?.powerW ?? null,
-      electricityUsdPerHour: m?.electricityUsdPerHour ?? null,
-      machines: m?.machines ?? 1,
-    },
+    result:
+      c.mixFit === 'invalid'
+        ? { ...figures, reason: phrases.say('members.fit.invalid', c) }
+        : figures,
     label,
   };
 }
 
 // ---------- shared: bands and number formats ----------
 
-// Failures that mean "we don't know" rather than "it doesn't fit" (capacity.js reasonCode).
-const UNKNOWN_CODES = new Set([
-  'kv_unknown',
-  'speed_unknown',
-  'ram_unknown',
-  'unknown_model',
-  'unknown_hardware',
-  'unknown_engine',
-  'unknown_recipe',
-]);
 const MEMORY_CODES = new Set(['too_big', 'no_offload', 'concurrency']);
 
 /** Speed band of one estimate: 'none' (does not fit), 'unknown', 'slow', 'usable', 'fast'. */
@@ -158,35 +65,20 @@ export const BAND_LABEL = {
   unknown: 'unknown',
 };
 
-/**
- * The build's memory verdict in plain words (simple mode shows it under the dial): fits, tight
- * (part of it in system RAM, or less than the pick headroom of the usable memory left free),
- * doesn't fit, or unknown. Always an icon and words, never colour alone; an estimate like the dial.
- */
-export function fitVerdict(r) {
-  const band = bandOf(r);
-  if (band === 'none') return { key: 'no', icon: '✕', text: "Doesn't fit" };
-  if (!r?.fits) return { key: 'unknown', icon: '?', text: 'Fit unknown' };
-  const m = r.memory;
-  const room = usableGb(m);
-  if (m?.offloadedGb > 0) return { key: 'tight', icon: '!', text: 'Tight: part in system RAM' };
-  if (room && m?.usedGb != null && m.usedGb > room * (1 - (A.pickHeadroom ?? 0.1)))
-    return { key: 'tight', icon: '!', text: 'Tight: little memory left' };
-  if (m?.usedGb == null) return { key: 'unknown', icon: '?', text: 'Fit unknown' };
-  return { key: 'fits', icon: '✓', text: 'Fits' };
+/** What a speed range is over while unsaid (providers.js buildSpeedSpanOf `over`). */
+function spanWords(over) {
+  const engine = over?.includes('engine');
+  const ram = over?.includes('ram');
+  if (engine && ram) return 'a range over the engines that run it and the RAM sizes offered';
+  return ram
+    ? 'a range over the RAM sizes offered, until yours is said'
+    : 'a range over the engines that run it, until one is chosen';
 }
 
-export function fmtTps(v) {
-  if (v == null || !Number.isFinite(v)) return '?';
-  if (v < 10) return v.toFixed(1);
-  if (v < 1000) return String(Math.round(v));
-  if (v < 1e6) return `${(v / 1000).toFixed(v < 1e4 ? 1 : 0)}K`;
-  return `${(v / 1e6).toFixed(1)}M`;
-}
 /** A measured row as one plain line: "measured 54.7 tok/s with Q4_K_M (source, date)". */
 export function measuredText(mz) {
   const near = measuredNear(mz);
-  return `measured ${fmtMeasured(mz.tps)}${NB}tok/s${near ? ` ${near}` : ''} (${mz.sourceName}${mz.by ? ` ${mz.by}` : ''}${mz.date ? `, ${mz.date}` : ''})`;
+  return `measured ${fmtTps(mz.tps)}${NB}tok/s${near ? ` ${near}` : ''} (${mz.sourceName}${mz.by ? ` ${mz.by}` : ''}${mz.date ? `, ${mz.date}` : ''})`;
 }
 
 const escHtml = (s) =>
@@ -194,8 +86,6 @@ const escHtml = (s) =>
     /[&<>"']/g,
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
   );
-/** A measured speed as printed: one decimal below 100 ("54.7"), whole numbers above. */
-export const fmtMeasured = (v) => (v < 100 ? (Math.round(v * 10) / 10).toString() : fmtTps(v));
 /** What differs between a near measured row and the build (measured.js `differs`). */
 export function measuredNear(mz) {
   const d = new Set(mz.differs ?? []);
@@ -219,16 +109,16 @@ export function measuredHtml(mz) {
   const near = measuredNear(mz);
   const who = `${mz.sourceName}${mz.by ? ` ${mz.by}` : ''}`;
   return (
-    `<span class="meas-k">◆ measured</span> <b>${fmtMeasured(mz.tps)}</b>&nbsp;tok/s` +
+    `<span class="meas-k">◆ measured</span> <b>${fmtTps(mz.tps)}</b>&nbsp;tok/s` +
     (near ? ` <span class="meas-near">${escHtml(near)}</span>` : '') +
-    `&nbsp;· <a href="${escHtml(mz.url)}" target="_blank" rel="noopener noreferrer" aria-label="${escHtml(`${who}, measured run${mz.date ? ` of ${mz.date}` : ''}, opens in a new tab`)}">${escHtml(who)}</a>` +
+    `&nbsp;· <a class="meas-src" href="${escHtml(mz.url)}" target="_blank" rel="noopener noreferrer" aria-label="${escHtml(`${who}, measured run${mz.date ? ` of ${mz.date}` : ''}, opens in a new tab`)}">${escHtml(who)}</a>` +
     (mz.date ? `, <span class="meas-date">${escHtml(mz.date)}</span>` : '')
   );
 }
 /** The same as words, for screen readers and narration-free summaries. */
 export function measuredWords(mz) {
   const near = measuredNear(mz);
-  return `measured ${fmtMeasured(mz.tps)} tokens per second${near ? ` ${near}` : ''} (${mz.sourceName}${mz.date ? `, ${mz.date}` : ''})`;
+  return `measured ${fmtTps(mz.tps)} tokens per second${near ? ` ${near}` : ''} (${mz.sourceName}${mz.date ? `, ${mz.date}` : ''})`;
 }
 
 /** Seconds as said for a first token: "90 ms", "1.4 s". */
@@ -255,10 +145,6 @@ export function ttftText(t) {
   };
 }
 
-export function fmtGb(v) {
-  if (v == null || !Number.isFinite(v)) return '?';
-  return v < 10 ? v.toFixed(1) : String(Math.round(v));
-}
 /**
  * What a build needs in memory, as said beside the reason ("15.3 GB"): weights, engine overhead
  * and the sessions' cache, also where it does not fit (a placement's usedGb stops at what is
@@ -273,16 +159,9 @@ export function neededText(m) {
         ? m.usedGb + (m.offloadedGb ?? 0)
         : null;
   return need != null && Number.isFinite(need)
-    ? `${m.lowerBound ? `at${NB}least${NB}` : ''}${Math.round(need * 10) / 10}${NB}GB`
+    ? `${m.lowerBound ? `at${NB}least${NB}` : ''}${fmtGb(need)}${NB}GB`
     : null;
 }
-/** The memory a model may use: the usable pool when it is smaller than the total, else the total. */
-export function usableGb(m) {
-  const cap = m?.capacityGb;
-  if (!(cap > 0)) return null;
-  return m.poolGb != null && m.poolGb < cap ? m.poolGb : cap;
-}
-
 /** The memory a model may use, said beside a need: "16 GB", or "12 of 16 GB usable". */
 export function roomText(m) {
   const cap = m?.capacityGb;
@@ -298,11 +177,6 @@ export function fmtTokens(t) {
   return t >= 1000 ? `${Math.round(t / 1000)}K` : String(t);
 }
 
-export function fmtUsd(v, digits = 2) {
-  if (v == null || !Number.isFinite(v)) return null;
-  return v < 0.01 ? `$${v.toFixed(3)}` : `$${v.toFixed(digits)}`;
-}
-
 export const BOUND_LABEL = {
   bandwidth: 'memory bandwidth',
   compute: 'compute',
@@ -310,16 +184,22 @@ export const BOUND_LABEL = {
   memory: 'memory',
   host: 'system RAM bandwidth',
   link: 'GPU links (PCIe or NVLink)',
+  layers: 'per-layer overhead',
 };
 
 // ---------- dial geometry ----------
 
 const CX = 110;
-const CY = 92;
+// Room above the ring for "usable min", which stands up and left of its tick, past the ring (V-3):
+// its two lines stay inside the dial's box.
+const CY = 98;
 const R = 70; // tick arc
 const RING = 84; // aggregate ring
 const START = 150; // degrees, SVG convention (0 = right, clockwise)
 const SWEEP = 240;
+// The dial's box: the arc's and the ring's ends at CY + 35, the unit's line under them, its
+// descenders in.
+const DIAL_H = CY + 64;
 const DECADES = 3; // needle: 1 … 1,000 tok/s
 const RING_DECADES = 5; // ring: 1 … 100K tok/s
 
@@ -329,6 +209,10 @@ const angleOf = (f) => START + SWEEP * f;
 const rad = (deg) => (deg * Math.PI) / 180;
 const pt = (deg, r) => [CX + r * Math.cos(rad(deg)), CY + r * Math.sin(rad(deg))];
 const n2 = (x) => Math.round(x * 100) / 100;
+// The aggregate ring ends level with the tick arc's ends: run on to the same angles it would end
+// lower and wider, a circle that reads as cut flat under the dial (V-2).
+const RING_START = 180 - (Math.asin((R * Math.sin(rad(START))) / RING) * 180) / Math.PI;
+const ringAngleOf = (f) => RING_START + (540 - 2 * RING_START) * f;
 /** A small diamond just outside the tick arc at dial fraction `f` (the measured speed). */
 function diamondAt(f) {
   const [x, y] = pt(angleOf(f), R + 7);
@@ -336,9 +220,10 @@ function diamondAt(f) {
   return `M${n2(x)} ${n2(y - s)}L${n2(x + s)} ${n2(y)}L${n2(x)} ${n2(y + s)}L${n2(x - s)} ${n2(y)}Z`;
 }
 
-function arc(f0, f1, r) {
-  const a0 = angleOf(f0);
-  const a1 = angleOf(Math.max(f0 + 1e-4, f1));
+/** The arc of radius `r` from dial fraction `f0` to `f1`, on the needle's angles or the ring's. */
+function arc(f0, f1, r, at = angleOf) {
+  const a0 = at(f0);
+  const a1 = at(Math.max(f0 + 1e-4, f1));
   const [x0, y0] = pt(a0, r);
   const [x1, y1] = pt(a1, r);
   return `M${n2(x0)} ${n2(y0)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${n2(x1)} ${n2(y1)}`;
@@ -354,7 +239,7 @@ function el(name, attrs = {}, parent) {
 /** Static parts of the dial: track, ticks, labels, min-usable marker. */
 function drawFace(svg) {
   el('path', { class: 'spd-track', d: arc(0, 1, R) }, svg);
-  el('path', { class: 'spd-ring-track', d: arc(0, 1, RING) }, svg);
+  el('path', { class: 'spd-ring-track', d: arc(0, 1, RING, ringAngleOf) }, svg);
   const ticks = el('g', { class: 'spd-ticks' }, svg);
   for (let d = 0; d < DECADES; d++) {
     for (let m = 1; m <= 9; m++) {
@@ -376,6 +261,7 @@ function drawFace(svg) {
   const [ex1, ey1] = pt(aEnd, R);
   el('line', { x1: n2(ex0), y1: n2(ey0), x2: n2(ex1), y2: n2(ey1), class: 'is-major' }, ticks);
   label(ticks, aEnd, 1000);
+  placeLabels(svg, TICK_FONT);
 
   // Below the minimum usable speed: a dashed warning band and a marked tick.
   const fMin = fracOf(A.minUsableTps, DECADES);
@@ -384,15 +270,73 @@ function drawFace(svg) {
   const [mx0, my0] = pt(aMin, R + 1);
   const [mx1, my1] = pt(aMin, RING + 5);
   el('line', { class: 'spd-min', x1: n2(mx0), y1: n2(my0), x2: n2(mx1), y2: n2(my1) }, svg);
+  // Named in words on the dial ("usable min" by its 10 tick); its speed is in the meter's text.
+  // Both lines end at a point past the ring on the tick's ray and stand above it: up and left of
+  // that point is further out still, so the words never touch the ring, the arc or a tick (V-3).
   const [tx, ty] = pt(aMin, RING + 9);
-  const t = el('text', { class: 'spd-min-label', x: n2(tx), y: n2(ty), 'text-anchor': 'end' }, svg);
-  t.textContent = 'min';
+  const t = el(
+    'text',
+    { class: 'spd-min-label', x: n2(tx), y: n2(ty - 2), 'text-anchor': 'end' },
+    svg,
+  );
+  el('tspan', { x: n2(tx), dy: '-1em' }, t).textContent = 'usable';
+  el('tspan', { x: n2(tx), dy: '1em' }, t).textContent = 'min';
+  el('title', {}, t).textContent = `Usable minimum: ${A.minUsableTps} tok/s`;
 }
 
+// The tick numbers (gauges.css .spd-ticks text): 12 px, more where the dial is drawn smaller than
+// its viewBox (--spd-k), in JetBrains Mono, whose digits (and K) are 0.6 em wide and 0.73 em tall.
+const TICK_FONT = 12;
+const DIGIT_W = 0.6;
+const DIGIT_H = 0.73;
+// viewBox units between a number's glyphs and its tick (the stroke's half width, 0.7, included)
+const TICK_GAP = 2.7;
+
 function label(g, a, v) {
-  const [x, y] = pt(a, R - 15);
-  const t = el('text', { x: n2(x), y: n2(y + 3), 'text-anchor': 'middle' }, g);
+  const t = el('text', { 'text-anchor': 'middle', 'data-a': a }, g);
   t.textContent = v >= 1000 ? '1K' : String(v);
+}
+
+/**
+ * Each tick number on its tick's ray, as near the tick as its glyphs (at `fs`, its font size in
+ * viewBox units) can stand with a gap to it: the ray leaves the glyphs' box through its side at
+ * the dial's sides, through its top or bottom near its top, so a wide number at the sides stands
+ * further in than one at the top, and none touches its tick (r8 V-3).
+ */
+function placeLabels(svg, fs) {
+  const h = DIGIT_H * fs;
+  for (const t of svg.querySelectorAll('.spd-ticks text')) {
+    const a = rad(Number(t.dataset.a));
+    const w = t.textContent.length * DIGIT_W * fs;
+    const reach = Math.min(w / 2 / Math.abs(Math.cos(a)), h / 2 / Math.abs(Math.sin(a)));
+    const r = R - 8 - TICK_GAP - reach;
+    t.setAttribute('x', n2(CX + r * Math.cos(a)));
+    t.setAttribute('y', n2(CY + r * Math.sin(a) + h / 2));
+  }
+}
+
+// The words under the hub: the needle turns from START to START + SWEEP, so under the hub a wedge
+// of 2 × (START − 90)° is never crossed by it, its tail (10 units long) aside. The reading, the
+// band word ("FAST") and the unit stand there, one under the other, never on the needle's way
+// (r10 V-2). Their fonts in JetBrains Mono: digits and capitals 0.73 em tall, ascenders 0.77 em,
+// descenders 0.24 em.
+const READ_Y = CY + 33; // the reading's baseline: its digits' tops clear the needle's tail
+const LINE_GAP = 3; // viewBox units between one line's glyphs and the next's
+const CAP_H = 0.73;
+const ASC_H = 0.77;
+const DESC_H = 0.24;
+
+/**
+ * The band word and the unit under the reading, at `fs`, their font size in viewBox units (gauges
+ * .spd-word, .spd-unit): the dial's box grows when the words grow past its height.
+ */
+function placeLines(svg, fs) {
+  const word = READ_Y + LINE_GAP + CAP_H * fs;
+  const unit = word + LINE_GAP + ASC_H * fs;
+  svg.querySelector('.spd-word').setAttribute('y', n2(word));
+  svg.querySelector('.spd-unit').setAttribute('y', n2(unit));
+  const h = Math.max(DIAL_H, Math.ceil(unit + DESC_H * fs + 1));
+  if (svg.viewBox.baseVal.height !== h) svg.setAttribute('viewBox', `0 0 220 ${h}`);
 }
 
 function needleShape(g) {
@@ -455,6 +399,84 @@ function springs(apply) {
   };
 }
 
+// ---------- a route's option (route-gauge.js) ----------
+
+const KIND_NOUN = { plan: 'plan', api: 'API model', endpoint: 'endpoint', rental: 'rental' };
+/** The dial's words when an option has no speed: an endpoint the router never measured, else
+ * an app plan or an API model whose provider publishes none. */
+const noSpeedWords = (g) =>
+  g.optionKind === 'endpoint' ? 'speed not measured' : 'speed not published';
+const noSpeedText = (g) =>
+  g.optionKind === 'endpoint'
+    ? 'Speed not measured: no Hugging Face router measurement for this endpoint'
+    : `Speed not published: no throughput figure for this ${KIND_NOUN[g.optionKind] ?? 'option'}`;
+const sourceLink = (s) =>
+  s?.url
+    ? `<a href="${escHtml(s.url)}" target="_blank" rel="noopener">${escHtml(s.site ?? s.url)}</a>${s.checked ? `<span class="src-date">, ${escHtml(dayText(s.checked) ?? s.checked)}</span>` : ''}`
+    : '';
+/** Where a route option's speed comes from, as one line with its source link. */
+export function routeSpeedHtml(g) {
+  const s = g.speedSource;
+  if (s.status === 'unpublished') return `<span class="src-k">${escHtml(noSpeedText(g))}</span>`;
+  // An estimate's note names its basis first ("est. from 897 GB/s memory bandwidth; …").
+  const what =
+    s.status === 'measured' ? (s.note ?? 'measured') : (s.note?.split(';')[0] ?? 'estimated');
+  const head = what.charAt(0).toUpperCase() + what.slice(1);
+  return `<span class="src-k" data-how="${s.status}">${escHtml(head)}</span>${s.url ? `${NB}· ${sourceLink(s)}` : ''}`;
+}
+/** A route option's cost beside the gauge: the figure, then where it comes from. Phones show only
+ * the short figure ("$0.52/1M out"), itself the link to its source, so the line stays one line. */
+export function routeCostHtml(c) {
+  const s = c.source;
+  const src = s
+    ? `<span class="cost-src">${NB}· <span class="cost-l">${escHtml(s.label)} </span>${sourceLink(s)}</span>`
+    : '';
+  const short = s
+    ? `<a class="cost-short" href="${escHtml(s.url)}" target="_blank" rel="noopener" title="${escHtml(`${s.label}: ${s.site ?? s.url}${s.checked ? `, ${dayText(s.checked) ?? s.checked}` : ''}`)}">${escHtml(c.short)}</a>`
+    : `<b class="cost-short">${escHtml(c.short)}</b>`;
+  // An unknown cost says "cost unknown" itself.
+  const key = c.amount == null ? '' : '<span class="cost-k">Cost </span>';
+  return `${key}<b class="cost-long">${escHtml(c.text)}</b>${short}${src}`;
+}
+/**
+ * A route option with no published speed: in place of an empty dial, what the rail's rows do not
+ * show, drawn: where the words travel (your device, the vendor, where it keeps them, as its own
+ * facts state it) and what the stated price comes to over a day, a month and a year of use (the
+ * month's price ÷ 365/12 days and × 12; a token rate per thousand tokens and per million), each
+ * with its source (route-gauge.js routeCost `ladder`).
+ */
+export function routeCardHtml(g) {
+  const src = (s) =>
+    s?.url
+      ? `<span class="spd-card-src"><a href="${escHtml(s.url)}" target="_blank" rel="noopener">${escHtml(s.site ?? s.url)}</a>${s.checked ? `<span class="spd-card-date">checked ${escHtml(dayText(s.checked) ?? s.checked)}</span>` : ''}</span>`
+      : '';
+  const row = (k, v) => `<div class="spd-card-r"><dt>${k}</dt><dd>${v}</dd></div>`;
+  const stop = (words, known = true) =>
+    `<li class="spd-path-n"${known ? '' : ' data-unknown'}>${escHtml(words)}</li>`;
+  const path =
+    `<ol class="spd-path">${stop(g.optionKind === 'plan' ? 'You, in the app' : 'Your code')}` +
+    `${stop(g.vendor ?? 'the vendor')}` +
+    `${g.where ? stop(`kept: ${g.where.text}`) : stop('kept: location not stated', false)}</ol>` +
+    src(g.where?.source);
+  const c = g.cost;
+  // The steps as route-gauge.js works them out (one day count, estimates rounded, units.js).
+  const step = (s) => `<li class="spd-ladder-n"><b>${escHtml(s.text)}</b> ${escHtml(s.per)}</li>`;
+  const ladder =
+    c.amount == null || !c.ladder?.length
+      ? `<span class="spd-card-unk">${escHtml(c.text)}</span>`
+      : `<ol class="spd-ladder">${c.ladder.map(step).join('')}</ol>`;
+  // "Where / your words go": the label breaks after its question word, never after "your".
+  return row('Where your\u00a0words\u00a0go', path) + row('Over time', `${ladder}${src(c.source)}`);
+}
+/** The dial's caption in parts ("RTX 5090", "llama.cpp", "32K × 1"): a line breaks between two
+ *  parts and never ends on a separator (gauges.css). */
+const labelHtml = (label) =>
+  `<span class="spd-lw">${String(label)
+    .split(/\s·\s/)
+    .filter(Boolean)
+    .map((p) => `<span class="spd-lp">${escHtml(p)}</span>`)
+    .join('')}</span>`;
+
 // ---------- speedometer ----------
 
 /**
@@ -491,14 +513,43 @@ export function createSpeedometer(host) {
   meas.className = 'spd-meas vb-adv';
   meas.hidden = true;
   verdict.after(meas);
+  // A route's option (route-gauge.js): where its speed comes from and what it costs, each with
+  // its source link, outside the meter for the same reason.
+  const src = document.createElement('p');
+  src.className = 'spd-src';
+  src.hidden = true;
+  meas.after(src);
+  const cost = document.createElement('p');
+  cost.className = 'spd-cost';
+  cost.hidden = true;
+  src.after(cost);
+  // A route option with no published speed (routeCardHtml): its card stands where the dial was.
+  const card = document.createElement('dl');
+  card.className = 'spd-card';
+  card.hidden = true;
+  root.after(card);
 
+  // The whole dial and its words inside the box (ui-walk gauge): the unit sits under the arc's
+  // ends, clear of them, never on the line between them.
   const svg = el('svg', {
-    viewBox: '0 0 220 142',
+    viewBox: `0 0 220 ${DIAL_H}`,
     class: 'spd-svg',
     'aria-hidden': 'true',
     focusable: 'false',
   });
   root.querySelector('.spd-dial').append(svg);
+  // The dial's words stay at least 12 px on screen however small the dial is drawn: --spd-k is
+  // viewBox units per screen px (gauges.css scales its text by it when above 1); the tick numbers
+  // then stand clear of their ticks at that size.
+  new ResizeObserver(([e]) => {
+    const w = e.contentRect.width;
+    if (w <= 0) return;
+    svg.style.setProperty('--spd-k', (220 / w).toFixed(3));
+    const fs = TICK_FONT * Math.max(1, 220 / w);
+    placeLabels(svg, fs);
+    placeLines(svg, fs);
+    clearOfReading();
+  }).observe(svg);
   const defs = el('defs', {}, svg);
   const glow = el(
     'filter',
@@ -525,9 +576,10 @@ export function createSpeedometer(host) {
   const value = el('path', { class: 'spd-value', filter: glowUrl }, svg);
   const needle = el('g', { class: 'spd-needle-g', filter: glowUrl }, svg);
   needleShape(needle);
-  const big = el('text', { class: 'spd-num', x: CX, y: CY + 30, 'text-anchor': 'middle' }, svg);
-  const unit = el('text', { class: 'spd-unit', x: CX, y: CY + 43, 'text-anchor': 'middle' }, svg);
-  const word = el('text', { class: 'spd-word', x: CX, y: CY - 20, 'text-anchor': 'middle' }, svg);
+  const big = el('text', { class: 'spd-num', x: CX, y: READ_Y, 'text-anchor': 'middle' }, svg);
+  const unit = el('text', { class: 'spd-unit', x: CX, 'text-anchor': 'middle' }, svg);
+  const word = el('text', { class: 'spd-word', x: CX, 'text-anchor': 'middle' }, svg);
+  placeLines(svg, TICK_FONT);
 
   const labelEl = root.querySelector('.spd-label');
   const memW = root.querySelector('.spd-mem-w');
@@ -537,6 +589,8 @@ export function createSpeedometer(host) {
   const foot = root.querySelector('.spd-foot');
   const ringText = root.querySelector('.spd-agg');
   const depthText = root.querySelector('.spd-depth');
+  const estTag = root.querySelector('.spd-est');
+  const memRow = root.querySelector('.spd-mem');
 
   // The digits: the estimate (shownTps), the number on screen (null while it shows ? or ✕) and
   // where the last move started. They run from the settled number on screen to the new estimate
@@ -545,13 +599,39 @@ export function createSpeedometer(host) {
   let digits = null;
   let fromTps = null;
   let fromF = 0;
+  // A wide reading (a range, "23.4–25.6") reaches the dial's end numbers: those it would touch
+  // step aside while it shows, so "1" and "1K" never read as part of it (r10 V-2).
+  const READING_GAP = 3; // viewBox units kept between the reading and a tick number
+  let readFor = '';
+  function clearOfReading() {
+    const key = `${big.textContent}|${svg.style.getPropertyValue('--spd-k')}`;
+    if (key === readFor || !svg.isConnected) return;
+    readFor = key;
+    let b;
+    try {
+      b = big.getBBox();
+    } catch {
+      return; // not laid out yet
+    }
+    for (const t of svg.querySelectorAll('.spd-ticks text')) {
+      t.removeAttribute('visibility');
+      if (!b.width) continue;
+      const r = t.getBBox();
+      const near =
+        r.x < b.x + b.width + READING_GAP &&
+        r.x + r.width > b.x - READING_GAP &&
+        r.y < b.y + b.height + READING_GAP &&
+        r.y + r.height > b.y - READING_GAP;
+      if (near) t.setAttribute('visibility', 'hidden');
+    }
+  }
   const spring = springs((s) => {
     const n = s.get('needle');
     const f = n?.x ?? 0;
     needle.setAttribute('transform', `rotate(${n2(angleOf(f))} ${CX} ${CY})`);
     value.setAttribute('d', f > 0.002 ? arc(0, f, R) : '');
     const g = s.get('ring')?.x ?? 0;
-    ring.setAttribute('d', g > 0.002 ? arc(0, g, RING) : '');
+    ring.setAttribute('d', g > 0.002 ? arc(0, g, RING, ringAngleOf) : '');
     if (shownTps != null) {
       const span = (n?.target ?? 0) - fromF;
       const t =
@@ -560,29 +640,65 @@ export function createSpeedometer(host) {
           : 1;
       digits = t > 0.999 ? shownTps : fromTps * (shownTps / fromTps) ** t;
       big.textContent = fmtTps(digits);
+      clearOfReading();
     }
   });
 
-  function update(r, { label = '', concurrency = r?.concurrency ?? null, ttft = null } = {}) {
+  function update(
+    r,
+    { label = '', concurrency = r?.concurrency ?? null, ttft = null, span = null } = {},
+  ) {
+    // A route's option (route-gauge.js): measured, estimated or not published, never a guess.
+    const route = r?.kind === 'route' ? r : null;
+    const how = route?.speedSource.status ?? 'estimated';
     const band = bandOf(r);
     const state = !r ? 'unknown' : band === 'none' ? 'none' : band === 'unknown' ? 'unknown' : 'ok';
     root.dataset.state = state;
     root.dataset.band = band;
-    labelEl.textContent = label;
+    root.dataset.kind = route ? 'route' : 'build';
+    root.dataset.how = how;
+    estTag.textContent =
+      how === 'measured' ? 'measured' : how === 'unpublished' ? 'unknown' : 'est.';
+    labelEl.innerHTML = label ? labelHtml(label) : '';
     labelEl.title = label;
+    memRow.hidden = Boolean(route);
 
     const per = state === 'ok' ? r.perStreamTps : null;
     const agg = state === 'ok' ? r.aggregateTps : null;
+    // Until the engine or the RAM is said, the machine's card reads a range (providers.js
+    // buildSpeedSpanOf): the dial reads the same range, its needle on this build's figure (DEP-5).
+    const spanned =
+      per != null && !route && span && fmtTps(span.min) !== fmtTps(span.max) ? span : null;
+    const perText = spanned
+      ? `${fmtTps(spanned.min)}–${fmtTps(spanned.max)}`
+      : per != null
+        ? fmtTps(per)
+        : null;
+    root.dataset.span = String(Boolean(spanned));
     // A new estimate starts from the number on screen and the needle where it stands.
     fromTps = per != null ? digits : null;
     fromF = spring.at('needle');
-    shownTps = per;
-    if (per == null) {
+    shownTps = spanned ? null : per;
+    if (per == null || spanned) {
       digits = null;
-      big.textContent = state === 'none' ? '✕' : '?';
+      big.textContent = spanned ? perText : state === 'none' ? '✕' : route ? '—' : '?';
     }
+    clearOfReading();
+    // Per session with every asked session busy, or each user at a mix's busy times
+    // (providers.js figuresOf / mixFiguresOf `speedKey` 'many', 'busy').
+    const each = r?.speedKey === 'many' || r?.speedKey === 'busy';
     unit.textContent =
-      per != null ? 'tok/s per stream' : state === 'none' ? "doesn't fit" : 'speed unknown';
+      per != null
+        ? how === 'measured'
+          ? 'tok/s measured'
+          : each
+            ? 'tok/s each'
+            : 'tok/s per stream'
+        : state === 'none'
+          ? "doesn't fit"
+          : route
+            ? noSpeedWords(route)
+            : 'speed unknown';
     word.textContent = state === 'ok' ? BAND_LABEL[band] : '';
     // Several models or users: the busy streams at the percentile; else the sessions asked.
     const streams = r?.busyStreams ?? concurrency;
@@ -604,17 +720,27 @@ export function createSpeedometer(host) {
     const full = per != null ? (r.speed?.full ?? null) : null;
     const filled = r?.speed ? fmtTokens(r.speed.fullTokens) : '';
     const drops = full != null && full < per * 0.99 && fmtTps(full) !== fmtTps(per);
-    range.setAttribute('d', drops ? arc(fracOf(full, DECADES), fracOf(per, DECADES), R + 4) : '');
+    range.setAttribute(
+      'd',
+      spanned
+        ? arc(fracOf(spanned.min, DECADES), fracOf(spanned.max, DECADES), R + 4)
+        : drops
+          ? arc(fracOf(full, DECADES), fracOf(per, DECADES), R + 4)
+          : '',
+    );
     // Each user at busy times (several models or users): labelled beside the headline.
     const busy = per != null && r.busyTps != null ? r.busyTps : null;
     const pct = `p${Math.round((r?.percentile ?? 0.95) * 100)}`;
     depthText.textContent = [
+      spanned ? spanWords(spanned.over) : '',
       drops
         ? `at the start${NB}· ↓${NB}${fmtTps(full)} with ${filled}${NB}filled`
         : per != null && (r.speed || busy != null)
           ? 'at the start of a conversation'
           : '',
       busy != null ? `busy times ${fmtTps(busy)}${NB}per user (${pct})` : '',
+      // One conversation alone, said as that beside the per-session figure.
+      each && r.aloneTps != null ? `one chat alone ${fmtTps(r.aloneTps)}` : '',
     ]
       .filter(Boolean)
       .join(`${NB}· `);
@@ -657,15 +783,21 @@ export function createSpeedometer(host) {
     }
 
     const bits = [];
-    if (state === 'ok' && r.bound) bits.push(`${r.bound}-bound`);
-    if (state === 'ok' && r.confidence === 'low') bits.push('low-confidence estimate');
+    if (state === 'ok' && r.bound) bits.push(`limited by ${BOUND_LABEL[r.bound] ?? r.bound}`);
+    if (state === 'ok' && (r.confidence ?? route?.speedSource.confidence) === 'low')
+      bits.push('low-confidence estimate');
+    // The line under the dial names the basis; the foot adds the rest of the note (the card's
+    // bandwidth source, e.g. "H200 SXM and H200 NVL: 4.8 TB/s").
+    const more = route?.speedSource.note?.split(';').slice(1).join(';').trim();
+    if (more) bits.push(more);
     const kvTip = r?.kvSuggestion;
     if (kvTip?.fullTps?.[1] != null)
       bits.push(`${kvTip.bits}-bit KV cache: ${fmtTps(kvTip.fullTps[1])}${NB}when full`);
     if (state !== 'ok' && r?.reason) bits.push(r.reason);
     if (r?.powerW != null) bits.push(`${Math.round(r.powerW)}${NB}W`);
-    const usd = fmtUsd(r?.electricityUsdPerHour);
-    if (usd) bits.push(`${usd}/h`);
+    const rate = usd(r?.electricityUsdPerHour);
+    // Every running cost names its electricity basis ("home rate", "business rate × PUE 1.52").
+    if (rate) bits.push(`${rate}/h at ${r.electricityBasis ?? 'home rate'}`);
     // Time to first token for the stated prompt (wow6): estimate, and a public run where one exists.
     const first = state === 'ok' && ttft ? ttftText(ttft) : null;
     if (first) bits.push(first.short);
@@ -677,24 +809,56 @@ export function createSpeedometer(host) {
     meas.hidden = !mz;
     measMark.setAttribute('d', mz ? diamondAt(fracOf(mz.tps, DECADES)) : '');
     if (mz) meas.innerHTML = measuredHtml(mz);
+    src.hidden = !route;
+    cost.hidden = !route;
+    // No speed to point at: the card replaces the dial, and holds the cost and its source.
+    const carded = Boolean(route) && how === 'unpublished';
+    root.dataset.card = String(carded);
+    card.hidden = !carded;
+    if (route) {
+      src.innerHTML = routeSpeedHtml(route);
+      cost.innerHTML = routeCostHtml(route.cost);
+      cost.title = route.cost.note;
+    }
+    if (carded) card.innerHTML = routeCardHtml(route);
 
-    // The plain verdict: icon and words (data-fit picks the colour, never alone).
+    // The plain verdict: icon and words; its tone class (t-ok, t-warn, t-bad, t-m) is the one the
+    // result summary's verdict line has (schema.json views.complete), never colour alone.
     const v = fitVerdict(r);
-    verdict.hidden = !r;
+    verdict.hidden = !r || Boolean(route);
     verdict.dataset.fit = v.key;
-    verdict.innerHTML = `<span class="spd-v-ic" aria-hidden="true">${v.icon}</span><span>${v.text}</span><span class="rail-sr"> (estimate)</span>`;
+    verdict.innerHTML = `<span class="spd-v-ic t-${v.tone}" aria-hidden="true">${v.icon}</span><span>${termify(v.text)}</span>`;
     mini.innerHTML =
       per != null
-        ? `<b>${fmtTps(per)}</b>${NB}tok/s <span class="spd-est">est.</span>`
+        ? `<b>${perText}</b>${NB}${termHtml('tok/s', 'tokens_per_second')} ${how === 'measured' ? '<span class="spd-est" data-how="measured">measured</span>' : termHtml('est.', 'estimate', 'spd-est')}`
         : state === 'none'
           ? ''
-          : 'speed unknown';
+          : route
+            ? noSpeedWords(route)
+            : 'speed unknown';
 
     // Text alternative: one sentence with everything the dial shows.
     const say = [];
-    if (state === 'ok') {
+    if (route) {
+      const s = route.speedSource;
+      if (state === 'ok' && how === 'measured')
+        say.push(`${fmtTps(per)} tokens per second (${BAND_LABEL[band]}), ${s.note ?? 'measured'}`);
+      else if (state === 'ok')
+        say.push(
+          `Estimated ${fmtTps(per)} tokens per second per stream (${BAND_LABEL[band]})${s.note ? `, ${s.note}` : ''}`,
+        );
+      else say.push(noSpeedText(route));
+      if (agg != null && many)
+        say.push(`${fmtTps(agg)} tokens per second in total for ${busyWords}`);
+      const price = route.cost;
       say.push(
-        `Estimated ${fmtTps(per)} tokens per second per stream at the start of a conversation (${BAND_LABEL[band]})`,
+        price.amount == null
+          ? price.text
+          : `cost ${price.text}${price.note ? ` (${price.note})` : ''}`,
+      );
+    } else if (state === 'ok') {
+      say.push(
+        `Estimated ${spanned ? `${fmtTps(spanned.min)} to ${fmtTps(spanned.max)}` : fmtTps(per)} tokens per second per stream at the start of a conversation (${BAND_LABEL[band]})${spanned ? `, ${spanWords(spanned.over)}` : ''}`,
       );
       if (drops)
         say.push(`dropping to about ${fmtTps(full)} when a ${filled} conversation is full`);
@@ -722,7 +886,10 @@ export function createSpeedometer(host) {
         String(Math.round(Math.min(per, 10 ** DECADES) * 10) / 10),
       );
       root.setAttribute('aria-valuetext', text);
-      root.setAttribute('aria-label', 'Estimated speed per stream');
+      root.setAttribute(
+        'aria-label',
+        route && how === 'measured' ? 'Measured speed' : 'Estimated speed per stream',
+      );
     } else {
       root.setAttribute('role', 'img');
       for (const a of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'])

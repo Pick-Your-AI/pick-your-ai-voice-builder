@@ -25,6 +25,7 @@ import {
   prompt,
   activeRoutes,
   inRouteOf,
+  routedOf,
 } from './domain.js';
 import {
   MAX_MEMBERS,
@@ -38,7 +39,14 @@ import {
   splitKey,
 } from './group.js';
 import { RIGHT_BOTTOM, RIGHT_TOP, sectionHeight } from './metrics.js';
-import { STEP_TOPICS, entryOf, explainCriteria } from './knowledge.js';
+import catalog from './catalog.json' with { type: 'json' };
+import { entryOf, explainCriteria, stepTopics } from './knowledge.js';
+import { MAX_RESULT_NUMBERS, MAX_WORDS, echoes, numbersIn, voiceOf, wordCount } from './speech.js';
+import { modeOf } from './mode.js';
+import { narrowNext, narrowSay, narrowView, narrowsOffers } from './narrow.js';
+
+/** The kinds of device a visitor can say they have, each with the example machine it stands for. */
+const CATALOG_DEVICES = new Map((catalog.devices ?? []).map((d) => [d.id, d]));
 
 // take: apply a slot answer; asked: same, for the step whose question is on screen (the speaker is
 // most likely answering it, e.g. a bare "Best quality."); hint: highlight only; yes: yes/no intents.
@@ -70,6 +78,7 @@ const PROGRESS = new Set([
   'dropMember',
   'social',
   'goal',
+  'narrow',
 ]);
 
 export const initialState = () => ({
@@ -94,6 +103,12 @@ export const initialState = () => ({
   told: [], // lines said once per conversation (conversation.once)
   assumed: {}, // slot id → the value chosen as an example for a bare name ("a MacBook"), not stated
   declined: {}, // slot id of a member (`recipe@1`) → the preference whose named file was refused there
+  // slot id of a member (`recipe@1`) → the value simple mode filled in as the suggestion (turns.js
+  // defaulting), not chosen by the visitor: re-picked for a new machine (D-7)
+  suggested: {},
+  // steps of a member (`dataClass`, `recipe@1`) the visitor skipped with the rail's Next link
+  // (S-3): not asked, and marked skipped on the step bar, until their chip brings them back
+  skipped: [],
 });
 
 export const detailOf = (state) =>
@@ -113,8 +128,9 @@ const fullValues = (state) =>
   state.full ? embed(state.full, memberOf(state), state.values) : state.values;
 
 /**
- * What conditions may know about the conversation: a newcomer (few technical words so far), and
- * how many turns in a row changed nothing (`stuck`: ask differently; `restart`: offer to start over).
+ * What conditions may know about the conversation: a newcomer (few technical words so far), how
+ * many turns in a row changed nothing (`stuck`: ask differently; `restart`: offer to start over),
+ * and whether the Advanced view is on (`advanced`: the detailed steps instead of presets).
  */
 const talkOf = (state) => {
   const stalled = state.stalled ?? 0;
@@ -126,8 +142,23 @@ const talkOf = (state) => {
     stuck: stalled >= CONVERSATION.stall.rephrase,
     restart: stalled >= CONVERSATION.stall.restart,
     assumed: state.assumed ?? {},
+    // The steps of the member in view still holding simple mode's suggestion (D-7): the machine
+    // list rates each machine with its own suggested version, not this one.
+    suggested: suggestedOf(state),
+    skipped: skippedOf(state),
+    advanced: modeOf(state) === 'advanced',
+    // The route switch this turn's shortlist offers (applyTurn: once per conversation), or null.
+    routeOffer: state.offerNow ?? null,
+    // Whether a "nothing found" reply may offer another route for the whole build: never inside
+    // a split, where a yes would drop the split (phrasebook ask.*.none: {talk.whole|as:offer…}).
+    whole: fullValues(state).route === 'hybrid' ? null : true,
   };
 };
+
+// The shortlists that offer another route (phrasebook offer.set.route.<offer>), and the `told`
+// entry that says one was offered.
+const ROUTE_OFFERS = { apiModel: 'rented_gpu', endpoint: 'rented_gpu.it', rental: 'model_api' };
+const ROUTE_OFFER = 'route_offer';
 
 /** The context of the member the conversation is about: what every step and phrase sees. */
 export const context = (state) =>
@@ -161,9 +192,10 @@ const findOption = (slot, c, value) =>
  * higher `priority` first, then schema order.
  */
 export function frontier(c) {
-  return SLOTS.filter((s) => s.relevant(c) && s.required(c) && s.open(c)).sort(
-    (a, b) => b.priority - a.priority,
-  );
+  const skipped = c.talk?.skipped ?? [];
+  return SLOTS.filter(
+    (s) => s.relevant(c) && s.required(c) && s.open(c) && !skipped.includes(s.id),
+  ).sort((a, b) => b.priority - a.priority);
 }
 
 // ---------- screen planning ----------
@@ -177,10 +209,30 @@ function renderHelpers(state, focused) {
   };
 }
 
+/**
+ * The shortlist's options (apps, APIs, hosted models, rentals, servers) that `values` of step
+ * `slot` name, or null when any is not one: those are compared in the comparison view's offers
+ * columns (compare.js), not in a table on the rail (N-2).
+ */
+function offersOf(c, slot, values) {
+  const all = [...(c.shortlist ?? []), ...(c.more ?? [])];
+  const xs = values.map((v) => all.find((x) => x.action === `set:${slot.id}:${v}`));
+  return xs.length && xs.every(Boolean) ? xs : null;
+}
+// An offer's rows for the spoken comparison: its cost at your use and where your data goes.
+const offerFacts = (x) =>
+  [
+    [phrases.say('compare.offer.cost'), x.cost],
+    [phrases.say('compare.offer.data'), x.privacyText],
+  ]
+    .filter(([, v]) => v)
+    .map(([label, v]) => [label, v, v]);
+
 function factsTable(c, slot, values) {
   const options = values.map((v) => findOption(slot, c, v));
   const cols = options.map((o, i) => o?.label ?? String(values[i]));
-  const facts = values.map((v) => slot.facts(c, v));
+  const offers = offersOf(c, slot, values);
+  const facts = offers ? offers.map(offerFacts) : values.map((v) => slot.facts(c, v));
   const labels = [...new Set(facts.flatMap((f) => f.map((r) => r[0])))];
   const cell = (f, l, i) => f.find((r) => r[0] === l)?.[i];
   return {
@@ -246,7 +298,9 @@ export function viewModel(state) {
       },
     ]);
   }
-  if (state.compare) {
+  // Offers are compared in the comparison view (compare.js follows state.compare), so the rail
+  // keeps its shortlist under it.
+  if (state.compare && !offersOf(c, SLOT(state.compare.slot), state.compare.values)) {
     const slot = SLOT(state.compare.slot);
     const table = factsTable(c, slot, state.compare.values);
     push([
@@ -279,16 +333,25 @@ export function viewModel(state) {
     state.inspect || state.compare ? [] : membersView(c, !open.length && !state.focus);
   if (c.mixPending) push(members);
   const order = [...new Set([state.focus, ...open.map((s) => s.id)].filter(Boolean))];
+  // Simple mode (the rail's rows and one page, rail.js group.simple).
+  const simple = detailOf(state) < 3;
+  let narrowRows = null;
   for (const id of order) {
     const slot = SLOT(id);
     if (!slot.relevant(c)) continue;
-    const secs = slot.render(c, renderHelpers(state, id === state.focus));
+    let secs = slot.render(c, renderHelpers(state, id === state.focus));
+    // Simple mode: a long list narrows instead of paging (narrow.js, S-1).
+    const narrowed = simple
+      ? narrowView(slot, secs, c, state.narrow, id === state.focus && c.values[id] != null)
+      : null;
+    if (narrowed) secs = narrowed.secs;
     if (!secs.length) continue;
     const h = secs.reduce((acc, s) => acc + sectionHeight(s), 0);
     if (displayed.length && used + h > budget) break;
     if (!displayed.length && used + h > budget && (state.inspect || state.compare)) break;
     push(secs);
     displayed.push(id);
+    narrowRows ??= narrowed?.rows ?? null;
   }
   if (!open.length && !state.focus && !state.inspect && !state.compare) push(completeView(c));
   if (!c.mixPending) push(members);
@@ -303,14 +366,32 @@ export function viewModel(state) {
     // The Explain panel (rail.js): a concept at the speaker's detail level with what it means for
     // this build, or the index of concepts; and which steps have a concept behind their ⓘ.
     explain: state.explain ? explainView(state.explain.id, c, { step: open[0]?.id }) : null,
-    topics: STEP_TOPIC_VIEW,
+    topics: stepTopicView(),
     explainOpen: phrases.say('ui.explain.open'),
+    // Simple mode's shortlist rows on screen, when its step narrows them: { slot, keys }.
+    narrow: narrowRows,
+    // Steps skipped with a Next link and still unanswered (S-3): the step bar marks them skipped,
+    // and their chip brings them back.
+    skipped: (c.talk.skipped ?? []).filter((id) => {
+      const s = SLOT(id);
+      return s && s.relevant(c) && s.required(c) && s.open(c);
+    }),
   };
 }
 
-const STEP_TOPIC_VIEW = Object.fromEntries(
-  Object.entries(STEP_TOPICS).map(([slot, id]) => [slot, { id, title: entryOf(id).title }]),
-);
+// The ⓘ concept of each step with its title; none until knowledge.json is in (late-data.js).
+let topicView = null;
+function stepTopicView() {
+  const topics = stepTopics();
+  if (topicView?.of !== topics)
+    topicView = {
+      of: topics,
+      view: Object.fromEntries(
+        Object.entries(topics).map(([slot, id]) => [slot, { id, title: entryOf(id).title }]),
+      ),
+    };
+  return topicView.view;
+}
 
 /**
  * Options the speaker can refer to right now: those of the displayed slots, every option of a
@@ -323,7 +404,9 @@ export function visibleOptions(state, vm, text = '') {
   const out = [];
   const seen = new Set();
   const said = new Set(wordsOf(text).filter((w) => w.length > 2 || /\d/.test(w)));
-  const names = (o) => said.size > 0 && wordsOf(`${o.label} ${o.spoken}`).some((w) => said.has(w));
+  const names = (o) =>
+    said.size > 0 &&
+    wordsOf(`${o.label} ${o.spoken} ${o.item?.spoken ?? ''}`).some((w) => said.has(w));
   const named = new Set(); // keys of the options the utterance names
   // `marked`: options on screen or of an answered step, which the utterance may name (those go
   // first when the list is cut); options of other steps it names are appended as extras.
@@ -1386,13 +1469,25 @@ export function parseAction(state, action) {
   const [slotId, memberName] = String(target ?? '').split('@');
   const member = memberName != null ? memberIndex(memberName) : null;
   const into = member != null && member !== memberOf(state) ? [{ type: 'member', member }] : [];
+  // A tap on a step that holds several answers (must-haves, its nice-to-haves) toggles one: that
+  // step stays on screen until its Next (Done), so a second answer is one more tap.
+  const held = () => {
+    if (!SLOT(slotId)?.multi) return [];
+    const c = context({ ...state, dep: member ?? memberOf(state) });
+    const id = state.focus ?? frontier(c)[0]?.id;
+    return id && SLOT(id)?.multi ? [{ type: 'focus', slot: id }] : [];
+  };
   if (verb === 'set') {
     const slot = SLOT(slotId);
     const opt = findOption(slot, context({ ...state, dep: member ?? memberOf(state) }), raw);
-    return [...into, { type: 'set', slot: slotId, value: opt ? opt.value : raw }];
+    return [...into, { type: 'set', slot: slotId, value: opt ? opt.value : raw }, ...held()];
   }
-  if (verb === 'clear') return [...into, { type: 'clear', slot: slotId }];
+  if (verb === 'clear') return [...into, { type: 'clear', slot: slotId }, ...held()];
   if (verb === 'focus') return [...into, { type: 'focus', slot: slotId }];
+  // "skip:hostedPlan": the rail's Next link to a later step; the open steps before it are skipped.
+  if (verb === 'skip') return [...into, { type: 'skip', slot: slotId }];
+  // "Other … (n)" and the narrowing cards of simple mode's long lists (narrow.js).
+  if (verb === 'narrow') return [{ type: 'narrow', slot: slotId, by: raw || null }];
   if (verb === 'detail') return [{ type: 'detail', delta: Number(slotId) }];
   // "explain:kv_cache" opens a concept in the Explain panel; "explain:index" lists them all.
   if (verb === 'explain')
@@ -1404,6 +1499,90 @@ export function parseAction(state, action) {
 }
 
 // ---------- actions → state ----------
+// The machine's answers, and the steps simple mode suggests for a machine (turns.js DEFAULTED):
+// a suggestion is re-picked when the machine changes, a choice is kept (D-7).
+const MACHINE_SLOTS = ['hw', 'count', 'ram'];
+const REPICKED = ['recipe', 'engine'];
+
+/** The member in view's steps that still hold the suggestion they were filled with: id → value. */
+function suggestedOf(state) {
+  const out = {};
+  const values = lens(state).values;
+  for (const id of REPICKED) {
+    const v = state.suggested?.[keyFor(id, memberOf(state))];
+    if (v != null && String(v) === String(values[id])) out[id] = v;
+  }
+  return out;
+}
+
+/** The member in view's steps the visitor skipped with a Next link (S-3): their ids. */
+function skippedOf(state) {
+  const k = memberOf(state);
+  return (state.skipped ?? [])
+    .filter((key) => keyFor(splitKey(key).id, k) === key)
+    .map((key) => splitKey(key).id);
+}
+
+/**
+ * The suggestions simple mode made (suggestedOf) that stand in the way of `value` for `slot`: the
+ * fewest of them whose clearing lets it be chosen, or null when it is refused anyway. The visitor
+ * never chose those, so a change they block switches them (S-2: "Chat app" with an engine simple
+ * mode picked that has none) rather than being refused. `state` is lensed.
+ */
+function blockersOf(state, slot, value) {
+  const ids = Object.keys(suggestedOf(state));
+  for (const tried of [...ids.map((id) => [id]), ...(ids.length > 1 ? [ids] : [])]) {
+    const values = { ...state.values };
+    for (const id of tried) delete values[id];
+    const opt = findOption(slot, context({ ...state, values }), value);
+    if (opt && !opt.disabled) return tried;
+  }
+  return null;
+}
+
+/**
+ * Whether a tap or a saying of `action` is taken on this screen: a pick whose option is not
+ * refused, or is refused only for a suggestion simple mode made (blockersOf). What the page
+ * suggests saying is always one of these (nav-words.js sayExample).
+ */
+export function accepts(state, action) {
+  const set = parseAction(state, action).find((a) => a.type === 'set');
+  if (!set) return true;
+  const s = lens(state);
+  const slot = SLOT(set.slot);
+  const opt = slot && findOption(slot, context(s), set.value);
+  return Boolean(opt) && (!opt.disabled || blockersOf(s, slot, set.value) != null);
+}
+
+/** The machine's answer this turn changed for the same member (its slot id), or null. */
+function machineChanged(state, next, touched) {
+  if (memberOf(state) !== memberOf(next)) return null;
+  return (
+    MACHINE_SLOTS.find(
+      (id) => touched.has(id) && String(state.values[id]) !== String(next.values[id]),
+    ) ?? null
+  );
+}
+
+/**
+ * The machine changed this turn: a version or engine simple mode suggested for the old machine is
+ * cleared, so the new machine gets its own suggestion (turns.js defaulting fills it in the same
+ * turn, as on the first visit) and its row, Compare, the gauge and the plan show one version. A
+ * version or engine the visitor chose stays (invalidate drops it only if it no longer runs). The
+ * engine suggested before comes back where it still runs (applyTurn, D-11).
+ */
+function repickForMachine(state, next, touched) {
+  if (!machineChanged(state, next, touched)) return;
+  for (const id of REPICKED) {
+    const k = keyFor(id, memberOf(next));
+    const v = next.suggested?.[k];
+    if (touched.has(id) || v == null || String(v) !== String(next.values[id])) continue;
+    delete next.values[id];
+    next.suggested = { ...next.suggested };
+    delete next.suggested[k];
+  }
+}
+
 function invalidate(next, events) {
   for (let pass = 0; pass < 5; pass++) {
     const c = context(next);
@@ -1412,9 +1591,10 @@ function invalidate(next, events) {
       const v = next.values[slot.id];
       // Answers to steps of another route are parked, not dropped: switching back restores them.
       if (v == null || !slot.inRoute(c)) continue;
-      const opt = slot.kind === 'boolean' ? null : findOption(slot, c, v);
+      // Only whether the answer is still offered: a step listed from a collection checks its ids
+      // without rating every row (domain.js `offers`).
       const valid =
-        (slot.relevant(c) || slot.static) && (slot.kind === 'boolean' || (opt && !opt.disabled));
+        (slot.relevant(c) || slot.static) && (slot.kind === 'boolean' || slot.offers(c, v));
       if (!valid) {
         delete next.values[slot.id];
         events.push({ type: 'dropped', slot: slot.id, value: v });
@@ -1615,17 +1795,18 @@ function sharedValue(slot, c, v) {
 
 /**
  * The assumed-hardware marks of a build that still describe its answers: the step's value is the
- * one a bare name stands for. Anything else is a stated answer.
+ * one a bare name stands for, or the example the stated kind of device brings (a gaming PC's card
+ * and RAM). Anything else is a stated answer.
  */
 export function validAssumed(assumed, values) {
   const out = {};
+  const device = values?.device != null ? CATALOG_DEVICES.get(String(values.device)) : null;
   for (const [id, v] of Object.entries(assumed ?? {})) {
     const slot = SLOT(id);
-    if (
-      slot?.assumedWhenBare?.some((x) => String(x.value) === String(v)) &&
-      String(values?.[id]) === String(v)
-    )
-      out[id] = values[id];
+    const example =
+      slot?.assumedWhenBare?.some((x) => String(x.value) === String(v)) ||
+      (device?.[id] != null && String(device[id]) === String(v));
+    if (example && String(values?.[id]) === String(v)) out[id] = values[id];
   }
   return out;
 }
@@ -1679,6 +1860,7 @@ export function applyTurn(state, actions) {
     hints: {},
     notes: state.notes ?? [],
     pending: null, // a "Did you mean …?" only stays open for the next turn
+    offerNow: null, // the route switch offered with this turn's shortlist (ROUTE_OFFERS)
   };
   const events = [];
   // The same action can arrive more than once in a turn (each partial transcript re-reads the
@@ -1696,6 +1878,17 @@ export function applyTurn(state, actions) {
   const touched = new Set(); // slots set this turn, directly or by a side effect
   const deferredClears = [];
   const deferredAliases = []; // "the newest one that fits": resolved once this turn's other answers apply
+  // Steps skipped with the rail's Next link, by member key (S-3); answering one or going back to it
+  // brings it back.
+  const skip = (ids) => {
+    const keys = ids.map((id) => keyFor(id, memberOf(next)));
+    next.skipped = [...new Set([...(next.skipped ?? []), ...keys])];
+    events.push({ type: 'skip', slots: ids });
+  };
+  const unskip = (id) => {
+    const key = keyFor(id, memberOf(next));
+    if (next.skipped?.includes(key)) next.skipped = next.skipped.filter((k) => k !== key);
+  };
 
   const drain = () => {
     while (queue.length) {
@@ -1730,12 +1923,13 @@ export function applyTurn(state, actions) {
           next.pastDeclined = parallel ? pd.slice(0, -1) : [];
           events.push(a);
         } else events.push({ type: 'note', text: phrases.say('reply.nothing_to_undo') });
-        next.focus = next.inspect = next.compare = null;
+        next.focus = next.inspect = next.compare = next.narrow = null;
         navigated = true;
       } else if (a.type === 'set') {
         const slot = SLOT(a.slot);
-        // An option's side effect never overrides what the speaker said explicitly in the same turn.
-        if (a.fromEffect && explicit.has(a.slot)) continue;
+        // An option's side effect never overrides what the speaker said explicitly in the same turn;
+        // a transient option's effect on its own step is that answer (RAM "Not sure": a typical amount).
+        if (a.fromEffect && explicit.has(a.slot) && a.cause !== a.slot) continue;
         if (a.alias !== undefined) {
           deferredAliases.push(a);
           continue;
@@ -1745,12 +1939,45 @@ export function applyTurn(state, actions) {
           events.push({ type: 'invalid', slot: a.slot, value: a.value });
           continue;
         }
+        // The machine changed and simple mode picks the engine again (D-11): the engine the build
+        // had (suggested, the only one, or chosen) stays where it still runs this version here;
+        // where it doesn't, the switch is said, with why.
+        const machine = a.defaulted && a.slot === 'engine' && machineChanged(state, next, touched);
+        const was = machine ? state.values.engine : null;
+        if (was != null && String(was) !== String(a.value)) {
+          const old = findOption(slot, c, was);
+          if (old && !old.disabled) {
+            queue.unshift({ ...a, value: was });
+            continue;
+          }
+          events.push({ type: 'repick', slot: a.slot, was, for: machine, why: old?.disabled });
+        }
         const opt = findOption(slot, c, a.value);
+        // An earlier answer's side effects still waiting in the queue (a pick's model and version)
+        // decide what this answer may be: judge it again once they apply, so an engine picked for
+        // the new version is not refused against the version it replaces.
+        if ((!opt || opt.disabled) && !a.fromEffect && queue.some((x) => x.fromEffect)) {
+          queue.push(a);
+          continue;
+        }
         if (!opt) {
           events.push({ type: 'invalid', slot: a.slot, value: a.value });
           continue;
         }
         if (opt.disabled) {
+          // Refused only for a step simple mode filled in itself: that step is cleared, said so,
+          // and picked again for the new answer (turns.js defaulting), never a dead end (S-2).
+          const blockers = a.fromEffect ? null : blockersOf(next, slot, a.value);
+          if (blockers) {
+            for (const id of blockers) {
+              events.push({ type: 'repick', slot: id, was: next.values[id], for: a.slot });
+              delete next.values[id];
+              next.suggested = { ...next.suggested };
+              delete next.suggested[keyFor(id, memberOf(next))];
+            }
+            queue.unshift(a);
+            continue;
+          }
           events.push({
             type: 'note',
             text: opt.disabled,
@@ -1768,15 +1995,27 @@ export function applyTurn(state, actions) {
           queue.push(
             ...slot.effects(c, opt).map((x) => ({ ...x, fromEffect: true, cause: a.slot })),
           );
-        if (opt.note) events.push({ type: 'note', text: opt.note });
-        if (opt.screenNote) events.push({ type: 'note', text: opt.screenNote, screen: true });
+        // An option's note is information (the rail marks it so).
+        if (opt.note) events.push({ type: 'note', text: opt.note, info: true });
+        if (opt.screenNote)
+          events.push({ type: 'note', text: opt.screenNote, screen: true, info: true });
         if (!opt.transient) {
           next.values[a.slot] = opt.value;
+          // A default is the suggestion for this machine; any other answer is the visitor's (D-7).
+          const sk = keyFor(a.slot, memberOf(next));
+          if (a.defaulted) next.suggested = { ...next.suggested, [sk]: opt.value };
+          else if (next.suggested?.[sk] != null) {
+            next.suggested = { ...next.suggested };
+            delete next.suggested[sk];
+          }
           touched.add(a.slot);
-          // A bare name ("a MacBook") picks an example machine, said so and marked until stated.
+          unskip(a.slot);
+          // A bare name ("a MacBook") picks an example machine, said so and marked until stated;
+          // so does a kind of device (a gaming PC's card and RAM), whose own note says it.
           if (a.assumed) {
             next.assumed = { ...next.assumed, [a.slot]: opt.value };
-            events.push({ type: 'note', text: phrases.say(a.assumed) });
+            if (typeof a.assumed === 'string')
+              events.push({ type: 'note', text: phrases.say(a.assumed), info: true });
           } else if (next.assumed?.[a.slot] != null) {
             next.assumed = { ...next.assumed };
             delete next.assumed[a.slot];
@@ -1807,6 +2046,7 @@ export function applyTurn(state, actions) {
         deferredClears.push(a); // applied after every set and side effect of this turn
       } else if (a.type === 'focus') {
         next.focus = a.slot;
+        unskip(a.slot);
         next.inspect = next.compare = null;
         events.push(a);
         navigated = true;
@@ -1816,12 +2056,35 @@ export function applyTurn(state, actions) {
         events.push(a);
         navigated = true;
       } else if (a.type === 'compare') {
-        next.compare = { slot: a.slot, values: a.values };
+        // Numbered, so the comparison view opens again when the same options are asked again.
+        next.compared = (state.compared ?? 0) + 1;
+        next.compare = { slot: a.slot, values: a.values, n: next.compared };
         next.inspect = null;
         events.push(a);
         navigated = true;
+      } else if (a.type === 'narrow') {
+        next.narrow = narrowNext(next.narrow, a.slot, a.by, narrowsOffers(SLOT(a.slot), c));
+        events.push(a);
+        navigated = true;
       } else if (a.type === 'close') {
+        // Done on a step that takes several answers with none taken (its Next link, "done"): it is
+        // skipped, not asked again (S-3); with answers taken, they are acknowledged.
+        const now = next.focus ?? frontier(c)[0]?.id;
+        const done = !next.inspect && !next.compare && !next.explain && SLOT(now)?.multi;
+        next.narrow = null;
         next.inspect = next.compare = next.focus = next.explain = null;
+        if (done && frontier(context(next)).some((s) => s.id === now)) skip([now]);
+        else if (done && c.values[now] != null && c.values[now] !== '')
+          events.push({ type: 'finished', slot: now });
+        navigated = true;
+      } else if (a.type === 'skip') {
+        // The rail's Next link past the question on screen to a later one (S-3): the open steps
+        // before it are skipped, so the voice, the step bar and the examples follow the screen.
+        const open = frontier(c).map((s) => s.id);
+        const at = open.indexOf(a.slot);
+        if (at > 0) skip(open.slice(0, at));
+        next.narrow = null;
+        next.inspect = next.compare = next.focus = null;
         navigated = true;
       } else if (a.type === 'explain') {
         // The Explain panel shows the concept (or the index of concepts) until closed.
@@ -1910,11 +2173,12 @@ export function applyTurn(state, actions) {
     // An alias that corrects the speaker (a MacBook Pro "with an Ultra chip") says so once.
     const once = `alias:${a.slot}:${a.alias}`;
     if (alias.say && !(next.told ?? []).includes(once)) {
-      events.push({ type: 'note', text: alias.say });
+      events.push({ type: 'note', text: alias.say, info: true });
       next.told = [...(next.told ?? []), once];
     }
   }
   drain();
+  repickForMachine(state, next, touched);
   // Prefer the non-destructive reading: never remove a step that this same turn set.
   for (const a of deferredClears) {
     if (touched.has(a.slot) || next.values[a.slot] == null) continue;
@@ -1993,7 +2257,8 @@ export function applyTurn(state, actions) {
     next.pastDeclined = [...(state.pastDeclined ?? []), state.declined ?? {}].slice(-20);
   }
   // Revisit / inspect / compare views are transient: any decision that changes the build closes them.
-  if (changed && !navigated) next.focus = next.inspect = next.compare = next.explain = null;
+  if (changed && !navigated)
+    next.focus = next.inspect = next.compare = next.explain = next.narrow = null;
   // Loop breaker: turns in a row that changed nothing (no decision, no view, no answer to a
   // question) count up, so the next question can be asked differently (conversation.stall).
   // "Say that again" neither helps nor stalls.
@@ -2005,35 +2270,321 @@ export function applyTurn(state, actions) {
     events.push({ type: 'once', id });
     next.told = [...(next.told ?? []), id];
   }
+  // Another route is offered once per conversation (N-3), with the first shortlist that has an
+  // offer (ROUTE_OFFERS), never inside a split; "say that again" says it again.
+  if (events.length && events.every((e) => e.type === 'repeat'))
+    next.offerNow = state.offerNow ?? null;
+  else if (!(next.told ?? []).includes(ROUTE_OFFER)) {
+    const nc = context(next);
+    const offer = nc.route === 'hybrid' ? null : ROUTE_OFFERS[frontier(nc)[0]?.id];
+    if (offer) {
+      next.offerNow = offer;
+      next.told = [...(next.told ?? []), ROUTE_OFFER];
+    }
+  }
   return { state: next, events, changed };
 }
 
 // ---------- narration ----------
-function speakify(s) {
-  let out = s;
-  for (const [pattern, replacement] of phrases.speech)
-    out = out.replace(new RegExp(pattern, 'g'), replacement);
-  return out.replace(/\s+/g, ' ').trim();
+/**
+ * The turn the words are for (template.js picks a phrase's wording by it): the question on screen
+ * when the turn starts, and the turn's number. Every word of a turn is keyed to it, so what else
+ * was said or worked out first (another render, a speculated turn) never changes the wording.
+ */
+export const momentOf = (state, turn) => ({
+  question: frontier(context(state))[0]?.id ?? '',
+  turn,
+});
+
+/**
+ * The reply for a turn, composed from phrase templates: { text, voice, choices }. `text` is the
+ * reply on screen; `voice` what the voice says of it (speech.js voiceOf: an acknowledgement, one
+ * fact, the question, and the rest kept for "tell me more"); `choices` what it offers to tap. `turn`
+ * is the turn's number (momentOf): the same turn always says the same words. `heard`: the turn was
+ * words to understand; a click that decides nothing (Next) is never "Sorry, I missed that", only
+ * what is now in front.
+ */
+export function narrate(prev, next, events, { turn = 0, heard = true } = {}) {
+  return phrases.within(momentOf(prev, turn), () => replyOf(prev, next, events, heard));
 }
 
 /**
- * The spoken reply for a turn, composed from phrase templates. `seed` makes the wording
- * reproducible (the app passes session id + turn number).
+ * What a panel brought in front with no turn (its Next or Back link) says: its own question, as
+ * narrate's { text, voice }.
  */
-export function narrate(prev, next, events, { seed } = {}) {
-  if (seed != null) phrases.reseed(String(seed));
+export function questionOf(state, slot, { turn = 0 } = {}) {
+  return phrases.within(momentOf(state, turn), () => {
+    const ask = () => (SLOT(slot) ? askOf(SLOT(slot), context(state)) : '');
+    const parts = [
+      { role: 'question', text: ask(), voice: () => phrases.voiced(ask), multi: multiOf(slot) },
+    ];
+    return { text: parts[0].text, voice: voiceOf(parts) };
+  });
+}
+
+/**
+ * What Undo or Redo says (`redo`): the answers it took back or put back, by their spoken names
+ * (at most three), then the question now in front, as narrate's { text, voice }. `from` is the
+ * build before, `to` after.
+ */
+export function historyReply(from, to, { redo = false, turn = 0 } = {}) {
+  return phrases.within(momentOf(to, turn), () => {
+    const a = context(from);
+    const b = context(to);
+    // Undo names what `from` had and `to` lacks; Redo what `to` has that `from` lacked.
+    const [had, has] = redo ? [b, a] : [a, b];
+    const items = SLOTS.filter(
+      (s) =>
+        had.values[s.id] != null &&
+        had.values[s.id] !== false &&
+        String(had.values[s.id]) !== String(has.values[s.id]) &&
+        s.relevant(had),
+    )
+      .map((s) => findOption(s, had, had.values[s.id])?.spoken)
+      .filter(Boolean);
+    const say = (key) => phrases.say(key, { items: items.slice(0, 3) }, { detail: b.detail });
+    const lead = () =>
+      items.length ? say(redo ? 'reply.redone' : 'reply.undone') : say('reply.undo');
+    const open = frontier(b)[0];
+    const ask = () => (open ? askOf(open, b) : '');
+    const parts = [{ role: 'lead', text: lead(), voice: () => phrases.voiced(lead) }];
+    if (open)
+      parts.push({
+        role: 'question',
+        text: ask(),
+        voice: () => phrases.voiced(ask),
+        multi: multiOf(open.id),
+      });
+    return { text: parts.map((p) => p.text).join(' '), voice: voiceOf(parts) };
+  });
+}
+
+/**
+ * A step's question as asked: in a split between two ways, a question for one part says which
+ * part it is for (S-4: "This is for restricted data on your own server. Which model …?"), and one
+ * that every part shares says so (S-2: "This is for both parts. How much will it be used?").
+ */
+function askOf(slot, c) {
+  const question = slot.question?.(c) ?? '';
+  const leg = question ? legOf(slot, c) : null;
+  if (!leg) return question;
+  if (leg.shared)
+    return phrases.say(leg.shared === 2 ? 'ask.leg.both' : 'ask.leg.all', {
+      n: leg.shared,
+      question,
+    });
+  return phrases.say('ask.leg', { item: leg, question }, { detail: c.detail });
+}
+
+// The hosted parts of a split pick their own option (schema `routes`); the local build's steps
+// (the models on the machine, the setups that serve them) are the own-equipment part's.
+const OWN_LEG_ROUTES = new Set(['own_server', 'own_device']);
+const ownLegStep = (id) => isMemberSlot(id) || id === 'solutions';
+/**
+ * The part of a split (context `legs`) step `slot` is asked for, { shared: n } for a step of
+ * n parts' routes at once (the use preset sets each part's numbers), or null.
+ */
+function legOf(slot, c) {
+  if (c.route !== 'hybrid' || !(c.legs?.length >= 2)) return null;
+  const routes = routedOf(slot.id);
+  const parts = routes ? c.legs.filter((l) => routes.includes(l.route)) : [];
+  if (parts.length > 1 && !ownLegStep(slot.id)) return { shared: parts.length };
+  if (parts.length) return parts[0];
+  return ownLegStep(slot.id) ? (c.legs.find((l) => OWN_LEG_ROUTES.has(l.route)) ?? null) : null;
+}
+
+/**
+ * The finished plan in one line for the voice: a summary of its own kind (N-1), in at most
+ * MAX_WORDS words and MAX_RESULT_NUMBERS numbers. An app plan says its price, whether chats train
+ * its models and its limits; an API its cost at your use and its score; a hosted model its cost at
+ * your use and its speed; a rented GPU its hourly and monthly price and its speed; a server to buy
+ * or your own server its speed each with every session busy and its price; a machine of yours its
+ * speed, fit and price. The price is the plan's headline (c.headline, as the band and the plan say
+ * it) when there is one. Each wording that fits is one line, longest first (the voice takes the
+ * longest that leaves room for a cue it owes, speech.js voiceOf); '' when the plan has no such
+ * line (it won't work as asked). The screen keeps the whole written reply.
+ */
+function resultOf(c) {
+  if (c.capacityFailure) return '';
+  const say = (key, scope = {}) => phrases.say(`voice.result.${key}`, { ...c, ...scope });
+  const x = c.candidate;
+  // The option's name as said ("NVIDIA DGX Spark": the voice never says "(128GB)").
+  const name = (x?.spoken ?? x?.title ?? '').replace(/\s*\([^()]*\)/g, '');
+  const own = c.chosen?.tps != null;
+  const headline = c.headline?.spoken || null;
+  const tpsFact = x?.facts?.find((f) => f.key === 'tps' && Number.isFinite(f.value));
+  const tps = x?.figures?.perStreamTps ?? x?.throughput?.perStreamTps ?? tpsFact?.value;
+  const speed = tpsFact
+    ? say(tpsFact.status === 'estimated' ? 'speed.est' : 'speed.measured', { tps })
+    : say('speed.none');
+  const amount = x?.monthlyCost?.amount ?? null;
+  // A cost that depends on the stated use (requests a day): said as at your use.
+  const atUse = () =>
+    headline ??
+    (amount === 0
+      ? say('cost.free')
+      : amount != null
+        ? say('cost.at_use', { usd: amount })
+        : say('cost.unknown'));
+  let wordings;
+  if (c.route === 'hybrid') {
+    const total = c.hybridTotal;
+    const price =
+      headline ??
+      (total?.amount != null
+        ? say(total.partial ? 'price.known' : 'price.together', { usd: total.amount })
+        : '');
+    wordings = [[say('what.hybrid'), price]];
+  } else if (x?.kind === 'plan') {
+    const price =
+      headline ??
+      (amount === 0
+        ? say('cost.free')
+        : amount != null
+          ? say('cost.list', { usd: amount })
+          : say('cost.unknown'));
+    const p = x.privacy;
+    const training =
+      p?.businessNoTraining === true
+        ? 'off'
+        : ['on', 'off', 'user_choice'].includes(p?.trainingDefault)
+          ? p.trainingDefault
+          : 'unknown';
+    // A published "unlimited" (ChatGPT's text chats) is said as the plan page says it, never as
+    // "a numeric limit" (D-2).
+    const caps = x.limits?.caps?.value;
+    const limits =
+      caps != null
+        ? /^unlimited\b/i.test(String(caps))
+          ? 'unlimited'
+          : 'caps'
+        : x.limits?.said?.value
+          ? 'words'
+          : 'none';
+    wordings = [
+      [name, price, say(`training.${training}`), say(`limits.${limits}`, { caps })],
+      [name, price, say(`training.${training}`)],
+      [name, price],
+    ];
+  } else if (x?.kind === 'api') {
+    const s = x.quality?.score;
+    const task = x.quality?.task?.label?.toLowerCase() ?? '';
+    const score = s
+      ? say(s.vendor ? 'score.vendor' : 'score.independent', {
+          score: s.text,
+          // A benchmark as a sentence names it ("LMArena's text leaderboard", N-3).
+          bench: phrases.has(`bench.said.${s.name}`)
+            ? phrases.say(`bench.said.${s.name}`, {})
+            : s.name,
+        })
+      : say(task ? 'score.none' : 'score.none_any', { task });
+    wordings = [
+      [name, atUse(), score],
+      [name, atUse()],
+    ];
+  } else if (x?.kind === 'endpoint') {
+    wordings = [
+      [say('what.endpoint', { provider: x.spoken }), atUse(), speed],
+      [x.spoken, atUse(), speed],
+      [x.spoken, atUse()],
+    ];
+  } else if (x?.kind === 'rental') {
+    const [, n, gpu] = /(\d+)\s*×\s*(.+)$/.exec(x.title) ?? [];
+    const what = gpu
+      ? say(Number(n) === 1 ? 'what.rental_one' : 'what.rental', { n, gpu, vendor: x.vendor })
+      : x.spoken;
+    const monthly = headline ?? (amount != null ? say('cost.at_hours', { usd: amount }) : '');
+    // Its hourly price, then the month at your hours (the headline's words when there is one).
+    const hourly =
+      x.hourly?.amount != null && monthly
+        ? `${say('cost.hour', { hourly: x.hourly.amount })}, ${monthly}`
+        : monthly;
+    wordings = [
+      [what, hourly, speed],
+      [what, monthly, speed],
+      [what, monthly],
+    ];
+  } else if (x?.kind === 'system') {
+    const price =
+      headline ??
+      (x.upfront?.amount != null && amount != null
+        ? say('cost.upfront_month', { upfront: x.upfront.amount, usd: amount })
+        : x.upfront?.amount != null
+          ? say('cost.upfront', { usd: x.upfront.amount })
+          : amount != null
+            ? say('cost.month', { usd: amount })
+            : say('cost.unknown'));
+    const each = Number.isFinite(tps) ? say('speed.each', { tps }) : speed;
+    wordings = [
+      [name, each, price],
+      [name, price],
+    ];
+  } else if (x) {
+    wordings = [[name, speed, atUse()]];
+  } else {
+    if (!own) return '';
+    const what = [say('what.local'), say('what.local_short')];
+    const fit = say(`fit.${c.chosen.fit}`);
+    const own1 = say(c.serverRoute ? 'speed.each' : 'speed.est', { tps: c.chosen.tps });
+    const p = c.hwPrice;
+    const price =
+      headline ??
+      (p?.priceUsd != null ? say(`price.${p.priceScope}`, { usd: p.priceUsd }) : say('price.none'));
+    wordings = [
+      [what[0], own1, fit, price],
+      [what[1], own1, fit, price],
+      [what[1], own1, price],
+      // A server's price says two figures (up front, energy): its speed said shorter, else none.
+      [what[1], say('speed.short', { tps: c.chosen.tps }), price],
+      [what[1], price],
+    ];
+  }
+  return wordings
+    .map(([w, ...rest]) => `${w}: ${rest.filter(Boolean).join('; ')}.`)
+    .filter((l) => wordCount(l) <= MAX_WORDS && numbersIn(l) <= MAX_RESULT_NUMBERS)
+    .join('\n');
+}
+
+/** Whether step `id` takes several answers (the voice then says how to finish, speech.js). */
+const multiOf = (id) => Boolean(SLOT(id)?.multi);
+
+function replyOf(prev, next, events, heard = true) {
   const pc = context(prev);
   const c = context(next);
   const say = (key, scope = {}) => phrases.say(key, { ...c, ...scope }, { detail: c.detail });
+  // The reply's parts in order, each with its role in what the voice says (speech.js voiceOf) and
+  // its words: `make` works them out for the screen now, and `said` for the voice (by default
+  // `make` again, with the voice.* phrases).
   const parts = [];
+  // `own`: more about the part (`multi`: a question that takes several answers).
+  const put = (role, make, said = () => phrases.voiced(make), own = {}) => {
+    const text = make();
+    if (text) parts.push({ role, text, voice: said, ...own });
+  };
+  // A concept explained is said in plain words whatever the screen's level: its spoken wording
+  // (voice.explain.<id>), else its short text; asked why, the build's own reasons first.
+  const explainPart = (id, opts) =>
+    put(
+      'answer',
+      () => explainSay(id, c, opts),
+      opts.why
+        ? undefined
+        : () =>
+            phrases.has(`voice.explain.${id}`)
+              ? phrases.voiced(() => say(`voice.explain.${id}`))
+              : (entryOf(id)?.short ?? ''),
+    );
   // Which model on the machine this turn is about, before what was decided for it.
   for (const e of events) {
     const member = (k) => c.members.find((m) => m.index === k);
-    if (e.type === 'addMember') parts.push(say('reply.member.added', { ordinal: e.member + 1 }));
+    if (e.type === 'addMember')
+      put('lead', () => say('reply.member.added', { ordinal: e.member + 1 }));
     if (e.type === 'member' && member(e.member)?.name)
-      parts.push(say('reply.member.focus', { ordinal: e.member + 1, name: member(e.member).name }));
+      put('lead', () =>
+        say('reply.member.focus', { ordinal: e.member + 1, name: member(e.member).name }),
+      );
     if (e.type === 'dropMember')
-      parts.push(say('reply.member.removed', { name: e.name ?? say('members.new') }));
+      put('lead', () => say('reply.member.removed', { name: e.name ?? say('members.new') }));
   }
   // Acknowledge what was decided, except steps that another answer in this turn made moot, and a
   // preference whose step was chosen in the same turn (the chosen version already says it).
@@ -2045,68 +2596,156 @@ export function narrate(prev, next, events, { seed } = {}) {
   // acknowledged again: an acknowledged answer speaks for them ("writing and emails" also sets what
   // it is for), and an answer that is not kept (a suggested build) is acknowledged by its first.
   const lastSet = new Map(events.filter((e) => e.type === 'set').map((e) => [e.slot, e]));
-  const spoke = new Set();
+  // A step simple mode picked itself, switched for this answer (S-2): said with the answer, in
+  // place of its acknowledgement ("For a chat app, I switched MLX to LM Studio."), and not again
+  // as the only option left.
+  const repicks = events.filter((e) => e.type === 'repick');
+  const repicked = new Set(repicks.map((e) => e.slot));
+  const spoke = new Set(repicks.map((e) => e.for));
+  // Every pick is acknowledged (N-1): an answer that stands for a value of its own step ("not
+  // sure": 32 GB assumed) by its note, below; a step is moot only when another answer of the
+  // same turn made it so, never the one picked alone (a context size that reopens the version).
   const sets = [...lastSet.values()].filter((e) => {
     const keep =
       SLOT(e.slot).ack &&
+      !repicks.some((r) => r.for === e.slot) &&
+      !repicked.has(e.slot) &&
       !(e.cause && SLOT(e.cause).ack && lastSet.has(e.cause)) &&
       !(e.cause && spoke.has(e.cause)) &&
       String(c.values[e.slot]) === String(e.value) &&
       !covered.has(e.slot) &&
-      !(SLOT(e.slot).relevant(pc) && !SLOT(e.slot).relevant(c));
+      !(lastSet.size > 1 && SLOT(e.slot).relevant(pc) && !SLOT(e.slot).relevant(c));
     if (keep && e.cause) spoke.add(e.cause);
     return keep;
   });
-  if (sets.length)
-    parts.push(
-      say('reply.ack', {
-        items: sets.map((e) => findOption(SLOT(e.slot), c, e.value)?.spoken ?? String(e.value)),
-      }),
+  // A step of several answers acknowledges what this turn added ("Okay: audit logs."), not every
+  // answer so far again (its value: the answers, comma-separated).
+  const answersOf = (v) => (v == null || v === '' ? [] : String(v).split(','));
+  const spokenSet = (e) => {
+    const slot = SLOT(e.slot);
+    const was = new Set(answersOf(pc.values[e.slot]));
+    const added = slot.multi && was.size ? answersOf(e.value).filter((v) => !was.has(v)) : [];
+    const value = added.length ? added.join(',') : e.value;
+    return findOption(slot, c, value)?.spoken ?? String(value);
+  };
+  for (const e of repicks)
+    put(
+      'lead',
+      () => {
+        const slot = SLOT(e.slot);
+        const answer = findOption(SLOT(e.for), c, c.values[e.for])?.spoken ?? '';
+        const was = findOption(slot, pc, e.was)?.spoken ?? String(e.was);
+        const now = findOption(slot, c, c.values[e.slot])?.spoken;
+        // A machine change that left the suggested engine behind says why (D-11).
+        return now
+          ? [say('reply.repick', { answer, was, now }), e.why].filter(Boolean).join(' ')
+          : say('reply.repick_open', { answer, was, label: slot.label });
+      },
+      undefined,
+      { must: true },
     );
+  // An answer whose words alone would be a fragment is said as a clause ("Okay, you'd like a
+  // recommendation.", not "Okay: a recommendation."): ack.said.<step>.<value>, else ack.said.<step>.
+  const acks = sets.map((e) => ({
+    spoken: spokenSet(e),
+    said: [`ack.said.${e.slot}.${e.value}`, `ack.said.${e.slot}`].find((k) => phrases.has(k)),
+  }));
+  const ackSay = () => {
+    const items = acks.filter((a) => !a.said).map((a) => a.spoken);
+    const said = acks.filter((a) => a.said).map((a) => say(a.said));
+    if (!said.length) return say('reply.ack', { items });
+    return items.length ? say('reply.ack.mixed', { items, said }) : say('reply.ack.said', { said });
+  };
+  if (acks.length) put('lead', ackSay, undefined, { ack: true });
+  // An open model its maker's app is easily taken for ("the big OpenAI model": gpt-oss, not
+  // ChatGPT), first picked before any way to use it was: the reply says so, with the app one tap
+  // away (r10 S-6). reply.not_the_app.<family> says it; the app is the maker's first among the apps.
+  const choices = [];
+  const fam = c.values.family;
+  const familyOf = (ctx) => findOption(SLOT('model'), ctx, ctx.values.model)?.item?.family;
+  if (
+    fam != null &&
+    c.values.model != null &&
+    String(pc.values.model) !== String(c.values.model) &&
+    familyOf(pc) !== fam &&
+    c.values.route == null &&
+    !c.values.fromCode &&
+    SLOT('products') &&
+    phrases.has(`reply.not_the_app.${fam}`)
+  ) {
+    const maker = catalog.families.find((f) => f.id === fam)?.maker;
+    const app = optionsOf(SLOT('products'), c).find((o) => o.item?.vendor === maker);
+    if (app) {
+      put('answer', () => say(`reply.not_the_app.${fam}`, { app: app.label }));
+      choices.push({
+        action: `set:products:${app.value}`,
+        label: say('reply.app_instead', { app: app.label }),
+      });
+    }
+  }
   // Order: what the speaker did, what it caused, what could not be done, then the next question.
   const say1 = (type, fn) => events.filter((e) => e.type === type).forEach(fn);
   for (const e of events) {
-    if (e.type === 'undo') parts.push(say('reply.undo'));
-    if (e.type === 'reset') parts.push(say('reply.reset'));
-    if (e.type === 'clear') parts.push(say('reply.clear', { label: SLOT(e.slot).label }));
+    if (e.type === 'undo') put('lead', () => say('reply.undo'));
+    if (e.type === 'reset') put('lead', () => say('reply.reset'));
+    if (e.type === 'clear') put('lead', () => say('reply.clear', { label: SLOT(e.slot).label }));
+    // "Done" on a step of several answers: what was taken, acknowledged (S-3).
+    if (e.type === 'finished')
+      put('lead', () =>
+        say('reply.finished', {
+          items: answersOf(c.values[e.slot]).map(
+            (v) => findOption(SLOT(e.slot), c, v)?.spoken ?? v,
+          ),
+        }),
+      );
+    // Skipped with a Next link (S-3): said once, with how to come back to it.
+    if (e.type === 'skip')
+      put('lead', () =>
+        say('reply.skip', {
+          // The step bar's names, as words in a sentence ("data", "must-haves"; "RAM" stays).
+          names: e.slots.map((id) =>
+            phrases.say(`step.name.${id}`).replace(/^\p{Lu}(?=\p{Ll})/u, (x) => x.toLowerCase()),
+          ),
+        }),
+      );
     if (e.type === 'detail') {
-      parts.push(say(e.delta > 0 ? 'reply.detail.more' : 'reply.detail.less'));
+      put('lead', () => say(e.delta > 0 ? 'reply.detail.more' : 'reply.detail.less'));
       // The concept in the Explain panel, said again at the new level.
       if (next.explain?.id && !events.some((x) => x.type === 'explain'))
-        parts.push(explainSay(next.explain.id, c, { step: frontier(c)[0]?.id }));
+        explainPart(next.explain.id, { step: frontier(c)[0]?.id });
     }
     if (e.type === 'goal')
-      parts.push(
+      put('answer', () =>
         phrases.render(CONVERSATION.goals.find((g) => g.id === e.kind).say, c, {
           detail: c.detail,
         }),
       );
     if (e.type === 'social')
-      parts.push(
+      put('lead', () =>
         phrases.render(CONVERSATION.social.find((s) => s.id === e.kind).say, c, {
           detail: c.detail,
         }),
       );
     if (e.type === 'profile')
-      parts.push(say(e.profile.listOptions ? 'reply.profile.list_on' : 'reply.profile.list_off'));
-    if (e.type === 'voice') parts.push(say(e.on ? 'reply.voice.on' : 'reply.voice.off'));
-    if (e.type === 'fact')
-      parts.push(say('reply.fact', { label: e.label, value: e.value, of: e.of }));
-    if (e.type === 'explain')
-      parts.push(
-        e.term
-          ? explainSay(e.term, c, { why: e.why, step: frontier(c)[0]?.id })
-          : say('explain.index'),
+      put('lead', () =>
+        say(e.profile.listOptions ? 'reply.profile.list_on' : 'reply.profile.list_off'),
       );
+    if (e.type === 'voice') put('lead', () => say(e.on ? 'reply.voice.on' : 'reply.voice.off'));
+    if (e.type === 'fact')
+      put('answer', () => say('reply.fact', { label: e.label, value: e.value, of: e.of }));
+    if (e.type === 'explain') {
+      if (e.term) explainPart(e.term, { why: e.why, step: frontier(c)[0]?.id });
+      else put('answer', () => say('explain.index'));
+    }
   }
   // Steps with one workable option, picked together: one sentence, not one each (QA 67).
-  const singles = events.filter((e) => e.type === 'derived' && e.single);
+  const singles = events.filter((e) => e.type === 'derived' && e.single && !repicked.has(e.slot));
   const spokenOf = (e) => findOption(SLOT(e.slot), c, e.value)?.spoken;
   if (singles.length > 1)
-    parts.push(say('reply.only_options', { items: singles.map(spokenOf).filter(Boolean) }));
+    put('fact', () => say('reply.only_options', { items: singles.map(spokenOf).filter(Boolean) }));
   say1('derived', (e) => {
-    if (e.single && singles.length > 1) return;
-    parts.push(
+    if ((e.single && singles.length > 1) || repicked.has(e.slot)) return;
+    put('fact', () =>
       e.single
         ? say('reply.only_option', { spoken: spokenOf(e) })
         : say('reply.derived', { because: e.because, spoken: spokenOf(e) }),
@@ -2130,26 +2769,41 @@ export function narrate(prev, next, events, { seed } = {}) {
         : false,
     ).map((s) => s.id),
   );
-  parts.push(...consequences(c, changedSlots, changedAny));
+  for (const line of consequences(c, changedSlots, changedAny)) put('fact', line);
   // Notes meant for the screen only (a caveat such as "you can change that later") are not said.
-  parts.push(...new Set(events.filter((e) => e.type === 'note' && !e.screen).map((e) => e.text)));
-  say1('noted', () => parts.push(say('reply.noted')));
-  say1('once', (e) => parts.push(onceSay(e.id, c)));
+  // The note of an answer that stands for a value of its own step ("not sure": "I'll assume
+  // 32 GB …") is that answer's acknowledgement.
+  const selfSet = (e) => e?.type === 'set' && e.cause === e.slot;
+  const selfNote = new Set(
+    sets.length
+      ? []
+      : events
+          .filter((e, i) => e.type === 'note' && e.info && selfSet(events[i + 1]))
+          .map((e) => e.text),
+  );
+  for (const note of new Set(
+    events.filter((e) => e.type === 'note' && !e.screen).map((e) => e.text),
+  ))
+    put(selfNote.has(note) ? 'lead' : 'fact', () => note);
+  say1('noted', () => put('lead', () => say('reply.noted')));
+  say1('once', (e) => put('fact', () => onceSay(e.id, c)));
 
   const inspect = events.find((e) => e.type === 'inspect');
   const compare = events.find((e) => e.type === 'compare');
+  const narrow = events.find((e) => e.type === 'narrow');
   const focus = events.find((e) => e.type === 'focus');
   const offtopic = events.find((e) => e.type === 'offtopic');
   const clarify = events.find((e) => e.type === 'clarify');
   const open = frontier(c);
-  const question = open.length ? open[0].question(c) : '';
+  const ask = () => (open.length ? askOf(open[0], c) : '');
+  const question = ask();
   // A card a concept opened ("Why llama.cpp?") is said by the explanation, not read out again.
   const explained = events.find((e) => e.type === 'explain' && e.term);
   const cardSaid = explained && entryOf(explained.term)?.option?.slot === inspect?.slot;
   if (inspect) {
     const slot = SLOT(inspect.slot);
     if (!cardSaid)
-      parts.push(
+      put('answer', () =>
         slot.say
           ? slot.say(c, inspect.value)
           : slot
@@ -2164,48 +2818,64 @@ export function narrate(prev, next, events, { seed } = {}) {
     const diffs = table.spoken
       .filter(([, ...vals]) => vals.every(Boolean) && new Set(vals).size > 1)
       .slice(0, 3);
-    parts.push(
-      say('reply.compare', { names: table.names }),
-      ...diffs.map(([label, ...vals]) =>
+    put('answer', () => say('reply.compare', { names: table.names }));
+    for (const [label, ...vals] of diffs)
+      put('answer', () =>
         say('reply.compare_row', {
           label,
           pairs: vals.map((value, i) => say('reply.compare_pair', { value, name: table.names[i] })),
         }),
-      ),
-    );
+      );
+  } else if (narrow) {
+    put('question', () => narrowSay(SLOT(narrow.slot), c, next.narrow, narrow.by));
   } else if (focus) {
-    parts.push(
-      SLOT(focus.slot).question?.(c) || say('reply.revisit', { label: SLOT(focus.slot).label }),
+    put(
+      'question',
+      () => askOf(SLOT(focus.slot), c) || say('reply.revisit', { label: SLOT(focus.slot).label }),
+      undefined,
+      { multi: multiOf(focus.slot) },
     );
   } else if (clarify) {
     const slot = SLOT(clarify.slot);
-    parts.push(
+    put('question', () =>
       say('reply.clarify', { options: clarify.values.map((v) => findOption(slot, c, v)?.spoken) }),
     );
   } else if (offtopic) {
     // Leeway: the first off-topic turns get a friendly reply only; after that, steer back.
-    if (next.offTopic < CONVERSATION.leeway) parts.push(say('offtopic.1'));
-    else if (next.offTopic === CONVERSATION.leeway) parts.push(say('offtopic.2'), question);
-    else if (question) parts.push(say('reply.steer', { question }));
-    else parts.push(say('offtopic.2'));
+    if (next.offTopic < CONVERSATION.leeway) put('lead', () => say('offtopic.1'));
+    else if (next.offTopic === CONVERSATION.leeway) {
+      put('lead', () => say('offtopic.2'));
+      put('question', ask, undefined, { multi: multiOf(open[0]?.id) });
+    } else if (question) put('question', () => say('reply.steer', { question: ask() }));
+    else put('lead', () => say('offtopic.2'));
   } else {
     // After several facts at once, say what is still missing before asking the next question.
     const filled = sets.length + events.filter((e) => e.type === 'derived').length;
     // Alternatives offered instead of a step (suggested builds) are not "still open" steps.
     const steps = open.filter((s) => s.summary);
     if (filled >= 2 && steps.length >= 2)
-      parts.push(say('reply.still_open', { topics: steps.map((s) => s.topic) }));
+      put('fact', () => say('reply.still_open', { topics: steps.map((s) => s.topic) }));
     // A goal's own answer ends with where to start ("Which model and machine are you tuning?").
     const goalAsks = events.some(
       (e) => e.type === 'goal' && CONVERSATION.goals.find((g) => g.id === e.kind)?.replacesQuestion,
     );
     // A concept opened by a click on the Explain panel is read without the open question again.
     const panelOnly = events.some((e) => e.type === 'explain' && e.via === 'click');
-    if (question && !goalAsks && !panelOnly) parts.push(question);
+    if (question && !goalAsks && !panelOnly)
+      put('question', ask, undefined, { multi: multiOf(open[0].id) });
     // The finished build is summarised when it changed, not after every remark, and not for a
-    // figure that only tunes the load (a number of users).
-    else if (completeSay(c) && [...changedSlots].some((id) => SLOT(id)?.summarize !== false))
-      parts.push(completeSay(c));
+    // figure that only tunes the load (a number of users). The voice says it as one result line
+    // (resultOf: what, speed, fit, price) when the plan has one.
+    else if (completeSay(c) && [...changedSlots].some((id) => SLOT(id)?.summarize !== false)) {
+      const result = resultOf(c);
+      if (result)
+        put(
+          'result',
+          () => completeSay(c),
+          () => result,
+        );
+      else put('answer', () => completeSay(c));
+    }
   }
   // A suggestion when a step opens, and the options read aloud only when asked for or for someone
   // who cannot see the screen (reading every option by default is tiring).
@@ -2223,7 +2893,7 @@ export function narrate(prev, next, events, { seed } = {}) {
   const listedSlot = events.find((e) => e.type === 'list' && e.slot)?.slot;
   if (listedSlot) {
     const options = enabledOf(SLOT(listedSlot));
-    parts.push(
+    put('answer', () =>
       say('reply.options_for', {
         topic: SLOT(listedSlot).plural,
         options: options.map((o) => o.spoken),
@@ -2244,23 +2914,51 @@ export function narrate(prev, next, events, { seed } = {}) {
     const suggested = optionsOf(suggestFor, c).find((o) => o.recommended && !o.disabled);
     const opened = !named && (frontier(pc)[0]?.id !== suggestFor.id || focus);
     // A question that already names the suggestion ("For emails on your laptop, I'd pick …")
-    // is not followed by it again.
+    // is not followed by it again. Asked for, it is the answer.
     if (suggested && (opened || advised) && !question.includes(suggested.spoken))
-      parts.push(say('reply.suggest', { spoken: suggested.spoken, because: suggested.because }));
-    else if (advised) parts.push(suggestFor.noSuggestion(c));
+      put(named || advised ? 'answer' : 'suggest', () =>
+        say('reply.suggest', { spoken: suggested.spoken, because: suggested.because }),
+      );
+    else if (advised) put('answer', () => suggestFor.noSuggestion(c));
   }
   if (asking && target?.kind === 'choice') {
     const options = enabledOf(target);
     const listAll = events.some((e) => e.type === 'list' && !e.slot) || next.profile?.listOptions;
     if (listAll && !listedSlot)
-      parts.push(
+      put('answer', () =>
         say('reply.options', { count: options.length, options: options.map((o) => o.spoken) }),
       );
   } else if (events.some((e) => e.type === 'list' && !e.slot) && !open.length) {
-    parts.push(say('reply.nothing_to_list'));
+    put('answer', () => say('reply.nothing_to_list'));
   }
   // Nothing understood: after a few such turns, say so differently (the question changes too).
-  if (!sets.length && !events.length)
-    parts.unshift(say(c.talk.stuck ? 'reply.miss_again' : 'reply.miss'));
-  return speakify(parts.filter(Boolean).join(' '));
+  if (heard && !sets.length && !events.length) {
+    const miss = () => say(c.talk.stuck ? 'reply.miss_again' : 'reply.miss');
+    parts.unshift({ role: 'lead', text: miss(), voice: () => phrases.voiced(miss) });
+  }
+  // An answer the question says again, on screen and aloud, is not named again before it: "Okay.
+  // How do you want to use it from your code?", not "Okay: from your own code. How …". The pick
+  // is still acknowledged.
+  const ackPart = parts.find((p) => p.ack);
+  const askPart = parts.findLast((p) => p.role === 'question');
+  if (ackPart && askPart) {
+    const aloud = askPart.voice();
+    const kept = acks.filter((a) => !(echoes(askPart.text, a.spoken) && echoes(aloud, a.spoken)));
+    if (kept.length < acks.length) {
+      acks.splice(0, acks.length, ...kept);
+      const bare = () => say('reply.ack.bare');
+      ackPart.text = acks.length ? ackSay() : bare();
+      if (!acks.length) ackPart.voice = () => phrases.voiced(bare);
+    }
+  }
+  return {
+    text: parts
+      .map((p) => p.text)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    voice: voiceOf(parts),
+    // Options the reply offers to tap ({ action, label }), shown under it in the band.
+    choices,
+  };
 }
