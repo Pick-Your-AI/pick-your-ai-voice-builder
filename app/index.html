@@ -13,85 +13,67 @@
          theme on <html data-theme="light">. -->
     <style>
       /* Page palette. Every stylesheet takes its colours from here (the bench figure maps them
-         onto its own --anatomy-* drawing tokens in bench/bench.css). `*-rgb` are the same colours
-         as channels, for translucent use: rgb(var(--ink-rgb) / 0.16). */
+         onto its own --anatomy-* drawing tokens in bench/bench.css). The colours come from the
+         Pick Your AI brand kit tokens (brand/tokens.css, imported first by app.css), which switch
+         with <html data-theme>. `*-rgb` are the same colours as channels, for translucent use:
+         rgb(var(--ink-rgb) / 0.16); keep them equal to the kit values when the kit is updated. */
       :root {
-        --bg: #0d0d0f;
-        --bg-rgb: 13 13 15;
-        --fg: #ece9e2;
-        --ink: #f1efe9; /* strongest text, lines and outlines */
-        --ink-rgb: 241 239 233;
-        --text: #d8d5ce;
-        --muted: #a6a29a;
-        --muted-rgb: 166 162 154;
-        --dim: #85827b; /* minor ticks */
-        --border: #3a3a40;
-        --border-strong: #6a6a72;
-        --surface: #17171b;
-        --panel: #121214; /* tooltips */
-        --popover: #131316; /* details pop-ups */
-        --well: #0f0f11; /* recessed cells */
-        --accent: #5fc49a;
-        --accent-rgb: 95 196 154;
-        --on-accent: #0d0d0f;
-        --lit: #ff9a6e; /* the warm lit accent: suggestion, needle, your spot */
-        --lit-rgb: 255 154 110;
-        --ok: #6fd08e;
-        --warn: #e0b052;
-        --warn-rgb: 224 176 82;
-        --bad: #ff8a80;
-        --bad-rgb: 255 138 128;
-        --shadow: #000;
+        --bg: var(--color-bg);
+        --fg: var(--color-text);
+        --ink: var(--color-text); /* strongest text, lines and outlines */
+        --text: var(--color-text);
+        --muted: var(--color-text-muted);
+        --dim: var(--color-text-dim); /* minor ticks */
+        --border: var(--color-border-2);
+        --border-strong: var(--color-border-strong);
+        --surface: var(--color-surface);
+        --panel: var(--color-surface); /* tooltips */
+        --popover: var(--color-surface); /* details pop-ups */
+        --well: var(--color-bg-subtle); /* recessed cells */
+        --accent: var(--color-accent);
+        --on-accent: var(--color-on-accent);
+        /* The lit accent (suggestion, needle, your spot): the kit's info blue, because amber and
+           orange mean unknown or warning in Pick Your AI interfaces (kit decision 0001). */
+        --lit: var(--color-severity-info);
+        --ok: var(--color-status-pass-text);
+        --warn: var(--color-severity-warning);
+        --bad: var(--color-severity-error);
+        --shadow: #000000;
+        --orb-mode: var(--color-text-muted);
+        --orb-heard: var(--color-text);
+        --orb-partial: var(--color-text-dim);
+        --orb-meter: var(--color-border-strong);
+        /* Channels of the dark theme values above. */
+        --bg-rgb: 8 14 22;
+        --ink-rgb: 234 242 243;
+        --muted-rgb: 145 165 179;
+        --accent-rgb: 105 229 189;
+        --lit-rgb: 145 184 250;
+        --warn-rgb: 243 183 108;
+        --bad-rgb: 251 129 124;
         --shadow-rgb: 0 0 0;
-        --veil-rgb: 10 10 12; /* backdrop behind the reply over the voice wash */
-        --orb-mode: #c9c5bd;
-        --orb-heard: #dcd8cf;
-        --orb-partial: #bdb8ae;
-        --orb-meter: #5b5852;
-        color-scheme: dark;
+        --veil-rgb: 8 14 22; /* backdrop behind the reply over the voice wash */
       }
-      /* Light: warm paper, ink lines; accents darkened to keep ≥ 4.5:1 text and ≥ 3:1 graphics. */
+      /* Light: channels of the kit's light values; the kit keeps text at 4.5:1 or more and
+         graphics at 3:1 or more in both themes. */
       :root[data-theme='light'] {
-        --bg: #f5f2eb;
-        --bg-rgb: 245 242 235;
-        --fg: #1f1d1a;
-        --ink: #1c1a17;
-        --ink-rgb: 28 26 23;
-        --text: #3d3a35;
-        --muted: #5f5a52;
-        --muted-rgb: 95 90 82;
-        --dim: #8a8478;
-        --border: #c2bbaf;
-        --border-strong: #8a8478;
-        --surface: #fffdf8;
-        --panel: #fffdf8;
-        --popover: #fffdf8;
-        --well: #e9e5dc;
-        --accent: #1b7350;
-        --accent-rgb: 27 115 80;
-        --on-accent: #fffdf8;
-        --lit: #ad4519;
-        --lit-rgb: 173 69 25;
-        --ok: #24733f;
-        --warn: #875a00;
-        --warn-rgb: 135 90 0;
-        --bad: #b02a22;
-        --bad-rgb: 176 42 34;
-        --shadow: rgb(90 74 50 / 0.3);
-        --shadow-rgb: 90 74 50;
-        --veil-rgb: 250 248 243;
-        --orb-mode: #4a463f;
-        --orb-heard: #2f2c28;
-        --orb-partial: #56514a;
-        --orb-meter: #aaa396;
-        color-scheme: light;
+        --shadow: rgb(0 0 0 / 0.18);
+        --bg-rgb: 244 248 247;
+        --ink-rgb: 18 48 46;
+        --muted-rgb: 82 113 110;
+        --accent-rgb: 19 119 94;
+        --lit-rgb: 43 79 134;
+        --warn-rgb: 122 77 19;
+        --bad-rgb: 146 47 42;
+        --shadow-rgb: 0 0 0;
+        --veil-rgb: 244 248 247;
       }
       html,
       body {
         margin: 0;
         background: var(--bg);
         color: var(--fg);
-        font-family: system-ui, sans-serif;
+        font-family: var(--font-body);
       }
       .sr-only {
         position: absolute;
