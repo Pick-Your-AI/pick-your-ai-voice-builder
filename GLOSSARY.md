@@ -146,9 +146,9 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `session recording` (alt: `turn trace`)
 - **Upper class:** `upper.Evidence`
-- **Definition:** Gitignored local JSONL log (`app/sessions/<id>.jsonl`) capturing per-turn transcript text, Jev answers, latency timings, and before/after build state for offline replay evaluation (`npm run eval`); disabled on hosted deployments.
+- **Definition:** Per-turn text record (transcript or typed text, written and spoken reply, step, choices, latency timings) kept only with the visitor's opt-in consent and scrubbed of PII: locally as gitignored JSONL (`app/sessions/<id>.jsonl`) for replay evaluation (`npm run eval`), on the hosted demo as rows in the D1 database `voicedemo-training` for 12 months.
 - **Datatype:** `object`
-- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:79,105-113`, `worker/src/index.js:197-202`, `AGENTS.md:13`
+- **Cite:** `docs/PRIVACY.md`, `app/recording-policy.js`, `worker/src/training.js`, `worker/migrations/0001_training.sql`
 
 ### `term.voice_builder.decode_efficiency`
 

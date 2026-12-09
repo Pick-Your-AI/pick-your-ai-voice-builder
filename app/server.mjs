@@ -4,7 +4,7 @@
 // Run: npm start   (keys in the repository's gitignored .env)
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
@@ -14,6 +14,8 @@ import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
 import { compressBest, createBundler, withPreloads } from './bundle.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { TTS_MAX_CHARS } from './tts.js';
+import { LIMITS } from './recording-policy.js';
+import { createRecordingStore } from './recording-store.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -34,6 +36,12 @@ const MAX_BODY_BYTES = 1_000_000;
 const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww';
 const TTS_MODEL = process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5';
 const SESSIONS_DIR = join(here, 'sessions');
+// Recording is opt-in, as on the hosted demo (recording-store.mjs); VOICE_RECORD_WITHOUT_CONSENT=1
+// is the local-dev override that keeps every turn without asking.
+const recordings = createRecordingStore({
+  dir: SESSIONS_DIR,
+  withoutConsent: process.env.VOICE_RECORD_WITHOUT_CONSENT === '1',
+});
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
 // the seed is a reviewed edit of dictionary.json by hand.
@@ -62,12 +70,12 @@ function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-async function readJson(req) {
+async function readJson(req, limit = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw httpError(413, 'Request body too large');
+    if (size > limit) throw httpError(413, 'Request body too large');
     chunks.push(chunk);
   }
   try {
@@ -189,14 +197,10 @@ async function addToDictionary(req, res) {
   send(res, 200, await readDictionary());
 }
 
-// One JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl).
+// One scrubbed JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl),
+// only for a session that said yes (or with the local-dev override).
 async function saveTrace(req, res) {
-  const record = await readJson(req);
-  if (!/^[\w-]{1,64}$/.test(record.session ?? '')) throw httpError(400, 'Invalid session id');
-  await mkdir(SESSIONS_DIR, { recursive: true });
-  const line = JSON.stringify({ ...record, savedAt: new Date().toISOString() });
-  await appendFile(join(SESSIONS_DIR, `${record.session}.jsonl`), `${line}\n`);
-  send(res, 200, { ok: true });
+  send(res, 200, await recordings.trace(await readJson(req, LIMITS.traceBytes)));
 }
 
 const fold = (p) => (sep === '\\' ? resolve(p).toLowerCase() : resolve(p));
@@ -320,7 +324,7 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/config') {
       return send(res, 200, {
         mode: 'local',
-        recording: true,
+        recording: recordings.recording,
         dictionaryWritable: true,
         stt: Boolean(ELEVENLABS_API_KEY),
         tts: Boolean(ELEVENLABS_API_KEY),
@@ -330,12 +334,25 @@ createServer(async (req, res) => {
         jevModel: JEV_MODEL,
       });
     }
+    if (req.method === 'DELETE' && pathname.startsWith('/api/session/')) {
+      if (!req.headers.origin || !isSameOrigin(req))
+        return send(res, 403, { error: 'Same-origin requests only' });
+      return send(res, 200, await recordings.remove(pathname.slice('/api/session/'.length)));
+    }
     if (req.method === 'POST' && pathname.startsWith('/api/')) {
       if (!isSameOrigin(req)) return send(res, 403, { error: 'Cross-origin request refused' });
       if (pathname === '/api/stt-token') return await createSttToken(res);
       if (pathname === '/api/decide') return await decide(req, res);
       if (pathname === '/api/tts') return await speak(req, res);
       if (pathname === '/api/trace') return await saveTrace(req, res);
+      if (pathname === '/api/consent')
+        return send(
+          res,
+          200,
+          await recordings.consent(await readJson(req, LIMITS.consentBytes), {
+            userAgent: req.headers['user-agent'],
+          }),
+        );
       if (pathname === '/api/dictionary') return await addToDictionary(req, res);
       return send(res, 404, { error: 'Unknown endpoint' });
     }

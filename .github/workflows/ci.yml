@@ -30,6 +30,11 @@ jobs:
       # Offline: no keys, no network, no paid services.
       - run: npm run check
       - run: npm run check:worker
+      # Opt-in recording in headless Chrome (preinstalled on the runner): no /api/trace before consent.
+      - name: Recording consent browser check
+        run: |
+          npm i --no-save playwright-core@1.65.2
+          npm run check:recording-browser
       - name: Build static GoDaddy dist bundle
         env:
           PYAI_COMMIT_SHA: ${{ github.sha }}

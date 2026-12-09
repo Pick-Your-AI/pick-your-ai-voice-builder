@@ -17,35 +17,41 @@ Cloudflare Edge (zone: pickyour.ai · SSL: Full (strict))
   │                            JSON data, contracts/v1/baseline, .htaccess)
   │
   └── /api/*  ──────────────► Cloudflare Worker (pickyour-voicedemo-api)
-                              worker/src/index.js + worker/src/access.js
+                              worker/src/index.js + access.js + training.js
                               ├─ Same-origin check (+ Access RS256 JWT if REQUIRE_ACCESS)
                               ├─ GET  /api/config, /api/dictionary, /api/health
                               ├─ POST /api/stt-token → ElevenLabs single-use realtime token
                               ├─ POST /api/decide    → TypeSafe Jev (/v1/systemone, gzip)
                               ├─ POST /api/tts       → ElevenLabs streamed audio/mpeg
-                              └─ POST /api/trace, /api/dictionary → 405 (disabled publicly)
+                              ├─ POST /api/consent, /api/trace, DELETE /api/session/:id
+                              │    → D1 voicedemo-training (opt-in, text only, docs/PRIVACY.md)
+                              ├─ cron 17 3 * * * → delete recorded text older than 365 days
+                              └─ POST /api/dictionary → 405 (disabled publicly)
 ```
 
 ### Why this split?
 
 - GoDaddy shared cPanel hosting (`ofufzq652wn5` @ `107.180.118.46`) has Apache + PHP + Python, **no Node.js**, so `app/server.mjs` stays local-only.
-- Hosting static files on GoDaddy reuses the same hardened SSH/rsync release & rollback model as `pickyour.ai`, while mounting the Cloudflare Worker solely on `voicedemo.pickyour.ai/api/*` keeps `ELEVENLABS_API_KEY` and `TYPESAFE_API_KEY` in Cloudflare Worker secrets with streaming MP3 support and zero disk recording.
+- Hosting static files on GoDaddy reuses the same hardened SSH/rsync release & rollback model as `pickyour.ai`, while mounting the Cloudflare Worker solely on `voicedemo.pickyour.ai/api/*` keeps `ELEVENLABS_API_KEY` and `TYPESAFE_API_KEY` in Cloudflare Worker secrets with streaming MP3 support. Conversations are stored only with the visitor's consent, as scrubbed text in D1 ([PRIVACY.md](PRIVACY.md)); never audio.
 - `workersDev: false` and `previewUrls: false` in `worker/cloudflare.config.ts` keep the API Worker off every hostname but `voicedemo.pickyour.ai/api/*`, where its same-origin check runs.
 
 ### Public access
 
 The demo is public by the owner's decision (2026-12-08): no Cloudflare Access login and no rate limits, accepting the ElevenLabs and TypeSafe Jev cost of anonymous use. `REQUIRE_ACCESS` is `false`; see [step 3](#3-cloudflare-access-optional-off) to turn a login back on.
 
-| Endpoint                             | What an anonymous caller can do                                                                                 |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`, `/api/config`     | Read `{ ok, mode }` and capability flags and model names; no keys                                               |
-| `GET /api/dictionary`                | Read the seed dictionary shipped in the bundle (`app/dictionary.json`)                                          |
-| `POST /api/stt-token`                | Get one single-use ElevenLabs realtime STT token per call (costs ElevenLabs usage); the key stays in the Worker |
-| `POST /api/decide`                   | Send up to 1 MB of `{ state, questions }` to Jev on the demo's key (costs TypeSafe usage)                       |
-| `POST /api/tts`                      | Get up to 1000 characters spoken per call (costs ElevenLabs characters)                                         |
-| `POST /api/trace`, `/api/dictionary` | Nothing: `405`. The Worker has no storage, so no caller can fill it or read another visitor's data              |
+| Endpoint                         | What an anonymous caller can do                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`, `/api/config` | Read `{ ok, mode }` and capability flags and model names; no keys                                               |
+| `GET /api/dictionary`            | Read the seed dictionary shipped in the bundle (`app/dictionary.json`)                                          |
+| `POST /api/stt-token`            | Get one single-use ElevenLabs realtime STT token per call (costs ElevenLabs usage); the key stays in the Worker |
+| `POST /api/decide`               | Send up to 1 MB of `{ state, questions }` to Jev on the demo's key (costs TypeSafe usage)                       |
+| `POST /api/tts`                  | Get up to 1000 characters spoken per call (costs ElevenLabs characters)                                         |
+| `POST /api/consent`              | Record a yes or no for a random session ID (2 KB cap); stores the country code and device class, never the IP   |
+| `POST /api/trace`                | Store one scrubbed turn (256 KB cap) for a session ID that said yes; anything else gets `403`                   |
+| `DELETE /api/session/:id`        | Delete everything stored under that session ID (the ID is the capability: 122 random bits)                      |
+| `POST /api/dictionary`           | Nothing: `405`                                                                                                  |
 
-Every `POST` from a browser page on another origin (including `Origin: null`) gets `403` before any upstream call, and no response carries CORS headers, so other sites cannot call or read the API from a visitor's browser. Scripts outside a browser can still call it directly; that is the accepted cost.
+Every `POST` or `DELETE` from a browser page on another origin (including `Origin: null`) gets `403` before any upstream call, and no response carries CORS headers, so other sites cannot call or read the API from a visitor's browser. The recording routes also refuse requests without an `Origin` header or with `Sec-Fetch-Site` other than `same-origin`. Scripts outside a browser can still call the proxy routes directly; that is the accepted cost.
 
 ---
 
@@ -112,7 +118,7 @@ Create the token in the Cloudflare dashboard (**My Profile → API Tokens → Cr
 
 - **Account Resources:** Include → the `pickyour.ai` account (`2d219e249eddeb8773b78112fcc96eab`).
 - **Zone Resources:** Include → Specific zone → `pickyour.ai`.
-- **Permissions:** `cf deploy` uses **Account › Workers Scripts › Edit** (uploads the version with its secrets and observability settings, then deploys it) and **Zone › Workers Routes › Edit** (the `voicedemo.pickyour.ai/api/*` route). Keep the template's Account Settings › Read, User Details › Read and Memberships › Read; Workers KV Storage, Workers R2 Storage and Workers Tail are not used by this Worker and can be removed.
+- **Permissions:** `cf deploy` uses **Account › Workers Scripts › Edit** (uploads the version with its secrets, observability settings, the D1 binding and the cron trigger, then deploys it) and **Zone › Workers Routes › Edit** (the `voicedemo.pickyour.ai/api/*` route). Keep the template's Account Settings › Read, User Details › Read and Memberships › Read; Workers KV Storage, Workers R2 Storage and Workers Tail are not used by this Worker and can be removed. **No D1 permission is needed:** the `TRAINING_DB` binding carries the database id, so `cf deploy` binds it without looking it up or provisioning it (see [step 5](#5-training-database-d1)).
 
 No account variable is needed: the account is `accountId` in `worker/cloudflare.config.ts`, and the workflow does not pass `CLOUDFLARE_ACCOUNT_ID` (cf would prefer it), so the stale `production` value `a3abcd…` is ignored.
 
@@ -141,11 +147,27 @@ In `Pick-Your-AI/pick-your-ai-voice-builder` → **Settings → Environments →
 | `ACCESS_AUD`            | _(Only with `REQUIRE_ACCESS=true`)_ `<Access Application AUD tag>`                            |
 | `DEPLOY_DISPATCHERS`    | _(Repository variable)_ Comma-separated GitHub logins allowed to run manual deploys/rollbacks |
 
+### 5. Training database (D1)
+
+Opt-in recording ([PRIVACY.md](PRIVACY.md)) stores text in the D1 database **`voicedemo-training`** (id `d3c38117-6a0e-438f-bdd2-f964c4a72c44`, EU jurisdiction), bound as `TRAINING_DB` in `worker/cloudflare.config.ts`. It was created once, and migrations are applied by hand with a token that has **Account › D1 › Edit** on the account (the deploy token does not need it):
+
+```sh
+cd worker
+export CLOUDFLARE_ACCOUNT_ID=2d219e249eddeb8773b78112fcc96eab
+# once (done 2026-12-09): prints the id that goes into cloudflare.config.ts
+npx cf d1 create --name voicedemo-training --jurisdiction eu
+# every new file in worker/migrations/, before the merge that needs it
+npx cf d1 migrations list d3c38117-6a0e-438f-bdd2-f964c4a72c44
+npx cf d1 migrations apply d3c38117-6a0e-438f-bdd2-f964c4a72c44
+```
+
+`cf deploy` never runs migrations. The daily cron trigger (`17 3 * * *` UTC) deletes turns older than 365 days; its runs appear in Workers Logs as `training_purge` with counts only.
+
 ---
 
 ## Deploying & Rolling Back
 
-- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, 24 offline app checks, Worker unit tests, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
+- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, every offline app check, Worker unit tests, the recording consent browser check, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
 - **Manual static rollback:** Run **Actions → Deploy production → Run workflow** with `rollback_to=<full 40-char sha>` of a retained release on GoDaddy (the last 5 releases plus current/previous are retained in `~/voicedemo-releases/`).
 - **Worker rollback:** Use `cf workers deployments list` / `cf workers versions` (or Cloudflare Dashboard → Workers → `pickyour-voicedemo-api` → Deployments → Rollback).
 
@@ -157,6 +179,7 @@ npm run format:check
 npm run contracts:verify
 npm run check
 npm run check:worker
+npm i --no-save playwright-core && npm run check:recording-browser
 npm run build:dist
 cd worker && npm run deploy:dry-run
 ```

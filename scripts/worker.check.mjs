@@ -3,7 +3,10 @@
 // Run: node scripts/worker.check.mjs
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { createWorkerHandler } from '../worker/src/index.js';
+import { CONSENT_VERSION, LIMITS, RETENTION_MS, newSessionId } from '../app/recording-policy.js';
 
 if (!globalThis.crypto?.subtle) globalThis.crypto = webcrypto;
 
@@ -120,7 +123,7 @@ const env = {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.mode, 'hosted');
-  assert.equal(body.recording, false);
+  assert.equal(body.recording, false, 'no TRAINING_DB bound: nothing is recorded');
   assert.equal(body.dictionaryWritable, false);
   assert.equal(body.stt, true);
   assert.equal(body.tts, true);
@@ -130,7 +133,7 @@ const env = {
 }
 console.log('ok   GET /api/config reports hosted flags without secrets');
 
-// 2. GET /api/dictionary serves bundled seed; POST /api/trace & /api/dictionary are disabled.
+// 2. GET /api/dictionary serves bundled seed; POST /api/dictionary is disabled.
 {
   const dictRes = await worker.fetch(
     new Request('https://voicedemo.pickyour.ai/api/dictionary'),
@@ -140,7 +143,7 @@ console.log('ok   GET /api/config reports hosted flags without secrets');
   const dict = await dictRes.json();
   assert.ok(Array.isArray(dict.replacements));
 
-  for (const path of ['/api/trace', '/api/dictionary']) {
+  for (const path of ['/api/dictionary']) {
     const res = await worker.fetch(
       new Request(`https://voicedemo.pickyour.ai${path}`, {
         method: 'POST',
@@ -152,7 +155,7 @@ console.log('ok   GET /api/config reports hosted flags without secrets');
     assert.equal(res.status, 405, `${path} POST must be disabled`);
   }
 }
-console.log('ok   GET /api/dictionary serves seed and write endpoints stay disabled');
+console.log('ok   GET /api/dictionary serves seed and dictionary writes stay disabled');
 
 // 3. Cross-origin POSTs are refused even with a valid Access JWT.
 {
@@ -206,9 +209,8 @@ console.log('ok   cross-origin POST refused');
     'public mode must not fetch Access certs',
   );
 
-  for (const path of ['/api/trace', '/api/dictionary']) {
-    assert.equal((await post(path, site, {})).status, 405, `${path} POST must stay disabled`);
-  }
+  assert.equal((await post('/api/dictionary', site, {})).status, 405, 'dictionary stays read-only');
+  assert.equal((await post('/api/trace', site, {})).status, 503, 'no TRAINING_DB: refused');
   assert.equal((await post('/api/unknown', site, {})).status, 404);
 
   const upstreamCalls = calls.length;
@@ -336,3 +338,301 @@ console.log('ok   valid Access JWT proxies /api/stt-token, /api/decide, and /api
   assert.equal(res.status, 400);
 }
 console.log('ok   oversized TTS payload rejected');
+
+// ---------- opt-in recording (worker/src/training.js) on a real SQLite with the D1 migration ----------
+// node:sqlite stands in for D1: the same SQL, the same migration file, foreign keys on as in D1.
+function fakeD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON');
+  sqlite.exec(
+    readFileSync(new URL('../worker/migrations/0001_training.sql', import.meta.url), 'utf8'),
+  );
+  const statement = (sql, params = []) => ({
+    bind: (...p) => statement(sql, p),
+    run: async () => {
+      const r = sqlite.prepare(sql).run(...params);
+      return { success: true, meta: { changes: Number(r.changes) } };
+    },
+    first: async () => sqlite.prepare(sql).get(...params) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+  });
+  return {
+    sqlite,
+    rows: (sql, ...p) => sqlite.prepare(sql).all(...p),
+    prepare: (sql) => statement(sql),
+    async batch(list) {
+      sqlite.exec('BEGIN');
+      try {
+        const out = [];
+        for (const s of list) out.push(await s.run());
+        sqlite.exec('COMMIT');
+        return out;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+{
+  const site = 'https://voicedemo.pickyour.ai';
+  const db = fakeD1();
+  const recEnv = { ...env, REQUIRE_ACCESS: 'false', TRAINING_DB: db };
+  const sid = newSessionId();
+  // `cf` stands in for Cloudflare's request.cf (the visitor's country).
+  const call = (method, path, body, headers = {}, cf = undefined) => {
+    const request = new Request(`${site}${path}`, {
+      method,
+      headers: {
+        origin: site,
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148',
+        ...headers,
+      },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    if (cf) Object.defineProperty(request, 'cf', { value: cf });
+    return worker.fetch(request, recEnv);
+  };
+  const count = (table) => db.rows(`SELECT COUNT(*) AS n FROM ${table}`)[0].n;
+  const turn = (seq, extra = {}) => ({
+    session: '2026-12-08T10-00-00-000Z',
+    sid,
+    seq,
+    type: 'turn',
+    turn: seq,
+    step: 'route',
+    input: { kind: 'speech', text: 'Mail me at jane@example.com or call +31 6 1234 5678' },
+    reply: 'Okay. Local it is.',
+    spoken: 'Okay. Local it is.',
+    actions: [{ type: 'set', slot: 'route', value: 'local' }],
+    events: [{ type: 'set', slot: 'route' }],
+    before: { values: {} },
+    after: { values: { route: 'local' }, literacy: 'plain' },
+    ...extra,
+  });
+
+  // /api/config advertises opt-in recording only when the database is bound.
+  const cfg = await (await worker.fetch(new Request(`${site}/api/config`), recEnv)).json();
+  assert.equal(cfg.recording, 'opt-in');
+
+  // No consent, no write: an unknown session is refused and nothing is stored.
+  let res = await call('POST', '/api/trace', turn(1));
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).consent, false);
+  assert.equal(count('turns'), 0, 'no consent: no row');
+  console.log('ok   recording: a trace without consent is refused and stores nothing');
+
+  // Same-origin only: no Origin, a foreign Origin, or a cross-site fetch is refused.
+  for (const headers of [
+    { origin: '' },
+    { origin: 'https://evil.example' },
+    { 'sec-fetch-site': 'cross-site' },
+  ]) {
+    for (const [method, path, body] of [
+      ['POST', '/api/consent', { session: sid, granted: true, version: CONSENT_VERSION }],
+      ['POST', '/api/trace', turn(1)],
+      ['DELETE', `/api/session/${sid}`],
+    ]) {
+      const h = { ...headers };
+      if (h.origin === '') {
+        // A Request without an Origin header at all.
+        const r = await worker.fetch(
+          new Request(`${site}${path}`, {
+            method,
+            headers: { 'content-type': 'application/json' },
+            body: body ? JSON.stringify(body) : undefined,
+          }),
+          recEnv,
+        );
+        assert.equal(r.status, 403, `${method} ${path} without Origin`);
+      } else {
+        assert.equal((await call(method, path, body, h)).status, 403, `${method} ${path}`);
+      }
+    }
+  }
+  assert.equal(count('sessions'), 0);
+  console.log('ok   recording: consent, trace and delete accept same-origin page requests only');
+
+  // Consent: bad bodies, an outdated notice version, then a grant.
+  assert.equal(
+    (await call('POST', '/api/consent', { session: 'nope', granted: true })).status,
+    400,
+  );
+  assert.equal(
+    (await call('POST', '/api/consent', { session: sid, granted: true, version: 'old' })).status,
+    409,
+  );
+  res = await call(
+    'POST',
+    '/api/consent',
+    { session: sid, granted: true, version: CONSENT_VERSION },
+    {},
+    { country: 'NL' },
+  );
+  assert.equal(res.status, 200);
+  const [session] = db.rows('SELECT * FROM sessions');
+  assert.equal(session.id, sid);
+  assert.equal(session.consent_version, CONSENT_VERSION);
+  assert.equal(session.device, 'phone');
+  assert.equal(session.country, 'NL');
+  assert.equal(session.withdrawn_at, null);
+  assert.ok(
+    !Object.values(session).some((v) => String(v).includes('iPhone')),
+    'the User-Agent string is not stored',
+  );
+
+  // A consenting session's turn is stored, scrubbed, with what was shown and spoken.
+  const logs = [];
+  const { log, error } = console;
+  console.log = (...a) => logs.push(a.join(' '));
+  console.error = (...a) => logs.push(a.join(' '));
+  try {
+    res = await call('POST', '/api/trace', turn(1));
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).stored, true);
+    res = await call('POST', '/api/trace', {
+      session: '2026-12-08T10-00-00-000Z',
+      sid,
+      seq: 2,
+      ref: 1,
+      type: 'timing',
+      turn: 1,
+      total: 812,
+      jev: 301,
+      endOfSpeech: 'mic level',
+    });
+    assert.equal((await res.json()).stored, true);
+    res = await call('POST', '/api/trace', { ...turn(3), type: 'history', at: 0 });
+    assert.equal((await res.json()).stored, false, 'history steps are not stored');
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  assert.ok(
+    logs.every((l) => !/jane|1234 5678|Local it is/.test(l) && !l.includes(sid)),
+    'logs never carry what was said, nor the session ID',
+  );
+  const [row] = db.rows('SELECT * FROM turns');
+  assert.equal(row.session_id, sid);
+  assert.equal(row.seq, 1);
+  assert.equal(row.step, 'route');
+  assert.equal(row.input_mode, 'speech');
+  assert.equal(row.input_text, 'Mail me at [email] or call [phone]');
+  assert.equal(row.reply_text, 'Okay. Local it is.');
+  assert.equal(row.spoken_text, 'Okay. Local it is.');
+  assert.deepEqual(JSON.parse(row.choices_json).after, { route: 'local' });
+  assert.deepEqual(JSON.parse(row.timings_json), {
+    total: 812,
+    jev: 301,
+    endOfSpeech: 'mic level',
+  });
+  assert.ok(Math.abs(row.ts - Date.now()) < 60_000, 'ts is the server clock');
+  // A repeated seq (another tab) is ignored rather than failing.
+  assert.equal((await (await call('POST', '/api/trace', turn(1))).json()).stored, false);
+  console.log(
+    'ok   recording: a consenting turn is stored scrubbed, with reply, spoken line and timings',
+  );
+
+  // Size caps: oversized trace, consent and delete bodies are refused with 413.
+  const big = turn(4, { reply: 'x'.repeat(LIMITS.traceBytes) });
+  assert.equal((await call('POST', '/api/trace', big)).status, 413);
+  assert.equal(
+    (
+      await call('POST', '/api/consent', {
+        session: sid,
+        granted: true,
+        version: CONSENT_VERSION,
+        pad: 'x'.repeat(LIMITS.consentBytes),
+      })
+    ).status,
+    413,
+  );
+  assert.equal(
+    (await call('DELETE', `/api/session/${sid}`, 'x'.repeat(LIMITS.removeBytes + 1))).status,
+    413,
+  );
+  assert.equal(count('turns'), 1, 'refused bodies store nothing');
+  // Long fields are capped, not refused.
+  await call('POST', '/api/trace', turn(5, { reply: 'y'.repeat(10_000) }));
+  assert.equal(db.rows('SELECT reply_text FROM turns WHERE seq = 5')[0].reply_text.length, 4000);
+  console.log('ok   recording: body size caps (413) and column caps hold');
+
+  // Withdrawing stops recording at once; granting again resumes under the same ID.
+  res = await call('POST', '/api/consent', { session: sid, granted: false });
+  assert.equal(res.status, 200);
+  assert.notEqual(db.rows('SELECT withdrawn_at FROM sessions')[0].withdrawn_at, null);
+  assert.equal((await call('POST', '/api/trace', turn(6))).status, 403);
+  assert.equal(db.rows('SELECT COUNT(*) AS n FROM turns WHERE seq = 6')[0].n, 0);
+  await call('POST', '/api/consent', { session: sid, granted: true, version: CONSENT_VERSION });
+  assert.equal((await call('POST', '/api/trace', turn(6))).status, 200);
+  console.log('ok   recording: withdrawing consent stops writes immediately');
+
+  // Delete: everything under the ID goes, nothing of another session; then traces are refused.
+  const other = newSessionId();
+  await call('POST', '/api/consent', { session: other, granted: true, version: CONSENT_VERSION });
+  await call('POST', '/api/trace', { ...turn(1), sid: other });
+  assert.equal((await call('DELETE', '/api/session/not-a-uuid')).status, 400);
+  res = await call('DELETE', `/api/session/${sid}`);
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).deleted, { turns: 3, session: 1 });
+  assert.equal(db.rows('SELECT COUNT(*) AS n FROM turns WHERE session_id = ?', sid)[0].n, 0);
+  assert.equal(db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', sid)[0].n, 0);
+  assert.equal(db.rows('SELECT COUNT(*) AS n FROM turns WHERE session_id = ?', other)[0].n, 1);
+  assert.equal((await call('POST', '/api/trace', turn(7))).status, 403);
+  console.log('ok   recording: DELETE /api/session/:id removes that session and nothing else');
+
+  // Retention: the cron deletes turns older than 365 days, and old sessions left without turns.
+  const now = Date.now();
+  const old = newSessionId();
+  db.sqlite
+    .prepare('INSERT INTO sessions (id, created, consent_version) VALUES (?, ?, ?)')
+    .run(old, now - RETENTION_MS - 1000, CONSENT_VERSION);
+  db.sqlite
+    .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 1, ?), (?, 2, ?)')
+    .run(old, now - RETENTION_MS - 1000, old, now - RETENTION_MS + 60_000);
+  db.sqlite
+    .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 9, ?)')
+    .run(other, now - RETENTION_MS - 5);
+  const waits = [];
+  await worker.scheduled({ scheduledTime: now, cron: '17 3 * * *' }, recEnv, {
+    waitUntil: (p) => waits.push(p),
+  });
+  await Promise.all(waits);
+  assert.deepEqual(
+    db
+      .rows('SELECT session_id, seq FROM turns ORDER BY session_id, seq')
+      .map((r) => [r.session_id, r.seq]),
+    [
+      [old, 2],
+      [other, 1],
+    ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    'only turns older than 365 days are deleted',
+  );
+  assert.equal(
+    db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', old)[0].n,
+    1,
+    'kept: has a recent turn',
+  );
+  await worker.scheduled({ scheduledTime: now + 120_000, cron: '17 3 * * *' }, recEnv, {
+    waitUntil: (p) => waits.push(p),
+  });
+  await Promise.all(waits);
+  assert.equal(
+    db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', old)[0].n,
+    0,
+    'old and empty: deleted',
+  );
+  assert.equal(db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', other)[0].n, 1);
+  // Without the database the cron does nothing.
+  await worker.scheduled(
+    { scheduledTime: now },
+    { ...recEnv, TRAINING_DB: undefined },
+    {
+      waitUntil: () => assert.fail('no database: nothing to purge'),
+    },
+  );
+  console.log('ok   recording: the daily cron deletes text older than 365 days');
+}

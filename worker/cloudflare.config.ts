@@ -18,6 +18,9 @@ export default defineConfig({
         pattern: 'voicedemo.pickyour.ai/api/*',
         zone: 'pickyour.ai',
       }),
+      // The 12-month retention of recorded conversations (docs/PRIVACY.md): every day at 03:17
+      // UTC, scheduled() in src/index.js deletes text older than 365 days.
+      triggers.scheduled({ schedule: '17 3 * * *' }),
     ],
     observability: {
       enabled: true,
@@ -31,6 +34,14 @@ export default defineConfig({
       },
     },
     env: {
+      // Opt-in conversation recording for training (docs/PRIVACY.md): text only, in the EU
+      // jurisdiction. Created once with `cf d1 create --name voicedemo-training --jurisdiction eu`,
+      // schema in migrations/ (`cf d1 migrations apply <id>`). The id makes `cf deploy` bind it
+      // without provisioning, so the deploy token needs no D1 permission.
+      TRAINING_DB: bindings.d1({
+        name: 'voicedemo-training',
+        id: 'd3c38117-6a0e-438f-bdd2-f964c4a72c44',
+      }),
       // Secrets uploaded via `cf deploy --secrets-file ...` or `npx wrangler secret put ...`
       ELEVENLABS_API_KEY: bindings.secret(),
       TYPESAFE_API_KEY: bindings.secret(),

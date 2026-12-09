@@ -1,7 +1,7 @@
 // Voice builder demo: live mic → ElevenLabs realtime STT → hearing (echo + dictionary) → Jev → slot
-// engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. Every turn is
-// recorded (raw and cleaned transcript, Jev answers, what the UI did) so wrong turns can be corrected
-// by demonstration and replayed by eval.mjs.
+// engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. With the
+// visitor's consent (recording.js) every turn is recorded (raw and cleaned transcript, Jev answers,
+// what the UI did) so wrong turns can be corrected by demonstration and replayed by eval.mjs.
 import { SLOT, SLOTS, hearingTerms, phrases } from './domain.js';
 import { CATALOG, coverage } from './providers.js';
 import { capacityOf } from './capacity.js';
@@ -49,6 +49,7 @@ import { createLab, peakHtml } from './lab.js';
 import * as estimator from './estimator.js';
 import { gpuChoiceOf } from './providers.js';
 import { popoverLines } from './popover-facts.js';
+import { createRecording } from './recording.js';
 
 const $ = (id) => document.getElementById(id);
 // Icon buttons draw their icons from icons.js; one tooltip serves all of them.
@@ -56,6 +57,12 @@ paintIcons();
 installTips();
 // Live rental and colocation prices land after the first render and re-render the rail.
 const livePrices = createLivePrices({ onUpdate: () => render() });
+// Opt-in recording (recording.js): asked the first time the visitor talks or types.
+const recording = createRecording({
+  config: () => config,
+  onChange: () => showSession(),
+  onError: (message) => showError(message),
+});
 // One recording file per conversation: a new id on page load and after every "start over".
 const newSession = () => new Date().toISOString().replace(/[:.]/g, '-');
 let session = newSession();
@@ -205,16 +212,12 @@ const snap = (s) => ({
   dep: s.dep ?? 0,
 });
 
-/** Append one record to the session file; resolves true once the server stored it. */
+/** Send one record when recording is on; resolves true once the server stored it. */
 function record(entry) {
-  if (!config.recording) return Promise.resolve(false);
-  return postJson('/api/trace', { session, at: new Date().toISOString(), ...entry }).then(
-    () => true,
-    (error) => {
-      showError(`Could not save the recording: ${error.message}`);
-      return false;
-    },
-  );
+  return recording.send({ session, at: new Date().toISOString(), ...entry }).catch((error) => {
+    showError(`Could not save the recording: ${error.message}`);
+    return false;
+  });
 }
 
 // ---------- view: build figure (centre), option rail (right), voice band (bottom) ----------
@@ -1276,19 +1279,21 @@ function reply(text, { quietTurn = false } = {}) {
   syncReplyBox();
   orb.setReply(text);
   syncVoiceButton();
-  if (!config.tts || !text || tourQuiet) return;
+  if (!config.tts || !text || tourQuiet) return null;
   if (state.muted) {
     if (!quietTurn) unheard = text; // "Okay, I'll be quiet" itself is not worth saying later
-    return;
+    return null;
   }
   spoken = voice.say(text).catch((error) => {
     showError(error.message);
     return null;
   });
+  return text;
 }
 
 // ---------- turns ----------
 function commit(input, actions, jev, before = state) {
+  const step = vm.displayed[0] ?? null; // the question on screen when the turn was taken
   revision += 1;
   // A what-if never outlives a turn: the new build is what the gauge shows.
   preview = null;
@@ -1341,7 +1346,7 @@ function commit(input, actions, jev, before = state) {
     unheard = '';
   }
   if (!replayOnly && text) lastReply = text;
-  reply(text, { quietTurn: voiceEvent?.on === false });
+  const said = reply(text, { quietTurn: voiceEvent?.on === false });
   pushFrame(input.text ?? '', text);
   turnNo += 1;
   const after = snap(state);
@@ -1355,6 +1360,8 @@ function commit(input, actions, jev, before = state) {
     events,
     after,
     reply: text,
+    spoken: said,
+    step,
     correcting: correcting?.turn ?? null,
   });
   lastTurn = { turn: turnNo, before };
@@ -1608,6 +1615,7 @@ function onFinal(raw, kind) {
       mode.jev = false;
       syncMode();
       showError(error.message);
+      record({ type: 'error', input, message: error.message });
     }
   });
 }
@@ -1646,7 +1654,7 @@ function syncCorrection() {
 async function endCorrection(save, { shown = null } = {}) {
   const current = correcting;
   if (!current || current.saving) return;
-  if (save && config.recording) {
+  if (save && recording.allowed()) {
     const button = $('correction-save');
     button.disabled = true;
     current.saving = true;
@@ -1665,7 +1673,7 @@ async function endCorrection(save, { shown = null } = {}) {
     if (shown == null) reply(thanks);
     else orb.setReply(shown ? `${shown} ${thanks}` : thanks);
   } else if (save) {
-    const applied = 'Updated your build. Recordings are off on the hosted demo.';
+    const applied = 'Updated your build. Recording is off, so the correction was not saved.';
     if (shown == null) reply(applied);
     else orb.setReply(shown ? `${shown} ${applied}` : applied);
   }
@@ -1755,8 +1763,10 @@ function syncMicButton(on) {
 
 // One capture at a time: "Stop" also cancels one that is still starting (lifecycle.js).
 const mic = createMic({ start: startStt, onStatus: setMicStatus, onError: showError });
-micBtn.addEventListener('click', () => {
+micBtn.addEventListener('click', async () => {
   showError('');
+  // The first time: the recording question comes before anything is heard (recording.js).
+  if (micBtn.getAttribute('aria-pressed') !== 'true') await recording.ready();
   mic.toggle({
     onPartial,
     onCommitted: (t) => onFinal(t, 'speech'),
@@ -1781,12 +1791,13 @@ document.addEventListener('keydown', (e) => ptt.keydown(e, typing(e)) && e.preve
 document.addEventListener('keyup', (e) => ptt.keyup(e) && e.preventDefault());
 addEventListener('blur', () => ptt.blur());
 
-$('type-form').addEventListener('submit', (event) => {
+$('type-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = $('type-input');
   const text = input.value;
   input.value = '';
   showError('');
+  if (text.trim()) await recording.ready();
   onFinal(text, 'typed');
 });
 
@@ -1952,9 +1963,7 @@ $('jev-status').textContent = config.jev
     ? 'Voice interpretation unavailable (clicks and tour still work)'
     : 'Jev disabled: add TYPESAFE_API_KEY to .env and restart (clicks still work)';
 function showSession() {
-  $('session').textContent = config.recording
-    ? `Recording this conversation to app/sessions/${session}.jsonl`
-    : 'Hosted demo: conversations are not recorded on the server.';
+  $('session').textContent = recording.status(session);
 }
 showSession();
 // A shared build link (#b=…): its decided values become the first frame of the history.

@@ -102,14 +102,16 @@ Tailnet access is optional: `tailscale serve --bg --https=5180 http://127.0.0.1:
 | Route offers             | `offers/*.json` (via `offers.js`)                | Yes    | Demo-only snapshots (US), field-level sources and check dates                                          |
 | Dictionary (seed)        | `dictionary.json`                                | Yes    | Reviewed shared seed, read-only for the server; entries are promoted into it by a reviewed manual edit |
 | Dictionary (learned)     | `dictionary.local.json`                          | No     | "Heard → meant" pairs saved on this machine (may hold personal speech); merged over the seed when read |
-| Session recordings       | `sessions/*.jsonl`                               | No     | Speech transcripts, Jev answers, before/after state per turn                                           |
+| Session recordings       | `sessions/*.jsonl` (+ `sessions/consent.json`)   | No     | Opt-in (`recording.js`): scrubbed transcripts, Jev answers, before/after state per turn                |
+| Hosted recordings        | Cloudflare D1 `voicedemo-training` (EU)          | —      | Opt-in, text only, scrubbed, 12-month retention; see [PRIVACY.md](PRIVACY.md)                          |
 | Review labels            | `sessions/review-labels.jsonl`                   | No     | Expected outcomes for replay evaluation                                                                |
-| Listener profile         | Browser `localStorage`                           | —      | Only "read the options aloud"; nothing else is kept between visits                                     |
+| Listener profile         | Browser `localStorage`                           | —      | "Read the options aloud", and the recording answer with its random session ID (`vb.recording`)         |
 
 ## 7. Security and privacy
 
 - Keys stay on the server. The browser never receives them; the only token it sees is single-use and only opens one speech-to-text session.
 - The server binds to loopback; remote access goes through Tailscale, which keeps it inside the tailnet.
+- Recording is opt-in, locally and hosted: the page asks the first time someone talks or types, and nothing is stored without a yes (`recording-policy.js`, [PRIVACY.md](PRIVACY.md)). `VOICE_RECORD_WITHOUT_CONSENT=1` records locally without asking, for development on your own speech.
 - Recordings contain what people said and are gitignored. They are the raw material for evaluation, so delete them before sharing a machine or a checkout.
 - Audio goes to ElevenLabs and text to TypeSafe. Anyone demoing it should know that their speech leaves the machine.
 

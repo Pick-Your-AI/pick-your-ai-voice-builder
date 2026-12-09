@@ -24,7 +24,7 @@
 - **Read-only vendored contract:** `contracts/v1/` must never be edited by hand; verify with `npm run contracts:verify`.
 - **Static & local runtime (`app/`):** Browser ES modules, domain JSON snapshots, local proxy (`app/server.mjs`), and 24 offline checks (`npm run check`).
 - **Private local artifacts (gitignored):** `app/sessions/*.jsonl`, `app/dictionary.local.json`, and `.env` hold real speech or API credentials and are never committed or served publicly.
-- **Hosted API proxy (`worker/`):** Enforces same-origin checks, plus RS256 Cloudflare Access JWT validation (`worker/src/access.js`) when `REQUIRE_ACCESS` is on (off for the public demo), and disables `/api/trace` and `POST /api/dictionary` (`405`).
+- **Hosted API proxy (`worker/`):** Enforces same-origin checks, plus RS256 Cloudflare Access JWT validation (`worker/src/access.js`) when `REQUIRE_ACCESS` is on (off for the public demo); stores conversations only with opt-in consent, as scrubbed text in D1 for 12 months (`worker/src/training.js`, `docs/PRIVACY.md`); `POST /api/dictionary` stays disabled (`405`).
 
 ## Usage Notes & Untrusted External Text (`data-quality#9`)
 

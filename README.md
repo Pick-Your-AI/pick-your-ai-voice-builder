@@ -56,7 +56,7 @@ CI (`.github/workflows/ci.yml`) runs `npm ci`, `lint`, `format:check`, `contract
 
 ## Evals and recordings
 
-Every turn, clicked or spoken, is recorded as text to `app/sessions/<id>.jsonl`; learned dictionary corrections go to `app/dictionary.local.json`. Both are gitignored and never served: they hold real people's speech. `npm run eval` writes its report next to the recordings, in `app/sessions/`.
+With the visitor's consent (asked the first time they talk or type; see [docs/PRIVACY.md](docs/PRIVACY.md)), every turn, clicked or spoken, is recorded as scrubbed text to `app/sessions/<id>.jsonl`; `VOICE_RECORD_WITHOUT_CONSENT=1` in `.env` records without asking, for development on your own speech. Learned dictionary corrections go to `app/dictionary.local.json`. Both are gitignored and never served: they hold real people's speech. `npm run eval` writes its report next to the recordings, in `app/sessions/`. The hosted demo stores consenting conversations in Cloudflare D1 for 12 months.
 
 `npm run eval` calls the paid Jev API for every turn it replays. Keep labelled recordings in a **private** evals directory outside this public repository and point the eval at it with `npm run eval -- --evals <dir>` or `VOICE_EVALS_DIR` (it reads `<dir>/sessions/*.jsonl`).
 
