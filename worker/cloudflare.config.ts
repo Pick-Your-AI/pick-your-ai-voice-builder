@@ -1,0 +1,53 @@
+import { bindings, defineConfig, triggers } from 'cf/config';
+
+export default defineConfig({
+  // The pickyour.ai zone's account. cf prefers a CLOUDFLARE_ACCOUNT_ID environment variable over
+  // this, so the deploy workflow does not pass one.
+  accountId: '2d219e249eddeb8773b78112fcc96eab',
+  worker: {
+    name: 'pickyour-voicedemo-api',
+    entrypoint: './src/index.js',
+    compatibilityDate: '2026-12-07',
+    compatibilityFlags: ['nodejs_compat'],
+    // Keep workers.dev and preview URLs off so traffic only enters via voicedemo.pickyour.ai,
+    // where the Worker's same-origin check (and Cloudflare Access, when turned on) applies.
+    workersDev: false,
+    previewUrls: false,
+    triggers: [
+      triggers.fetch({
+        pattern: 'voicedemo.pickyour.ai/api/*',
+        zone: 'pickyour.ai',
+      }),
+    ],
+    observability: {
+      enabled: true,
+      logs: {
+        enabled: true,
+        headSamplingRate: 1,
+      },
+      traces: {
+        enabled: true,
+        headSamplingRate: 0.1,
+      },
+    },
+    env: {
+      // Secrets uploaded via `cf deploy --secrets-file ...` or `npx wrangler secret put ...`
+      ELEVENLABS_API_KEY: bindings.secret(),
+      TYPESAFE_API_KEY: bindings.secret(),
+      // Non-secret runtime configuration
+      ALLOWED_ORIGIN: bindings.text('https://voicedemo.pickyour.ai'),
+      // The demo is public: 'false' serves every /api/* route without a Cloudflare Access login.
+      // The deploy workflow sets it from the REQUIRE_ACCESS Actions variable; 'true' needs
+      // ACCESS_TEAM_DOMAIN and ACCESS_AUD below and an Access application on the hostname.
+      REQUIRE_ACCESS: bindings.text(process.env.REQUIRE_ACCESS || 'false'),
+      // Set via environment variables (or GitHub Actions production vars) to enable cryptographic
+      // RS256 JWKS verification of Cloudflare Access JWTs in addition to edge Access enforcement.
+      ACCESS_TEAM_DOMAIN: bindings.text(process.env.ACCESS_TEAM_DOMAIN ?? ''),
+      ACCESS_AUD: bindings.text(process.env.ACCESS_AUD ?? ''),
+      ELEVENLABS_STT_MODEL: bindings.text('scribe_v2_realtime'),
+      ELEVENLABS_VOICE_ID: bindings.text('SAz9YHcvj6GT2YYXdXww'),
+      ELEVENLABS_TTS_MODEL: bindings.text('eleven_flash_v2_5'),
+      JEV_MODEL: bindings.text('jev-latest'),
+    },
+  },
+});

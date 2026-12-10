@@ -1,0 +1,248 @@
+/* The opening cloud (cloud.js): a canvas fixed behind the stage. It comes first in the shell, so
+   the question, the options and the voice band all paint over it; it never takes the pointer. */
+.cloud {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+.cloud.cloud-on {
+  opacity: 1;
+}
+/* While it condenses into the bench, the points pass over the drawing fading in beneath them. */
+.cloud.cloud-over {
+  z-index: 1;
+}
+.cloud[hidden] {
+  display: none;
+}
+/* The opening (bundle.mjs openingOf): the cloud's first frame as a poster and its caption, painted
+   with the page before any script runs. Until cloud.js measures the bench, they stand where the
+   cloud's body will (cloud.js bodyOf on the bench's region): centred on the page, --cloud-y down,
+   --cloud-r its radius. The cloud fades in over the poster, which then fades out and goes. */
+:root {
+  /* Stacked layouts: the figure across the top, at most 46vh tall (bench.css). */
+  --cloud-aw: min(100vw - 60px, 46vh / 0.425);
+  --cloud-ah: min(46vh, (100vw - 60px) * 0.425);
+  --cloud-r: max(
+    min(var(--cloud-aw) * 0.42, var(--cloud-ah) * 0.6),
+    min(40vw, 24vh, var(--cloud-aw) * 0.6)
+  );
+  --cloud-x: 50vw;
+  --cloud-y: calc(52px + var(--cloud-ah) / 2);
+  /* Where text the cloud thins out behind starts, from the poster's top (none here). */
+  --cloud-keep: 100vh;
+}
+/* Phones: the cloud has the figure's strip over the question to itself (cloud.js bodyOf: scaled to
+   its height, so it stays whole under the top of the screen), with its caption under it; the
+   question steps down to make room for the caption while the cloud is the opening. */
+@media (max-width: 560px) {
+  :root {
+    --cloud-r: min(40vw, 24vh, 101px);
+    --cloud-y: 74px;
+    --cloud-keep: calc(70px + var(--cloud-r) * 1.3);
+  }
+  .stage.cloud-open #rail {
+    margin-top: 60px;
+  }
+}
+/* Wide landscape screens: the figure fills what the options column leaves (index.html). */
+@media (min-width: 1200px) and (orientation: landscape) {
+  :root {
+    --cloud-aw: calc(100vw - min(340px, 26vw) - 173px);
+    --cloud-ah: calc(100dvh - 198px);
+    --cloud-y: calc(48px + var(--cloud-ah) / 2);
+  }
+}
+.cloud-poster {
+  position: fixed;
+  left: calc(var(--cloud-x) - var(--cloud-r) * 1.3);
+  top: calc(var(--cloud-y) - var(--cloud-r) * 1.3);
+  z-index: 0;
+  width: calc(var(--cloud-r) * 2.6);
+  height: calc(var(--cloud-r) * 2.6);
+  overflow: visible;
+  pointer-events: none;
+  /* As the cloud does: points behind the question fade back to a tenth. */
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(var(--cloud-keep) - 30px),
+    rgb(0 0 0 / 0.1) calc(var(--cloud-keep) + 6px)
+  );
+  /* Out once the cloud fading in over it is mostly there. */
+  transition: opacity 0.5s ease 0.3s;
+}
+.cloud-poster.is-gone {
+  opacity: 0;
+}
+.cloud-caption.is-opening {
+  top: calc(var(--cloud-y) + var(--cloud-r) * 0.62);
+  left: var(--cloud-x);
+  max-width: min(max(var(--cloud-r) * 2.4, 340px), 100vw - 32px);
+}
+/* The caption under the cloud (cloud.js): what its points are and how many still fit, or what the
+   option pointed at would leave. It stands under the cloud's body, on the page itself (no plate):
+   a halo in the page colour keeps it ≥ 4.5:1 where a stray point glows behind it. It never takes
+   the pointer. */
+.cloud-caption {
+  position: fixed;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 8px var(--bg);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.cloud-caption b {
+  display: block;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cloud-caption[hidden] {
+  display: none;
+}
+/* Each cluster's label (cloud.js placeTags): its kind and count on the cluster, following it as
+   the flock moves; a small pill in the page colour keeps it ≥ 4.5:1 over the brightest points. A
+   label that would cover a nearer one, the caption or the text waits, faded out. */
+.cloud-tags {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.cloud-tags[hidden] {
+  display: none;
+}
+.cloud-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 8px 2px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.14);
+  border-radius: 999px;
+  background: rgb(var(--bg-rgb) / 0.86);
+  color: var(--text);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  /* Moved frame by frame with its cluster (cloud.js placeTags): only its fade is a transition. */
+  transition: opacity 0.3s ease;
+  will-change: transform;
+}
+.cloud-tag[data-on='1'] {
+  opacity: 1;
+}
+.cloud-tag b {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+/* While the cloud is the opening, the empty bench waits out of sight (and out of the tab order);
+   it fades in as the cloud condenses into its outline, and fades out when the build starts over. */
+#bench {
+  transition:
+    opacity 0.8s ease,
+    visibility 0s;
+}
+.stage.cloud-open #bench {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.3s ease,
+    visibility 0s 0.3s;
+}
+/* The figure is made once the first question is drawn (app.js later()): until then its empty
+   frame keeps the room the empty plate takes on stacked layouts, so the question does not move
+   when the plate comes (phones: the strip over the question; tablets: under half the height). */
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .stage.is-asking #bench:not(:has(.bench-plate)) {
+    min-height: calc(80px + min(46vh, (100vw - 60px) * 0.425));
+  }
+}
+@media (max-width: 560px) {
+  .stage.is-asking #bench:not(:has(.bench-plate)) {
+    min-height: 124px;
+  }
+}
+/* What the cloud counted, once it has condensed into the figure (app.js syncFitCount): a small
+   line on the figure's corner, under "Fig. 1 · Your build" (bench.css .bench-corner), in its
+   type. Phones while asking, and finished builds, show the figure without that line: the count
+   takes its place. */
+.fit-count {
+  position: absolute;
+  z-index: 1;
+  top: 44px;
+  left: 30px;
+  margin: 0;
+  color: var(--muted);
+  font:
+    12px/1.3 'JetBrains Mono',
+    ui-monospace,
+    'SFMono-Regular',
+    Menlo,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fit-count[hidden] {
+  display: none;
+}
+.stage.cloud-open .fit-count {
+  visibility: hidden;
+}
+/* Phones: the strip (or the finished build's smaller drawing) has no "Fig. 1" line; the count
+   takes that line, and the figure's card keeps it clear of the drawing. During the guided tour
+   the card holds the top of the screen and the strip is as short as it gets (bench.css): the
+   count waits until the tour closes. */
+@media (max-width: 600px) {
+  .stage.is-asking .fit-count,
+  html.vb-result .fit-count {
+    top: 17px;
+    left: 22px;
+  }
+  html:not(.touring) .stage.is-asking.fit-on .bench-plate,
+  html.vb-result:not(.touring) .stage.fit-on .bench-plate {
+    padding-top: 22px;
+  }
+  html.touring .fit-count {
+    display: none;
+  }
+}
+/* Wide screens: the count continues the "Fig. 1 · Your build" line (bench.css anchors it), on its
+   baseline; before the figure has that line, it stands centred over where the figure goes. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .fit-count {
+    position-anchor: --vb-fig;
+    top: anchor(top, 40px);
+    left: anchor(right, calc(24px + (100% - 24px - min(340px, 26vw) - 56px) / 2 - 120px));
+  }
+  .fit-count::before {
+    content: '· ' / '';
+    margin-left: 1ch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cloud,
+  .cloud-poster,
+  #bench,
+  .stage.cloud-open #bench {
+    transition: none;
+  }
+}

@@ -1,0 +1,1362 @@
+/* Speedometer (gauge.js) and capacity map (capacity-map.js). Colours from the page palette
+   (index.html :root, dark or light theme): ink lines, warm lit accent (needle), green
+   accent (aggregate, fast), amber (slow, minimum usable), red (doesn't fit). Bands never rely
+   on colour alone: each also has a pattern and a number or word. */
+.spd,
+.cmap {
+  --g-fg: var(--ink);
+  --g-text: var(--text);
+  --g-muted: var(--muted);
+  --g-faint: rgb(var(--ink-rgb) / 0.14);
+  --g-line: rgb(var(--ink-rgb) / 0.18);
+  --g-panel: var(--panel);
+  --g-lit: var(--lit);
+  --g-accent: var(--accent);
+  --g-warn: var(--warn);
+  --g-bad: var(--bad);
+  --g-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --g-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  color: var(--g-text);
+}
+.spd [hidden],
+.cmap [hidden] {
+  display: none !important;
+}
+
+/* ---------- speedometer ---------- */
+.spd {
+  width: var(--spd-w, clamp(176px, 15vw, 232px));
+  font:
+    12px/1.3 system-ui,
+    sans-serif;
+  pointer-events: auto;
+}
+/* Phones and narrow/portrait screens (below the wide playground layout): the dial grows with
+   the available width; the dial's SVG text scales with it, the HTML rows scale here. */
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .spd {
+    --spd-w: clamp(220px, calc(100vw - 72px), 320px);
+  }
+  .spd .spd-label,
+  .spd .spd-agg,
+  .spd .spd-mem-text {
+    font-size: clamp(12px, calc(var(--spd-w) * 0.042), 13px);
+  }
+  .spd .spd-est,
+  .spd .spd-foot {
+    font-size: clamp(12px, calc(var(--spd-w) * 0.038), 12.5px);
+  }
+  .spd .spd-est {
+    line-height: 1.5;
+  }
+  .spd .spd-agg {
+    min-height: 1.4em;
+  }
+}
+.spd-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+/* The build's label wraps between its parts ("RTX 5090", "llama.cpp", "32K × 1"; gauge.js
+   labelHtml), never inside one and never ending a line on its separator: each part's dot sits in
+   the gap before it, and the one that starts a line falls in the clipped margin. */
+.spd-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--g-muted);
+  font-family: var(--g-mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.spd-lw {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1.1em;
+}
+.spd-lp {
+  position: relative;
+  min-width: 0;
+  margin-left: 1.1em;
+  overflow-wrap: anywhere;
+}
+.spd-lp::before {
+  content: '·';
+  position: absolute;
+  left: -0.8em;
+}
+.spd-est {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  color: var(--g-warn);
+  font-family: var(--g-mono);
+  font-size: 12px;
+  line-height: 15px;
+}
+.spd-dial {
+  margin: 2px 0 0;
+}
+.spd-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.spd-track {
+  fill: none;
+  stroke: var(--g-faint);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.spd-ring-track {
+  fill: none;
+  stroke: rgb(var(--accent-rgb) / 0.16);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.spd-ticks line {
+  stroke: var(--dim);
+  stroke-width: 1;
+}
+.spd-ticks line.is-major {
+  stroke: var(--g-text);
+  stroke-width: 1.4;
+}
+.spd-ticks text {
+  fill: var(--g-muted);
+  font: calc(12px * max(1, var(--spd-k, 1))) var(--g-mono);
+}
+.spd-slow {
+  fill: none;
+  stroke: var(--g-warn);
+  stroke-width: 2;
+  stroke-dasharray: 2 3;
+  opacity: 0.85;
+}
+.spd-min {
+  stroke: var(--g-warn);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.spd-min-label {
+  fill: var(--g-warn);
+  font: calc(12px * max(1, var(--spd-k, 1))) var(--g-mono);
+}
+.spd-value {
+  fill: none;
+  stroke: var(--g-lit);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.spd-ring {
+  fill: none;
+  stroke: var(--g-accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+/* From the speed when the context window is full up to the headline (a conversation's start). */
+.spd-range {
+  fill: none;
+  stroke: var(--g-lit);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+.spd[data-state='unknown'] .spd-range,
+.spd[data-state='none'] .spd-range {
+  display: none;
+}
+.spd-depth {
+  min-height: 14px;
+  color: var(--g-muted);
+  font: 12px/1.35 var(--g-mono);
+  text-align: center;
+  text-wrap: balance;
+}
+.spd-needle {
+  fill: var(--g-lit);
+}
+.spd-hub {
+  fill: var(--bg);
+  stroke: var(--g-lit);
+  stroke-width: 1.6;
+}
+.spd-num {
+  fill: var(--g-fg);
+  font: 600 30px var(--g-mono);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+/* A range (engine or RAM not chosen yet) is twice the digits: it keeps clear of the 1 and 1K. */
+.spd[data-span='true'] .spd-num {
+  font-size: 18px;
+}
+.spd-unit {
+  fill: var(--g-muted);
+  font: calc(12px * max(1, var(--spd-k, 1))) var(--g-mono);
+}
+.spd-word {
+  fill: var(--g-text);
+  font: calc(12px * max(1, var(--spd-k, 1))) var(--g-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.spd[data-band='fast'] .spd-word {
+  fill: var(--g-accent);
+}
+.spd[data-band='slow'] .spd-word,
+.spd[data-band='slow'] .spd-num {
+  fill: var(--g-warn);
+}
+.spd[data-state='unknown'] .spd-track {
+  stroke: var(--g-muted);
+  stroke-dasharray: 3 4;
+}
+.spd[data-state='unknown'] .spd-needle-g,
+.spd[data-state='unknown'] .spd-value,
+.spd[data-state='unknown'] .spd-ring {
+  display: none;
+}
+.spd[data-state='unknown'] .spd-num {
+  fill: var(--g-muted);
+}
+.spd[data-state='none'] .spd-num {
+  fill: var(--g-bad);
+}
+.spd[data-state='none'] .spd-track {
+  stroke: rgb(var(--bad-rgb) / 0.5);
+  stroke-dasharray: 3 4;
+}
+.spd[data-state='none'] .spd-needle-g,
+.spd[data-state='none'] .spd-value,
+.spd[data-state='none'] .spd-ring {
+  display: none;
+}
+.spd-agg {
+  min-height: 14px;
+  margin-top: -2px;
+  color: var(--g-accent);
+  font: 12px var(--g-mono);
+  text-align: center;
+  white-space: nowrap;
+}
+.spd-mem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+}
+.spd-mem-bar {
+  position: relative;
+  display: flex;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--g-faint);
+}
+.spd-mem-bar[data-pool='true']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--pool);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--g-warn);
+}
+.spd-mem-bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.5s var(--g-ease);
+}
+.spd-mem-w {
+  background: var(--g-text);
+}
+.spd-mem-kv {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--g-lit) 0 2px,
+    rgb(var(--lit-rgb) / 0.35) 2px 4px
+  );
+}
+.spd[data-over='true'] .spd-mem-bar {
+  outline: 1px solid var(--g-bad);
+}
+.spd[data-over='true'] .spd-mem-w,
+.spd[data-over='true'] .spd-mem-kv {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--g-bad) 0 2px,
+    rgb(var(--bad-rgb) / 0.3) 2px 4px
+  );
+}
+.spd-mem-text {
+  flex: none;
+  color: var(--g-text);
+  font: 12px var(--g-mono);
+  white-space: nowrap;
+}
+.spd-foot {
+  margin-top: 3px;
+  color: var(--g-muted);
+  font: 12px/1.35 var(--g-mono);
+}
+.spd-foot:empty {
+  display: none;
+}
+/* The plain verdict under the dial: an icon in a shape and words (fits / tight / doesn't fit). */
+.spd-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--spd-w, clamp(176px, 15vw, 232px));
+  margin: 2px 0 0;
+  color: var(--text);
+  font:
+    600 13.5px/1.3 system-ui,
+    sans-serif;
+  pointer-events: auto;
+}
+.spd-verdict[hidden] {
+  display: none;
+}
+/* The speed as one line: shown on phones while a question is open, in place of the dial. */
+.spd-mini {
+  --g-warn: var(--warn);
+  --g-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+.spd-mini {
+  display: none;
+  margin: 0;
+  color: var(--text);
+  font:
+    13.5px/1.3 system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+.spd-mini b {
+  color: var(--ink);
+  font: 600 17px var(--g-mono, ui-monospace, monospace);
+}
+.spd-mini .spd-est {
+  margin-left: 2px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  #speedo[data-question='true']:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+  }
+  #speedo[data-question='true'] .spd,
+  #speedo[data-question='true'] .spd-meas,
+  .gauges #speedo[data-question='true'] ~ #lab-tools {
+    display: none;
+  }
+  #speedo[data-question='true'] .spd-mini {
+    display: block;
+  }
+  #speedo[data-question='true'] .spd-verdict {
+    width: auto;
+    margin: 0;
+  }
+}
+/* Wide screens: the readout is a band under the figure (index.html --readout-h). The dial stands
+   on the left; its verdict, sources, cost and Run it stack beside it, centred on it. Rows that are
+   not drawn take no room (the 1fr rows around them centre the stack). A route's card (no dial)
+   stands alone, wider, under its name. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .stage .gauges-col {
+    --spd-w: clamp(200px, 15vw, 240px);
+    display: grid;
+    grid-template-columns: auto fit-content(300px);
+    grid-template-rows: 1fr repeat(6, auto) 1fr;
+    /* Rows not drawn add no gap: each drawn row keeps its own margin. */
+    gap: 0 28px;
+    align-items: start;
+  }
+  .stage #speedo:not([hidden]) {
+    display: contents;
+  }
+  .stage .gauges-col > .whatif-badge {
+    grid-area: 2 / 2;
+  }
+  .stage #speedo > .spd {
+    grid-area: 1 / 1 / -1 / 2;
+    align-self: center;
+  }
+  .stage #speedo > .spd-verdict {
+    grid-area: 3 / 2;
+  }
+  .stage #speedo > .spd-meas {
+    grid-area: 4 / 2;
+  }
+  .stage #speedo > .spd-src {
+    grid-area: 5 / 2;
+  }
+  .stage #speedo > .spd-cost {
+    grid-area: 6 / 2;
+  }
+  .stage #speedo > :is(.spd-meas, .spd-src, .spd-cost) {
+    margin-top: 6px;
+  }
+  .stage .gauges-col > .lab-tools {
+    grid-area: 7 / 2;
+    margin-top: 14px;
+  }
+  .stage .gauges-col > .whatif-badge,
+  .stage #speedo > :not(.spd),
+  .stage .gauges-col > .lab-tools {
+    width: auto;
+    text-wrap: pretty;
+  }
+  .stage .gauges-col:has(.spd[data-card='true']) {
+    display: flex;
+    gap: 8px;
+    --spd-w: 420px;
+  }
+  .stage .gauges-col:has(.spd[data-card='true']) #speedo > * {
+    width: var(--spd-w);
+  }
+}
+/* Phones: the gauges never take the rail's room. One line sits inside the figure card, under the
+   drawing (the card keeps room for it: --spd-card-h, app.js): the speed, the fit and, once the
+   build can give a command, Run it. It never covers the drawing or leaves the card. The lab and
+   the capacity map open as a sheet over the figure, above the reply band, and page instead of
+   scrolling. */
+@media (max-width: 700px) {
+  /* The figure's own box, not #bench: the peak-load card below the figure is in #bench too. */
+  #bench .bench-plate {
+    anchor-name: --vb-bench;
+  }
+  .stage .gauges-col {
+    position: absolute;
+    position-anchor: --vb-bench;
+    left: calc(anchor(left) + 8px);
+    bottom: calc(anchor(bottom) + 8px);
+    z-index: 3;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    max-width: calc(anchor-size(width) - 16px);
+    box-sizing: border-box;
+    padding: 4px 6px 4px 12px;
+    border-radius: 22px;
+    background: rgb(var(--bg-rgb) / 0.92);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .stage:not(.spd-on) .gauges-col {
+    display: none;
+  }
+  .stage.spd-on #bench .bench-plate {
+    padding-bottom: calc(var(--spd-card-h, 40px) + 16px);
+  }
+  #speedo:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  /* Simple mode: the speed and the fit beside Run it, their words wrapping inside, so the card
+     (and the room the figure keeps for it) stays short. */
+  :root:not([data-mode='advanced']) #speedo:not([hidden]) {
+    flex: 1 1 180px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  #speedo .spd,
+  #speedo .spd-meas,
+  .whatif-badge {
+    display: none;
+  }
+  #speedo .spd-mini {
+    display: block;
+  }
+  #speedo .spd-verdict {
+    width: auto;
+    margin: 0;
+  }
+  .stage .lab-tools {
+    width: auto;
+    margin: 0;
+  }
+  .stage .lab-tools .lab-run {
+    flex: none;
+    min-height: 32px;
+    padding: 4px 14px;
+    font-size: 13px;
+  }
+  /* Advanced: the row of three once no question is open, beside Run it where the card has the
+     width, else under it. */
+  .stage .lab-tools {
+    flex-wrap: wrap;
+  }
+  .stage .lab-tools .lab-seg {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  .gauges-col #speedo[data-question='true'] ~ .lab-tools .lab-seg {
+    display: none !important;
+  }
+  /* Between the figure (and its line) and the reply band (index.html --vb-bottom), never over
+     the band or the dock: the area under the figure, less the band's height and a gap each side. */
+  .stage .gauges #lab,
+  .stage .gauges #capmap {
+    --sheet-room: calc(100% - anchor-size(--vb-bottom height) - 16px);
+    position: fixed;
+    position-anchor: --vb-bench;
+    position-area: bottom span-all;
+    justify-self: stretch;
+    align-self: start;
+    top: 8px;
+    bottom: auto;
+    left: 12px;
+    right: 12px;
+    z-index: 6;
+    width: auto;
+    height: var(--sheet-room);
+    max-height: none;
+    background: var(--bg);
+  }
+  /* The lab (share, run it, the calculation) is as tall as what it holds, up to the room, and
+     pages the rest (lab.js); the map's plot takes the whole room. */
+  .stage .gauges #lab {
+    height: fit-content;
+    max-height: var(--sheet-room);
+  }
+  /* The options under a sheet step away while it is open: nothing of them shows past its edge or
+     takes the focus behind it. Share is a sheet over the figure, the plan in sight (lab.css). */
+  .stage:is(.lab-on:not(.lab-share), .map-on) #rail {
+    visibility: hidden;
+  }
+}
+.spd-v-ic {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .spd-verdict {
+    --spd-w: clamp(220px, calc(100vw - 72px), 320px);
+  }
+}
+/* Measured speed of the same build (measured.js): a diamond on the dial and a line with its
+   source link under the speedometer. Diamond and "◆ measured" word, not colour alone. */
+.spd-meas-mark {
+  fill: var(--g-accent);
+  stroke: var(--g-panel);
+  stroke-width: 1;
+}
+.spd[data-state='unknown'] .spd-meas-mark,
+.spd[data-state='none'] .spd-meas-mark {
+  display: none;
+}
+.spd-meas {
+  width: var(--spd-w, clamp(176px, 15vw, 232px));
+  margin: 2px 0 0;
+  color: var(--muted);
+  font:
+    12px/1.35 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.spd-meas[hidden] {
+  display: none;
+}
+.meas-k {
+  color: var(--accent);
+  font-weight: 600;
+}
+/* A run's date stays on one line ("2026-04-06", never "2026-" | "04-06"). */
+.meas-date {
+  white-space: nowrap;
+}
+/* A run's source link is one box: it moves to the next line whole, never split across two
+   (half of it would sit under the words beside it). */
+.meas-src {
+  display: inline-block;
+  max-width: 100%;
+}
+.cmp-meas {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font:
+    12px/1.35 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.spd-meas b,
+.cmp-meas b {
+  color: var(--text);
+}
+.spd-meas a,
+.cmp-meas a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.spd-meas a:focus-visible,
+.cmp-meas a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .spd-meas {
+    --spd-w: clamp(220px, calc(100vw - 72px), 320px);
+    font-size: clamp(12px, calc(var(--spd-w) * 0.038), 12.5px);
+  }
+}
+
+/* ---------- capacity map ---------- */
+.cmap {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  font:
+    12px/1.35 system-ui,
+    sans-serif;
+}
+.cmap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.cmap-title {
+  margin: 0;
+  color: var(--g-fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cmap-est {
+  margin-left: 4px;
+  padding: 0 5px;
+  border: 1px solid rgb(var(--warn-rgb) / 0.55);
+  border-radius: 3px;
+  color: var(--g-warn);
+  font: 400 12px/15px var(--g-mono);
+  vertical-align: 1px;
+}
+/* The build the map is for (model · version · machine · engine): wraps onto its own line when
+   the title leaves no room; never cut, the engine is what tells two maps apart. */
+.cmap-sub {
+  flex: 1 1 16em;
+  min-width: 0;
+  margin: 0;
+  color: var(--g-muted);
+  font: 12px var(--g-mono);
+  overflow-wrap: anywhere;
+}
+.cmap-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cmap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-right: auto;
+}
+.cmap-chip,
+.cmap-seg button,
+.cmap-tab {
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--g-text);
+  font:
+    12px system-ui,
+    sans-serif;
+  cursor: pointer;
+  transition:
+    border-color 0.2s var(--g-ease),
+    background 0.2s var(--g-ease);
+}
+@media (hover: hover) {
+  .cmap-chip:hover,
+  .cmap-seg button:hover,
+  .cmap-tab:hover {
+    border-color: rgb(var(--ink-rgb) / 0.4);
+  }
+}
+.cmap-chip[aria-pressed='true'],
+.cmap-seg button[aria-pressed='true'],
+.cmap-tab[aria-pressed='true'] {
+  border-color: var(--g-lit);
+  background: rgb(var(--lit-rgb) / 0.14);
+  color: var(--g-fg);
+}
+.cmap-chip-own {
+  color: var(--g-muted);
+}
+.cmap-seg {
+  display: flex;
+}
+.cmap-seg button:first-child {
+  border-radius: 13px 0 0 13px;
+}
+.cmap-seg button:last-child {
+  margin-left: -1px;
+  border-radius: 0 13px 13px 0;
+}
+.cmap button:focus-visible,
+.cmap-cell:focus-visible,
+.cmap-table-wrap:focus-visible {
+  outline: 2px solid var(--g-fg);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 2;
+}
+.cmap-now {
+  margin: 0;
+  color: var(--g-text);
+  font: 12px var(--g-mono);
+}
+.cmap-now:empty {
+  display: none;
+}
+.cmap-view {
+  display: flex;
+  flex: 1 1 210px;
+  flex-direction: column;
+  min-height: 176px;
+}
+.cmap-plot {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 14px auto 1fr;
+  grid-template-rows: 1fr auto auto;
+  column-gap: 5px;
+  min-height: 0;
+}
+.cmap-ytitle {
+  grid-area: 1 / 1;
+  align-self: center;
+  color: var(--g-muted);
+  font-size: 12px;
+  transform: rotate(180deg);
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+.cmap-yaxis {
+  display: flex;
+  grid-area: 1 / 2;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--g-muted);
+  font: 12px var(--g-mono);
+  text-align: right;
+}
+.cmap-yaxis span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 0;
+}
+.cmap-area {
+  position: relative;
+  grid-area: 1 / 3;
+  min-height: 0;
+}
+.cmap-cells {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmap-row {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--cols, 7), minmax(0, 1fr));
+  gap: 2px;
+  min-height: 0;
+}
+.cmap-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  color: var(--g-fg);
+  font: 12px var(--g-mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+/* The number on a solid chip of the page's own colour: it reads the same over every band's
+   pattern (V-4). */
+.cmap-cell > span:not(:empty) {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg);
+  line-height: 1.4;
+}
+@media (hover: hover) {
+  .cmap-cell:hover {
+    box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.55);
+  }
+}
+/* Part of the cache spills to system RAM: a corner notch (shape, not just colour). */
+.cmap-cell[data-spill='true']::after,
+.cmap-spill-sw::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-width: 0 7px 7px 0;
+  border-style: solid;
+  border-color: transparent var(--g-lit) transparent transparent;
+}
+.cmap-spill-sw {
+  position: relative;
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+.cmap-cell[aria-selected='true'] {
+  box-shadow: inset 0 0 0 2px var(--g-lit);
+}
+/* Bands: colour + pattern (+ the number in each cell). */
+.cmap [data-band='fast'] {
+  background: rgb(var(--accent-rgb) / 0.34);
+}
+.cmap [data-band='usable'] {
+  background:
+    repeating-linear-gradient(135deg, rgb(var(--accent-rgb) / 0.3) 0 1.5px, transparent 1.5px 6px),
+    rgb(var(--accent-rgb) / 0.12);
+}
+.cmap [data-band='slow'] {
+  background:
+    radial-gradient(circle, rgb(var(--warn-rgb) / 0.55) 0 1px, transparent 1.4px) 0 0 / 5px 5px,
+    rgb(var(--warn-rgb) / 0.12);
+}
+.cmap [data-band='none'] {
+  background:
+    repeating-linear-gradient(45deg, rgb(var(--bad-rgb) / 0.16) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, rgb(var(--bad-rgb) / 0.16) 0 1px, transparent 1px 7px),
+    var(--well);
+}
+.cmap [data-band='unknown'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.3);
+  color: var(--g-muted);
+}
+.cmap-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.cmap-lines path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.cmap-fit {
+  stroke: var(--g-fg);
+  stroke-width: 2;
+}
+.cmap-use {
+  stroke: var(--g-warn);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 3;
+}
+.cmap-you {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cmap-you i {
+  position: absolute;
+  z-index: 0;
+  background: rgb(var(--lit-rgb) / 0.6);
+}
+.cmap-you[data-on='true']::after {
+  display: none;
+}
+.cmap-you i:first-child {
+  left: 0;
+  right: 0;
+  top: var(--y);
+  height: 1px;
+}
+.cmap-you i:nth-child(2) {
+  top: 0;
+  bottom: 0;
+  left: var(--x);
+  width: 1px;
+}
+.cmap-you::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  left: var(--x);
+  top: var(--y);
+  width: 12px;
+  height: 12px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid var(--g-lit);
+  border-radius: 50%;
+  background: rgb(var(--bg-rgb) / 0.6);
+  box-shadow: 0 0 10px rgb(var(--lit-rgb) / 0.8);
+  transition:
+    left 0.45s var(--g-ease),
+    top 0.45s var(--g-ease);
+}
+/* On the cell's top border at its left (capacity-map.js placeYou --cx, --cy): off the number
+   centred in the cell and the one above it (V-4). */
+.cmap-you b {
+  position: absolute;
+  z-index: 3;
+  left: var(--cx);
+  top: var(--cy);
+  margin: -8px 0 0 4px;
+  padding: 0 3px;
+  border: 1px solid var(--g-lit);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--g-lit);
+  font: 600 12px/1.2 var(--g-mono);
+  transition:
+    left 0.45s var(--g-ease),
+    top 0.45s var(--g-ease);
+}
+.cmap-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 230px;
+  padding: 7px 9px;
+  border: 1px solid var(--g-line);
+  border-radius: 6px;
+  background: var(--g-panel);
+  box-shadow: 0 8px 24px rgb(var(--shadow-rgb) / 0.6);
+  pointer-events: none;
+  font-size: 12px;
+}
+.cmap-tip-head {
+  margin: 0 0 4px;
+  color: var(--g-fg);
+  font-weight: 600;
+}
+.cmap-tip dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 10px;
+  margin: 0;
+}
+.cmap-tip dl div {
+  display: contents;
+}
+.cmap-tip dt {
+  color: var(--g-muted);
+}
+.cmap-tip dd {
+  margin: 0;
+  color: var(--g-text);
+  font-family: var(--g-mono);
+}
+.cmap-tip-est {
+  margin: 4px 0 0;
+  color: var(--g-warn);
+  font: 12px var(--g-mono);
+}
+.cmap-xaxis {
+  display: grid;
+  grid-area: 2 / 3;
+  grid-template-columns: repeat(var(--cols, 7), minmax(0, 1fr));
+  gap: 2px;
+  padding-top: 3px;
+  color: var(--g-muted);
+  font: 12px var(--g-mono);
+  text-align: center;
+}
+.cmap-xtitle {
+  grid-area: 3 / 3;
+  color: var(--g-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.cmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 0;
+  padding: 0;
+  color: var(--g-text);
+  font-size: 12px;
+  list-style: none;
+}
+.cmap-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cmap-sw {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+}
+.cmap-ln {
+  width: 16px;
+  height: 0;
+  border-top: 2px solid var(--g-fg);
+}
+.cmap-ln.is-use {
+  border-top: 2px dashed var(--g-warn);
+}
+.cmap-dot {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--g-lit);
+  border-radius: 50%;
+}
+.cmap-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cmap-table {
+  border-collapse: collapse;
+  font: 12px var(--g-mono);
+  white-space: nowrap;
+}
+.cmap-table caption {
+  margin-bottom: 4px;
+  color: var(--g-muted);
+  font:
+    12px system-ui,
+    sans-serif;
+  text-align: left;
+  white-space: normal;
+}
+.cmap-table th,
+.cmap-table td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--g-faint);
+  text-align: right;
+}
+.cmap-table th {
+  color: var(--g-fg);
+  font-weight: 600;
+}
+.cmap-empty {
+  margin: auto 0;
+  color: var(--g-muted);
+  text-align: center;
+}
+
+@container (max-width: 420px) {
+  .cmap-ytitle {
+    display: none;
+  }
+  .cmap-plot {
+    grid-template-columns: 0 auto 1fr;
+    column-gap: 3px;
+  }
+  .cmap-cell {
+    font-size: 12px;
+  }
+  .cmap-legend {
+    gap: 2px 9px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spd *,
+  .cmap *,
+  .cmap-you::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---------- details popovers (popover-facts.js) ---------- */
+/* Simple mode: memory, speed (est.), price and fit; the full sheet shows in advanced mode. */
+:root:not([data-mode='advanced']) .rail-pop .t-adv {
+  display: none;
+}
+:root:not([data-mode='advanced']) .rail-pop .rp-l:has(.t-adv)::after {
+  content: 'Full data sheet in Advanced';
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- a route's option (route-gauge.js): where the speed comes from, and the cost ---------- */
+/* The head tag says how the speed is known: "measured" in the accent, "est." in amber (above),
+   "unknown" in muted ink. A word each, never colour alone. */
+.spd[data-how='measured'] .spd-est,
+.spd-mini .spd-est[data-how='measured'] {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  color: var(--accent);
+}
+.spd[data-how='unpublished'] .spd-est {
+  border-color: rgb(var(--ink-rgb) / 0.18);
+  color: var(--muted);
+}
+.spd-src,
+.spd-cost {
+  width: var(--spd-w, clamp(176px, 15vw, 232px));
+  margin: 2px 0 0;
+  color: var(--muted);
+  font:
+    12px/1.35 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.spd-src[hidden],
+.spd-cost[hidden] {
+  display: none;
+}
+/* A route's dial has no build depth or session total to keep room for: its empty rows fold. */
+.spd[data-kind='route'] :is(.spd-depth, .spd-agg):empty {
+  display: none;
+}
+.src-k[data-how='measured'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.spd-cost {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.spd-cost :is(b, .cost-short) {
+  color: var(--ink);
+  font:
+    600 12.5px 'JetBrains Mono',
+    ui-monospace,
+    'SFMono-Regular',
+    Menlo,
+    Consolas,
+    monospace;
+}
+.spd-cost .cost-short {
+  display: none;
+}
+.spd-src a,
+.spd-cost a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.spd-src a:focus-visible,
+.spd-cost a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .spd-src,
+  .spd-cost {
+    --spd-w: clamp(220px, calc(100vw - 72px), 320px);
+    font-size: clamp(12px, calc(var(--spd-w) * 0.038), 12.5px);
+  }
+  #speedo[data-question='true'] .spd-src {
+    display: none;
+  }
+}
+/* Phones: the cost takes the verdict's place on the one line beside the speed: the short figure
+   ("$0.52/1M out"), itself the link to its source, so the card is no taller than a build's. A
+   longer short figure (a colo build's energy and rent) wraps onto a second line, never cut. */
+@media (max-width: 700px) {
+  #speedo .spd-src,
+  #speedo .spd-cost :is(.cost-k, .cost-long, .cost-src) {
+    display: none;
+  }
+  #speedo .spd-cost {
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    color: var(--text);
+    font-size: 13.5px;
+  }
+  /* In the page's own face like the rest of the line, not underlined monospace; the link to its
+     source says it opens elsewhere by its arrow (r9 V-10, ui-walk readout). */
+  #speedo .spd-cost .cost-short {
+    display: inline-block;
+    min-height: 24px;
+    font:
+      600 15px/24px system-ui,
+      sans-serif;
+    text-decoration: none;
+  }
+  #speedo .spd-cost a.cost-short::after {
+    content: ' ↗' / '';
+    font-weight: 400;
+  }
+}
+/* A route option with no published speed (gauge.js routeCardHtml): a card of what is known (cost,
+   limits, where the data is kept, the speed said as not published) where the dial was. It holds
+   the cost and its source, so the lines under the dial give way to it. */
+.spd[data-card='true'] :is(.spd-dial, .spd-est) {
+  display: none;
+}
+.spd-card {
+  display: grid;
+  gap: 7px;
+  box-sizing: border-box;
+  width: var(--spd-w, clamp(176px, 15vw, 232px));
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgb(var(--bg-rgb) / 0.6);
+  color: var(--text);
+  font:
+    12px/1.4 system-ui,
+    sans-serif;
+  pointer-events: auto;
+}
+.spd-card[hidden],
+.spd-card:not([hidden]) ~ :is(.spd-src, .spd-cost) {
+  display: none;
+}
+/* The label column holds "Where / your words go" in two lines, "Over time" in one. */
+.spd-card-r {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  column-gap: 8px;
+}
+.spd-card dt {
+  padding-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.spd-card dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* Where the words travel (routeCardHtml): stops in a row, joined by an arrow; a stop the
+   option's facts do not state is dashed. The arrow is drawn, so it is not read out. */
+.spd-card :is(.spd-path, .spd-ladder) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.spd-path-n {
+  padding: 1px 7px;
+  border: 1px solid var(--line, rgb(var(--ink-rgb) / 0.28));
+  border-radius: 999px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.spd-path-n[data-unknown] {
+  border-style: dashed;
+  color: var(--muted);
+}
+.spd-path-n + .spd-path-n::before,
+.spd-ladder-n + .spd-ladder-n::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 1px;
+  margin: 0 6px 3px;
+  background: rgb(var(--ink-rgb) / 0.45);
+  vertical-align: middle;
+}
+.spd-path-n + .spd-path-n {
+  margin-left: 26px;
+  position: relative;
+}
+.spd-path-n + .spd-path-n::before {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  margin: 0 6px 0 0;
+}
+/* What the price comes to over time: a day, a month, a year of use, in a ladder. */
+.spd-ladder-n {
+  white-space: nowrap;
+}
+/* The source's site, then the date it was checked under it: neither breaks inside. */
+.spd-card-date {
+  display: block;
+  white-space: nowrap;
+}
+.spd-card b {
+  color: var(--ink);
+  font:
+    600 12.5px 'JetBrains Mono',
+    ui-monospace,
+    'SFMono-Regular',
+    Menlo,
+    Consolas,
+    monospace;
+}
+.spd-card-unk,
+.spd-card-src {
+  color: var(--muted);
+}
+/* Each figure's source under it, smaller: the figure reads first. */
+.spd-card-src {
+  display: block;
+  font-size: 12px;
+}
+.spd-card a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.spd-card a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .spd-card {
+    --spd-w: clamp(220px, calc(100vw - 72px), 320px);
+  }
+  #speedo[data-question='true'] .spd-card {
+    display: none;
+  }
+  #speedo[data-question='true'] .spd-card:not([hidden]) ~ .spd-cost:not([hidden]) {
+    display: block;
+  }
+}
+/* Phones: the one line beside Run it keeps the short cost; the card stays off the figure. */
+@media (max-width: 700px) {
+  #speedo .spd-card {
+    display: none;
+  }
+  #speedo .spd-card:not([hidden]) ~ .spd-cost:not([hidden]) {
+    display: block;
+  }
+}

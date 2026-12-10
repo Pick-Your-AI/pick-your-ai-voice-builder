@@ -1,0 +1,293 @@
+/* Voice band (orb.js): reply and live transcript over drifting swells, in the page theme.
+   Text sits on a feathered backdrop in the page colour so it keeps ≥ 4.5:1 over any glow. */
+.orb {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-height: clamp(150px, 20vh, 210px);
+  padding: 22px 16px 18px;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--bg);
+}
+/* The swells (orb.js): one glow per element, mixed among themselves only (isolation), moved and
+   faded with transform and opacity alone, so the compositor draws their frames. */
+.orb-swells {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  /* Fade into the page above and at the sides: the band floats rather than ending in an edge. */
+  mask-image:
+    linear-gradient(to top, #000 45%, transparent 100%),
+    linear-gradient(to right, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
+}
+.orb-swells > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.orb-text {
+  max-width: min(64ch, 100%);
+  padding: 10px 20px 12px;
+  border-radius: 18px;
+  text-align: center;
+  background: rgb(var(--veil-rgb) / 0.74);
+  box-shadow: 0 0 36px 22px rgb(var(--veil-rgb) / 0.5);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+/* "Read more": the whole reply opens in the band itself, never over the figure, the readout or
+   the options. The band grows and the stage above gives it the room (it shrinks, and the figure
+   and the rail fit what is left), never clipped and never scrolled; wider and in a smaller size,
+   so a long reply stays a few lines. "Show less" or Escape folds it back. */
+.orb.is-open .orb-text {
+  box-sizing: border-box;
+  width: min(86ch, 100%);
+  max-width: none;
+  text-align: left;
+  background: rgb(var(--veil-rgb) / 0.96);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.orb.is-open .orb-reply {
+  font-size: clamp(0.95rem, 0.9rem + 0.2vw, 1.05rem);
+  line-height: 1.5;
+}
+.orb-reply:has(.orb-shown:empty) {
+  display: none;
+}
+.orb-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.orb-more[hidden] {
+  display: none;
+}
+.orb-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The options nearest to words the page could not read (r10 S-4): one tap each, under the reply. */
+.orb-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px !important;
+}
+.orb-choices[hidden] {
+  display: none;
+}
+.orb-choice {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.orb-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .orb-choice:hover {
+    background: rgb(var(--veil-rgb) / 0.6);
+  }
+}
+.orb-text[data-empty='true'] {
+  visibility: hidden;
+}
+.orb-text:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.orb-text p {
+  margin: 0;
+}
+.orb-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--orb-mode);
+}
+.orb-mode:has(.orb-mode-label:empty):has(.orb-meter[hidden]) {
+  display: none;
+}
+.orb-mode + .orb-reply:not(:empty),
+.orb-mode + .orb-reply + .orb-heard {
+  margin-top: 4px;
+}
+.orb-reply {
+  font-size: clamp(1rem, 0.94rem + 0.3vw, 1.2rem);
+  line-height: 1.45;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.orb-reply:empty {
+  display: none;
+}
+.orb-heard {
+  margin-top: 6px !important;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--orb-heard);
+}
+.orb-partial {
+  color: var(--orb-partial);
+  font-style: italic;
+}
+.orb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Reduced-motion level meter: five bars, stepped, never animated. */
+.orb-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.orb-meter[hidden] {
+  display: none;
+}
+.orb-meter i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--orb-meter);
+}
+.orb-meter i:nth-child(1) {
+  height: 4px;
+}
+.orb-meter i:nth-child(2) {
+  height: 6px;
+}
+.orb-meter i:nth-child(3) {
+  height: 8px;
+}
+.orb-meter i:nth-child(4) {
+  height: 10px;
+}
+.orb-meter i:nth-child(5) {
+  height: 12px;
+}
+.orb-meter i.on {
+  background: var(--ink);
+}
+@media (max-width: 560px) {
+  .orb {
+    min-height: 96px;
+    padding: 14px 10px 12px;
+  }
+  .orb-swells {
+    mask-image:
+      linear-gradient(to top, #000 55%, transparent 100%),
+      linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
+  }
+  .orb-text {
+    padding: 6px 12px 8px;
+    box-shadow: 0 0 20px 10px rgb(var(--veil-rgb) / 0.45);
+  }
+  .orb-reply {
+    font-size: 0.95rem;
+    line-height: 1.4;
+  }
+  .orb-heard {
+    font-size: 0.88rem;
+  }
+}
+@media (forced-colors: active) {
+  .orb-swells {
+    display: none;
+  }
+  .orb-text {
+    background: Canvas;
+    box-shadow: none;
+  }
+}
+/* Phones and short screens: the band stays low, so the options above keep their room; the reply
+   shows a shorter lead (orb.js). */
+@media (max-width: 600px), (max-height: 760px) {
+  .orb {
+    min-height: 0;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+/* Voice off (muted, or no voice or microphone to be had; app.js): the swells fold into a thin line
+   along the top of the band, and the band keeps only the room its words need. */
+.orb[data-voice='off'] {
+  min-height: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.orb[data-voice='off'] .orb-swells {
+  display: none;
+}
+.orb[data-voice='off']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    rgb(var(--accent-rgb) / 0.55) 30%,
+    rgb(var(--accent-rgb) / 0.55) 70%,
+    transparent
+  );
+}
+.orb[data-voice='off'] .orb-text {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  box-shadow: none;
+}
+.orb[data-voice='off'] .orb-text[data-empty='true'] {
+  display: none;
+}
+/* The backdrop drawn once before the first reply, unseen and out of the flow (orb.js
+   warmBackdrop): the GPU has its blur ready when the first reply shows. */
+.orb .orb-text.is-warm[data-empty='true'] {
+  position: absolute;
+  display: block;
+  visibility: visible;
+  opacity: 0.01;
+  pointer-events: none;
+}

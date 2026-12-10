@@ -1,0 +1,907 @@
+/* The lab beside the speedometer (lab.js): run it, share, how it is calculated, what if; the
+   what-if badge; the peak-load card on the bench. Colours from the page palette (index.html :root). */
+
+/* Advanced mode only (the dock's Advanced switch sets :root[data-mode]): simple mode shows the
+   dial, its verdict and one action. */
+:root:not([data-mode='advanced']) .vb-adv {
+  display: none !important;
+}
+
+/* ---------- tools under the speedometer ---------- */
+.lab-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: clamp(176px, 15vw, 232px);
+  margin-top: 4px;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .lab-tools {
+    width: clamp(220px, calc(100vw - 72px), 320px);
+  }
+}
+.lab-tools[hidden] {
+  display: none;
+}
+.lab-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font:
+    600 12.5px/1.3 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.lab-tools button .ic {
+  width: 16px;
+  height: 16px;
+}
+.lab-tools button[hidden] {
+  display: none;
+}
+.lab-tools button[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+@media (hover: hover) {
+  .lab-tools button:hover {
+    border-color: var(--accent);
+    background: rgb(var(--accent-rgb) / 0.12);
+  }
+}
+/* The one primary action: a full-width solid button under the dial. */
+.lab-tools .lab-run {
+  flex: 1 0 100%;
+  justify-content: center;
+  min-height: 40px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+}
+@media (hover: hover) {
+  .lab-tools .lab-run:hover {
+    border-color: var(--accent);
+    background: rgb(var(--accent-rgb) / 0.85);
+  }
+}
+.lab-tools .lab-run[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--ink);
+}
+.lab-tools button:focus-visible,
+.lab button:focus-visible,
+.lab input:focus-visible,
+.lab a:focus-visible,
+.lab summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Advanced: the dial opens the physics with a click (the button is the keyboard's way). */
+:root[data-mode='advanced'] #speedo .spd {
+  cursor: pointer;
+}
+/* Advanced: the three ways to look closer as one compact segmented row under Run it. */
+.lab-seg {
+  display: flex;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  overflow: hidden;
+  /* The group draws the edge and the fill; its buttons are its segments. */
+  background: var(--surface);
+}
+.lab-tools .lab-seg button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* The segment whose panel is open: filled, so it reads as pressed at a glance (not by tint). */
+.lab-tools .lab-seg button[aria-expanded='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.lab-tools .lab-seg button + button {
+  border-left: 1px solid var(--border-strong);
+}
+.lab-tools .lab-seg button:focus-visible {
+  outline-offset: -3px;
+}
+.whatif-badge {
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px dashed var(--lit);
+  border-radius: 4px;
+  color: var(--lit);
+  font:
+    600 12px/1.4 system-ui,
+    sans-serif;
+}
+.whatif-badge[hidden] {
+  display: none;
+}
+#speedo[data-preview='true'] .spd {
+  outline: 1px dashed var(--lit);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+
+/* ---------- the panel ---------- */
+#lab[hidden] {
+  display: none;
+}
+/* The panel never scrolls inside the page: lab.js pages a body longer than max-height. */
+.lab {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: min(78vh, 760px);
+  overflow: hidden;
+  padding: 12px 16px 14px;
+  border-radius: 14px;
+  background: rgb(var(--bg-rgb) / 0.97);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 24px 60px -24px var(--shadow);
+  color: var(--text);
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
+}
+/* A block on another page (pager.js). */
+.pg-off {
+  display: none !important;
+}
+:root[data-mode='advanced'] .vb-simple {
+  display: none !important;
+}
+.lab-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.lab-pager[hidden] {
+  display: none;
+}
+.lab-pager .lab-btn {
+  min-height: 32px;
+}
+.lab-pg-n {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lab-h3 {
+  margin: 14px 0 6px;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+/* A derivation or comparison as rows (one pageable block each): label, value, how. */
+.lab-dl {
+  margin: 0;
+}
+.lab-r {
+  display: grid;
+  grid-template-columns: minmax(0, 26%) minmax(0, 18%) minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.lab-r dt {
+  color: var(--ink);
+  font-weight: 600;
+}
+.lab-r dd {
+  margin: 0;
+}
+.lab-r.is-cur {
+  background: rgb(var(--accent-rgb) / 0.08);
+}
+.lab-r .lab-v {
+  width: auto;
+  white-space: normal;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .lab-r {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lab-r .lab-how {
+    grid-column: 1 / -1;
+    color: var(--muted);
+  }
+}
+/* Wide screens: the lab and the capacity map dock over the figure's area, centred on its axis
+   between the stage's left edge and the rail's column, from its top down to the readout band
+   (index.html --readout-h, the reply band under it). The rail beside them keeps the open question
+   and its options in sight (r10 S-5) and the readout keeps its band (r9 V-9). The lab is as tall
+   as what it holds and pages the rest (lab.js); the map's plot takes the height it is given, up
+   to 380 px. They take the figure's place: it steps back, none of it peeking past their edges. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .stage .gauges :is(#lab, #capmap) {
+    --dock-room: calc(100dvh - anchor-size(--vb-bottom height) - var(--readout-h, 0px) - 32px);
+    position: fixed;
+    top: 24px;
+    right: calc(min(340px, 26vw) + 80px);
+    left: 48px;
+    z-index: 5;
+    width: min(720px, calc(100vw - min(340px, 26vw) - 128px));
+    margin-inline: auto;
+  }
+  .stage .gauges #lab {
+    max-height: var(--dock-room);
+  }
+  .stage .gauges #capmap {
+    height: min(380px, var(--dock-room));
+  }
+  .stage:is(.lab-on:not(.lab-share), .map-on) #bench {
+    visibility: hidden;
+  }
+  /* Share is a short sheet over the figure's top: the drawing moves out of its way (app.js
+     syncAvoid) and the plan stays in sight beside it. */
+  .stage .gauges #lab[data-mode='share'] {
+    width: min(600px, calc(100vw - min(340px, 26vw) - 128px));
+  }
+}
+/* Phones: Share is a sheet over the figure's card (gauges.css --vb-bench), the plan in sight under
+   it: the figure and its readout step back while it is open, and the card's room grows to the
+   sheet's height (lab.js --share-h) so the rail fits under it (r9 V-9). */
+@media (max-width: 700px) {
+  /* Its anchor, the figure, steps back (visibility) while it is open: the sheet still shows
+     (an anchored box is hidden with its anchor by default). */
+  .stage .gauges #lab[data-mode='share'] {
+    position-area: none;
+    position-visibility: always;
+    top: anchor(--vb-bench top);
+    height: fit-content;
+  }
+  .stage.lab-share #bench {
+    min-height: var(--share-h, 0px);
+  }
+  .stage.lab-share :is(#bench, .gauges-col) {
+    visibility: hidden;
+  }
+}
+.lab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 8px;
+}
+.lab-head h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+.lab-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.lab-x {
+  margin-left: auto;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.lab-lead {
+  margin: 0 0 10px;
+}
+.lab-note {
+  margin: 8px 0;
+  color: var(--muted);
+}
+.lab-note.is-warn {
+  color: var(--warn);
+}
+.lab-flag {
+  display: inline-block;
+  margin: 0 4px;
+  padding: 0 6px;
+  border: 1px solid var(--warn);
+  border-radius: 3px;
+  color: var(--warn);
+  font:
+    600 12px/1.6 system-ui,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lab-chosen {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.lab-v {
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+}
+.lab-s {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.lab-src,
+.lab-docs a,
+.lab-meas a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* A command's docs (hostPath, cut short) each wrap whole onto the next line, never split. */
+.lab-docs .lab-src {
+  white-space: nowrap;
+}
+.lab-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-bar {
+  display: flex;
+  height: 14px;
+  margin: 4px 0;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.lab-seg {
+  min-width: 2px;
+}
+.lab-seg.is-mem,
+.lab-sw.is-mem {
+  background: var(--accent);
+}
+.lab-seg.is-host,
+.lab-sw.is-host {
+  background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 6px);
+}
+.lab-seg.is-link,
+.lab-sw.is-link {
+  background: var(--lit);
+}
+.lab-seg.is-layer,
+.lab-sw.is-layer {
+  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 5px);
+}
+.lab-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+}
+.lab-sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.lab-meas {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  background: rgb(var(--accent-rgb) / 0.06);
+}
+.lab-list {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.lab-k {
+  color: var(--ink);
+  font-weight: 600;
+}
+.lab-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+/* Copy leads the command in reading order (lab.js: it pages with the command's first line) and
+   stands beside it, on its right. */
+.lab-code > .lab-btn {
+  order: 1;
+}
+/* Commands wrap rather than scroll sideways. */
+.lab-code pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink);
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lab-url {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.lab-docs {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.lab-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font:
+    600 12.5px/1.3 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lab-btn.is-solid {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.lab-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lab-w {
+  margin: 0 0 12px;
+}
+.lab-w label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.lab-w output {
+  color: var(--text);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.lab-w.is-moved output {
+  color: var(--lit);
+}
+.lab-w input[type='range'] {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 6px 0 2px;
+  accent-color: var(--accent);
+}
+.lab-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-eff {
+  margin: 6px 0;
+  color: var(--ink);
+}
+.lab-multi {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lab-multi legend {
+  padding: 0 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------- peak load on the bench ---------- */
+.bench-peak {
+  position: absolute;
+  z-index: 3;
+  top: 52px;
+  left: 32px;
+  width: min(330px, 40%);
+  padding: 8px 12px 10px;
+  border-radius: 10px;
+  background: rgb(var(--bg-rgb) / 0.92);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text);
+  font:
+    12px/1.4 system-ui,
+    sans-serif;
+}
+.bench-peak[hidden],
+.stage:is(.lab-on, .map-on) .bench-peak {
+  display: none;
+}
+/* Wide screens: the card floats over the stage and the figure glides clear of it (app.js
+   syncAvoid, ~0.6 s); it fades in once the figure has moved, so the two never overlap. It is a
+   low strip along the foot of the figure's room (beside the dial when there is one): the figure
+   keeps the whole width above it, rather than a corner beside a tall card. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .bench-peak {
+    top: auto;
+    bottom: 8px;
+    display: grid;
+    grid-template-columns: minmax(120px, 170px) minmax(0, 1fr);
+    align-items: start;
+    gap: 0 18px;
+    width: min(720px, calc(100% - var(--rail-width, 0px) - 96px));
+    animation: pk-in 0.25s ease 0.65s both;
+  }
+  .bench-peak .pk-h,
+  .bench-peak .pk-sub {
+    grid-column: 1;
+  }
+  .bench-peak .pk-t {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .bench-peak .pk-note {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+}
+@keyframes pk-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bench-peak {
+    animation: none;
+  }
+}
+.pk-h {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+}
+.pk-est {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid rgb(var(--warn-rgb) / 0.6);
+  border-radius: 3px;
+  color: var(--warn);
+  font:
+    12px ui-monospace,
+    monospace;
+}
+.pk-sub,
+.pk-note {
+  margin: 2px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pk-t {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pk-t th,
+.pk-t td {
+  padding: 3px 4px 3px 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.pk-t thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pk-t th[scope='row'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+@media not ((min-width: 1200px) and (orientation: landscape)) {
+  .bench-peak {
+    position: static;
+    width: auto;
+    margin: 8px 12px 0;
+  }
+}
+/* Phones: the options keep their room; the headers say what each column is. With the build
+   complete (rail.js vb-result) the result needs the room under the figure: its capacity row
+   states the peak and the one-node-down case, and the speed line on the figure the speed. */
+@media (max-width: 700px) {
+  .pk-note,
+  html.vb-result .bench-peak {
+    display: none;
+  }
+}
+
+/* A correction in progress that has changed something: the banner stands out. */
+.correction:not([data-steps='0']) {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+/* ---------- the calculation as one diagram: stacked bars whose parts are buttons ---------- */
+/* Parts not picked (another term's derivation, another engine's command) stay out of the view. */
+.lab [hidden] {
+  display: none !important;
+}
+.lab-diagram {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+.lab-row-h {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-row-h b,
+.lab-ba-v {
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+.lab-stack {
+  position: relative;
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.lab-stack .lab-seg {
+  min-width: 2px;
+  box-shadow: inset -1px 0 0 rgb(var(--bg-rgb) / 0.9);
+}
+/* Compute runs alongside the memory reads: a dashed outline under the time bar. */
+.lab-ghost {
+  position: absolute;
+  inset: 1px auto 1px 0;
+  border: 1.5px dashed var(--ink);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.lab-seg.is-w,
+.lab-sw.is-w {
+  background: var(--accent);
+}
+.lab-seg.is-kv,
+.lab-sw.is-kv {
+  background: radial-gradient(circle, var(--accent) 1.2px, transparent 1.4px) 0 0 / 4px 4px;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.lab-seg.is-oh,
+.lab-sw.is-oh {
+  background: repeating-linear-gradient(45deg, var(--muted) 0 1.5px, transparent 1.5px 4px);
+}
+.lab-seg.is-free,
+.lab-sw.is-free {
+  background: transparent;
+}
+.lab-seg.is-cmp,
+.lab-sw.is-cmp {
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 2px, transparent 2px 5px);
+}
+.lab-sw.is-cmp {
+  outline: 1.5px dashed var(--ink);
+  outline-offset: -1.5px;
+}
+.lab-chips,
+.lab-ops,
+.lab-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 5px 0 0;
+}
+.lab-tabs {
+  margin: 0 0 8px;
+}
+.lab-op {
+  color: var(--muted);
+  font:
+    600 13px ui-monospace,
+    monospace;
+}
+.lab-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font:
+    12px/1.3 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.lab-chip b {
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+.lab-chip .lab-sw {
+  margin: 0;
+}
+@media (hover: hover) {
+  .lab-chip:hover {
+    border-color: var(--border-strong);
+  }
+}
+/* The part whose derivation shows: an outline and a tint, never colour alone (aria-pressed). */
+.lab .lab-chip[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: rgb(var(--accent-rgb) / 0.12);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+}
+.lab-terms .lab-meas,
+.lab-terms .lab-note {
+  margin: 6px 0 0;
+}
+.lab-terms {
+  min-height: 3.2em;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--accent-rgb) / 0.06);
+}
+.lab-term-h {
+  margin: 0 0 2px;
+  color: var(--ink);
+}
+.lab-term .lab-how {
+  margin: 0;
+  font-size: 12.5px;
+}
+.lab-term .lab-h3 {
+  margin-top: 0;
+}
+.lab-term .lab-list {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+/* ---------- what if: before (dashed ghost) and after (fill), live ---------- */
+.lab-ba {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--accent-rgb) / 0.06);
+}
+.lab-ba-track {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.lab-ba-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.25s var(--anatomy-ease, ease);
+}
+.lab-ba-fill.is-over {
+  background: repeating-linear-gradient(45deg, var(--bad) 0 3px, transparent 3px 6px);
+}
+.lab-ba-ghost {
+  position: absolute;
+  inset: -3px auto -3px 0;
+  border: 1.5px dashed var(--ink);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.lab-ba-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-ba-sw {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.lab-ba-sw.is-ghost {
+  border: 1.5px dashed var(--ink);
+  background: transparent;
+}
+/* A slider's track takes the row's full width; its two end stops sit under it, one at each end,
+   so long stop names ("BF16 safetensors (71.9 GB)") never squeeze the track. */
+.lab-wr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.lab-wr input[type='range'] {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  margin: 2px 0;
+}
+.lab-wr .lab-end {
+  grid-row: 2;
+}
+.lab-wr .lab-end:last-child {
+  text-align: right;
+}
+.lab-w {
+  margin-bottom: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-ba-fill {
+    transition: none;
+  }
+}
+/* Wide screens: each slider on one row, its name and value to the left of the track. */
+@media (min-width: 1200px) and (orientation: landscape) {
+  .lab-w {
+    display: grid;
+    grid-template-columns: 10.5em minmax(0, 1fr);
+    align-items: center;
+    gap: 0 10px;
+  }
+  .lab-w label {
+    flex-direction: column;
+    gap: 0;
+  }
+  .lab-w > .lab-note {
+    margin: 0;
+  }
+}

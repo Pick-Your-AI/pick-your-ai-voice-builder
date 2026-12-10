@@ -1,0 +1,66 @@
+{
+  "about": "The guided tour (tour.js): at most eight steps in the visitor's words, each advanced only by Next. Each step's `do` ops click the real controls in order (or, where the step has no control on screen, commit the same click action), so everything on screen reacts exactly as for a visitor. Captions never state figures: every number on screen comes from the catalog, the offers or the estimator and is marked there. `say` is what the visitor could say instead of tapping. Ops: mode (simple | advanced), action (a click action: its on-screen control if there is one, else committed as a click), click (a selector, or a list tried in order), bay (a part of the figure, by slot), wait (ms). `optional`: skip quietly when missing. `spot`: selectors; the first one on screen is ringed, and the tour card is placed beside it, never over it.",
+  "steps": [
+    {
+      "id": "start",
+      "title": "Plan an AI setup by tapping or talking",
+      "caption": "Answer a few questions and this builds a setup that fits you: which AI, on which machine, and how well it runs. Not sure where to start? \"Help me choose\" asks in everyday words instead. Nothing is bought or installed here.",
+      "do": [{ "mode": "simple" }, { "click": "#reset" }],
+      "spot": ["#rail"]
+    },
+    {
+      "id": "family",
+      "title": "Pick what you want to run",
+      "say": "I'd like to run a Qwen model at home.",
+      "caption": "Tap a name, or just say it. The newest models come first.",
+      "do": [{ "action": "set:family:qwen" }],
+      "spot": ["#rail"]
+    },
+    {
+      "id": "machine",
+      "title": "Tell it your computer",
+      "say": "The new Qwen 4, on my own computer.",
+      "caption": "Each computer shows whether the model fits on it and roughly how fast it would answer.",
+      "do": [{ "action": "set:model:q4_35" }],
+      "spot": ["#rail"]
+    },
+    {
+      "id": "figure",
+      "title": "Watch your setup take shape",
+      "say": "An RTX PRO 6000 workstation with 64 gigabytes of memory, to chat with it in an app.",
+      "caption": "The drawing adds each part you choose. The finer details are filled in with the suggested choice, and you can change any of them.",
+      "do": [
+        { "action": "set:hw:pro6000" },
+        { "wait": 900 },
+        { "action": "set:ram:64" },
+        { "wait": 600 },
+        { "action": "set:usage:chat" }
+      ],
+      "spot": ["#bench .bench-camera"]
+    },
+    {
+      "id": "speed",
+      "title": "How fast it will feel",
+      "caption": "The speed reading shows how quickly answers would appear on your machine. \"est.\" means estimated, not measured. Any word with a dotted underline explains itself when you tap it.",
+      "spot": ["#speedo"]
+    },
+    {
+      "id": "change",
+      "title": "Change any answer in one tap",
+      "caption": "Your answers stay at the top. Tap one to change it; the rest of your setup is kept.",
+      "spot": [".rail-steps"]
+    },
+    {
+      "id": "run",
+      "title": "Start it yourself",
+      "say": "How do I start it?",
+      "caption": "Run it gives the steps for this exact setup, with links to the guides they come from. Nothing runs until you copy them.",
+      "do": [{ "click": "#lab-tools [data-lab='launch']" }],
+      "spot": ["#lab"]
+    }
+  ],
+  "end": {
+    "title": "That's the tour",
+    "caption": "Now tap or talk your own way through. Estimates are marked est., and every price shows its source."
+  }
+}

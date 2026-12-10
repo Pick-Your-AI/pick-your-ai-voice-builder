@@ -1,0 +1,714 @@
+/* The model chart (pareto.js): quality against price, memory or speed, with the stepped Pareto
+   frontier. Wide screens: a panel over the figure, left of the rail (the figure, gauges and notes
+   step out of sight under it); tablets and phones: under the question, in place of the figure.
+   Colours from the page palette (index.html :root, dark or light); every state also has a shape,
+   a line style or words: frontier points are larger and named, the chosen model is ringed and
+   named, models that don't fit your machine are dashed, other families are fainter. */
+:is(#pareto, #pp-offers)[hidden] {
+  display: none;
+}
+.pp {
+  --pp-line: rgb(var(--ink-rgb) / 0.16);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 24px 60px -24px var(--shadow);
+  color: var(--text);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+}
+.pp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- heading and controls ---------- */
+.pp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 18px;
+}
+.pp-h {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+}
+.pp-sub {
+  order: 3;
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.pp-ctl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.pp-f {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-f[hidden] {
+  display: none;
+}
+.pp-f select,
+.pp-f input {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+.pp-f input {
+  width: 168px;
+}
+.pp-f select:focus-visible,
+.pp-f input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The phones' one "Filter" button (pareto.js); wide screens show the controls themselves. */
+.pp .pp-filt {
+  display: none;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.pp .pp-filt[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ---------- family chips (filters; the chosen family is marked) ---------- */
+.pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pp .pp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--pp-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pp .pp-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.pp-chip.is-chosen {
+  box-shadow: inset 0 0 0 1px var(--lit);
+}
+.pp-mine {
+  color: var(--lit);
+  font-weight: 700;
+}
+.pp-chip[aria-pressed='true'] .pp-mine {
+  color: inherit;
+}
+.pp-cg {
+  flex: none;
+  overflow: visible;
+}
+.pp-cg .pp-mk {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.pp-cg .pp-mk.is-hollow {
+  fill: none;
+}
+.pp-cg .pp-hole {
+  fill: var(--surface);
+}
+.pp-chip[aria-pressed='true'] .pp-cg .pp-hole {
+  fill: var(--accent);
+}
+
+/* ---------- the plot ---------- */
+.pp-plot {
+  position: relative;
+  min-height: 260px;
+}
+.pp-svg {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  font-family: system-ui, sans-serif;
+}
+.pp-grid {
+  stroke: rgb(var(--ink-rgb) / 0.07);
+}
+.pp-grid.is-major {
+  stroke: rgb(var(--ink-rgb) / 0.15);
+}
+.pp-axis {
+  stroke: rgb(var(--ink-rgb) / 0.45);
+}
+.pp-tick {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.pp-al {
+  fill: var(--text);
+  font-size: 12px;
+}
+.pp-empty {
+  fill: var(--muted);
+  font-size: 13px;
+  text-anchor: middle;
+}
+.pp-front {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+.pp-ci {
+  stroke: rgb(var(--ink-rgb) / 0.28);
+  stroke-width: 1;
+}
+.pp-pt {
+  cursor: pointer;
+  outline: none;
+}
+.pp-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+.pp-mk {
+  fill: rgb(var(--ink-rgb) / 0.78);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.pp-mk.is-hollow {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+.pp-hole {
+  fill: var(--surface);
+  pointer-events: none;
+}
+.pp-pt.is-front .pp-mk {
+  fill: var(--accent);
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+.pp-pt.is-front .pp-mk.is-hollow {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+/* Doesn't fit the chosen machine: dashed outline, faint fill (and said in its name). */
+.pp-pt.is-dim .pp-mk {
+  fill-opacity: 0.22;
+  stroke: var(--ink);
+  stroke-width: 1.2;
+  stroke-dasharray: 2 1.6;
+}
+.pp-pt.is-other {
+  opacity: 0.55;
+}
+.pp-pt.is-miss {
+  opacity: 0.18;
+}
+.pp-ring {
+  fill: none;
+  stroke: var(--lit);
+  stroke-width: 2.5;
+}
+.pp-pt:focus-visible .pp-hit {
+  fill: rgb(var(--ink-rgb) / 0.1);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+@media (hover: hover) {
+  .pp-pt:hover .pp-hit {
+    fill: rgb(var(--ink-rgb) / 0.1);
+    stroke: var(--ink);
+    stroke-width: 2;
+  }
+}
+.pp-lb {
+  fill: var(--text);
+  font-size: 12px;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.pp-lb.is-front {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.pp-lb.is-chosen {
+  fill: var(--lit);
+  font-weight: 700;
+}
+
+/* ---------- details card: on hover and keyboard focus, hoverable, Escape closes ---------- */
+.pp-card {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(330px, calc(100% - 8px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 18px 40px -16px var(--shadow);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.pp-card[hidden] {
+  display: none;
+}
+.pp-card p {
+  margin: 0;
+}
+.pp-c-n {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.pp-c-f {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-card dl {
+  margin: 8px 0 10px;
+}
+.pp-card dt {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pp-card dd {
+  margin: 0 0 6px;
+}
+.pp-card small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-card a,
+.pp-credit a {
+  color: var(--accent);
+}
+.pp .pp-pick {
+  min-height: 36px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pp .pp-pick[aria-current='true'] {
+  background: transparent;
+  color: var(--ink);
+}
+
+.pp-status {
+  margin: 0;
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-status:empty {
+  display: none;
+}
+
+/* ---------- models not on the chart ---------- */
+.pp-strip:empty {
+  display: none;
+}
+.pp-sh {
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* One row per reason, wrapping: a few models each (pareto.js STRIP_MAX), never a scroll box. */
+.pp-sg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 6px;
+}
+.pp-smore {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pp-sgh {
+  color: var(--muted);
+  flex: none;
+  font-size: 12px;
+}
+.pp-sg ul {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pp-sg li {
+  display: inline-flex;
+  flex: none;
+}
+.pp .pp-sb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px 0 7px;
+  border: 1px dashed var(--pp-line);
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pp-sb.is-chosen {
+  border: 2px solid var(--lit);
+}
+.pp-sb.is-chosen::after {
+  content: '· chosen';
+  color: var(--lit);
+  font-weight: 600;
+}
+.pp-sb.is-miss {
+  opacity: 0.35;
+}
+.pp-sb:focus-visible,
+.pp-chip:focus-visible,
+.pp-tb:focus-visible,
+.pp-pick:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* ---------- table alternative and credits ---------- */
+/* Advanced: the table in the chart's place, one page of rows at a time (no scroll box). */
+.pp-tview {
+  align-self: flex-end;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.pp-tview[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+.pp[data-view='table'] .pp-plot,
+.pp[data-view='table'] .pp-strip {
+  display: none;
+}
+.pp-table {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.pp-table[hidden] {
+  display: none;
+}
+.pp-tw {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.pp-pg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.pp-pg[hidden] {
+  display: none;
+}
+.pp-pg button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.pp-pg button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pp-pg-n {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pp-tw table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.pp-tw th,
+.pp-tw td {
+  padding: 4px 8px;
+  border-bottom: 1px solid rgb(var(--ink-rgb) / 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+.pp-tw thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.pp-tw tr[aria-current='true'] th::after {
+  content: ' (chosen)';
+  color: var(--lit);
+}
+.pp .pp-tb {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.pp-credit {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- the switch on the rail ---------- */
+.rg-view {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.rail .rg-vb {
+  min-height: 34px;
+  padding: 0 14px 0 10px;
+}
+/* The view in use: filled like every pressed control, hovered or not (the rail's hover tint must
+   never sit under the on-accent text). */
+.rail .rg-vb[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .rail .rg-vb[aria-pressed='true']:hover {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+}
+.rail .rg-vb[aria-pressed='true']::after {
+  content: none;
+}
+
+/* ---------- placement ---------- */
+@media (min-width: 1200px) and (orientation: landscape) {
+  :is(#pareto, #pp-offers) {
+    position: absolute;
+    top: 24px;
+    left: 24px;
+    right: calc(min(340px, 26vw) + 64px);
+    bottom: 8px;
+    z-index: 2;
+    overflow: hidden;
+  }
+  /* The chart takes what the panel leaves: the panel never scrolls. */
+  .pp-plot {
+    flex: 1 1 160px;
+    min-height: 160px;
+  }
+  /* Short screens: the strip of models not plotted gives its room to the chart; the table and
+     search still reach every model, and the subtitle says how many are plotted. */
+  @media (max-height: 820px) {
+    .pp-strip {
+      display: none;
+    }
+  }
+  /* The chart is the stage while it is open: the figure and the gauges step out of sight (and
+     out of the keyboard order) under it. */
+  .stage.has-pareto #bench,
+  .stage.has-pareto .gauges,
+  .stage.has-pareto .notes {
+    visibility: hidden;
+  }
+}
+@media not all and (min-width: 1200px) and (orientation: landscape) {
+  :is(#pareto, #pp-offers) {
+    margin: 8px 0 0;
+  }
+  .stage.has-pareto #bench {
+    display: none;
+  }
+  .pp {
+    padding: 12px 10px 10px;
+  }
+  .pp-plot {
+    height: 340px;
+  }
+  .pp-chips {
+    flex-wrap: wrap;
+  }
+  .pp-tw {
+    flex: none;
+    height: 340px;
+  }
+  .pp-f input {
+    width: 140px;
+  }
+}
+/* Phones: the chart fits the screen between the question and the reply band, so the page never
+   scrolls (V8). The settings, the family chips and the sources fold behind one "Filter" button
+   (pareto.js); open, they take the chart's place until "Show the chart". The strip of models not
+   plotted steps aside as on short wide screens: the table and search still reach every model. */
+@media (max-width: 699px) {
+  .shell.has-pareto {
+    height: 100dvh;
+    min-height: 0;
+  }
+  .stage.has-pareto {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 8px;
+  }
+  .stage.has-pareto #rail {
+    flex: none;
+    height: auto;
+  }
+  .stage.has-pareto :is(#pareto, #pp-offers):not([hidden]) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* The chart's own subtitle says what the points are: the rail's note under the switch goes. */
+  .stage.has-pareto :is(.gauges, .notes),
+  .stage.has-pareto .rg-view + .rg-note {
+    display: none;
+  }
+  .pp {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pp-h {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .pp .pp-filt {
+    display: inline-flex;
+    margin-left: auto;
+  }
+  .pp-plot,
+  .pp-tw {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+  /* Open, the sheet's own selects say what the chart shows: the heading gives them its room. */
+  .pp-strip,
+  .pp:not([data-filters='open']) :is(.pp-ctl, .pp-chips, .pp-credit),
+  .pp[data-filters='open'] :is(.pp-h, .pp-sub, .pp-plot, .pp-status, .pp-table) {
+    display: none;
+  }
+  .pp-ctl {
+    display: grid;
+    flex: 1 1 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .pp-f select,
+  .pp-f input {
+    width: 100%;
+  }
+  .pp-tview {
+    grid-column: 1 / -1;
+  }
+}
+.vb-comparing :is(#pareto, #pp-offers),
+.vb-cmp-moving :is(#pareto, #pp-offers) {
+  display: none;
+}
+/* The shortlist chart (pareto.js createOfferChart): its few offers not plotted (one wrapping row
+   after its heading) and the line naming where its scores and costs come from always show, on
+   short and narrow screens too. */
+.pp.pp-offers .pp-strip:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.pp-offers :is(.pp-sh, .pp-sg) {
+  margin: 0;
+}
+.pp.pp-offers .pp-credit {
+  display: block;
+}
+.pp-sbc {
+  color: var(--muted);
+}
+@media (max-width: 699px) {
+  .pp.pp-offers {
+    gap: 6px;
+  }
+  .pp-offers :is(.pp-sub, .pp-credit) {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pp-pt .pp-mk {
+    transition: transform 0.15s ease;
+  }
+  .pp-pt:focus-visible .pp-mk {
+    transform: scale(1.25);
+  }
+  @media (hover: hover) {
+    .pp-pt:hover .pp-mk {
+      transform: scale(1.25);
+    }
+  }
+}

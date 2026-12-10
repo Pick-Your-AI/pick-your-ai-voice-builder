@@ -1,0 +1,51 @@
+{
+  "name": "pick-your-ai-voice-builder",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pick Your AI voice builder: a local, voice-driven AI build picker (prototype).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node app/server.mjs",
+    "voice": "node app/server.mjs",
+    "eval": "node app/eval.mjs",
+    "prices": "node app/offers/refresh.mjs",
+    "prices:models-dev": "node app/offers/models-dev.mjs",
+    "prices:diff": "node app/offers/models-dev.mjs --diff",
+    "prices:history": "node app/offers/price-history.mjs",
+    "offers:refresh": "node app/offers/router-refresh.mjs",
+    "catalog:refresh": "node app/catalog-refresh.mjs",
+    "hardware:epoch": "node app/epoch-import.mjs",
+    "timings": "node app/timings.mjs",
+    "check": "node scripts/check.mjs",
+    "check:worker": "node scripts/worker.check.mjs",
+    "build:dist": "node scripts/build-dist.mjs",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "contracts:verify": "node scripts/contracts.mjs verify",
+    "contracts:update": "node scripts/contracts.mjs update",
+    "perf": "node scripts/perf.mjs",
+    "rail:counts": "node scripts/rail-counts.mjs",
+    "check:scenes": "node app/scenes.check.mjs",
+    "ui:walk": "node scripts/ui-walk.mjs",
+    "ui:contrast": "node scripts/ui-walk.mjs --only contrast",
+    "ui:clip": "node scripts/ui-walk.mjs --only clip,cover,scroll",
+    "tour:check": "node scripts/tour-check.mjs",
+    "flow:check": "node scripts/flow-check.mjs",
+    "ui:refs": "node scripts/refs-check.mjs",
+    "consistency": "node scripts/consistency.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "globals": "17.14.0",
+    "prettier": "3.9.10"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2"
+  }
+}

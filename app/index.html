@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Pick Your AI · Voice Builder</title>
+    <!-- Theme before first paint: the stored choice, else the system's preference (app.js #theme). -->
+    <script src="theme-init.js"></script>
+    <!-- One playground: the build figure (bench.js) in the middle, the option rail (rail.js)
+         floating at the right, the voice band (orb.js) with the conversation at the bottom and a
+         slim input row under it. Diagnostics live in a drawer. Dark by default, a light paper
+         theme on <html data-theme="light">. -->
+    <style>
+      /* Page palette. Every stylesheet takes its colours from here (the bench figure maps them
+         onto its own --anatomy-* drawing tokens in bench/bench.css). The colours come from the
+         Pick Your AI brand kit tokens (brand/tokens.css, imported first by app.css), which switch
+         with <html data-theme>. `*-rgb` are the same colours as channels, for translucent use:
+         rgb(var(--ink-rgb) / 0.16); keep them equal to the kit values when the kit is updated. */
+      :root {
+        --bg: var(--color-bg);
+        --fg: var(--color-text);
+        --ink: var(--color-text); /* strongest text, lines and outlines */
+        --text: var(--color-text);
+        --muted: var(--color-text-muted);
+        --dim: var(--color-text-dim); /* minor ticks */
+        /* Dividers and card outlines: decoration, not a control's edge. */
+        --border: var(--color-border-2);
+        /* A control's edge: ≥ 3:1 on every surface (WCAG 1.4.11). */
+        --border-strong: var(--color-border-strong);
+        --surface: var(--color-surface);
+        --panel: var(--color-surface); /* tooltips */
+        --popover: var(--color-surface); /* details pop-ups */
+        --well: var(--color-bg-subtle); /* recessed cells */
+        --accent: var(--color-accent);
+        --on-accent: var(--color-on-accent);
+        /* The lit accent (suggestion, needle, your spot): the kit's info blue, because amber and
+           orange mean unknown or warning in Pick Your AI interfaces (kit decision 0001). */
+        --lit: var(--color-severity-info);
+        --ok: var(--color-status-pass-text);
+        --warn: var(--color-severity-warning);
+        --bad: var(--color-severity-error);
+        --shadow: #000000;
+        --orb-mode: var(--color-text-muted);
+        --orb-heard: var(--color-text);
+        --orb-partial: var(--color-text-dim);
+        --orb-meter: var(--color-border-strong);
+        /* Channels of the dark theme values above. */
+        --bg-rgb: 8 14 22;
+        --ink-rgb: 234 242 243;
+        --muted-rgb: 145 165 179;
+        --accent-rgb: 105 229 189;
+        --lit-rgb: 145 184 250;
+        --warn-rgb: 243 183 108;
+        --bad-rgb: 251 129 124;
+        --shadow-rgb: 0 0 0;
+        --veil-rgb: 8 14 22; /* backdrop behind the reply over the voice wash */
+      }
+      /* Light: channels of the kit's light values; the kit keeps text at 4.5:1 or more and
+         graphics at 3:1 or more in both themes. */
+      :root[data-theme='light'] {
+        --shadow: rgb(0 0 0 / 0.18);
+        --bg-rgb: 244 248 247;
+        --ink-rgb: 18 48 46;
+        --muted-rgb: 82 113 110;
+        --accent-rgb: 19 119 94;
+        --lit-rgb: 43 79 134;
+        --warn-rgb: 122 77 19;
+        --bad-rgb: 146 47 42;
+        --shadow-rgb: 0 0 0;
+        --veil-rgb: 244 248 247;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-body);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .shell {
+        display: flex;
+        flex-direction: column;
+        min-height: 100dvh;
+      }
+      /* Leftover height goes to the stage (figure and options). The voice wash and the dock stay
+         pinned to the bottom of the screen; on phones the page scrolls behind them when the
+         options and the speedometer need more room. Hiding the controls folds the dock away. */
+      .stage {
+        position: relative;
+        flex: 1 0 auto;
+        padding: 12px 12px 0;
+      }
+      /* The reply band and the dock: panels over the stage end above it (anchor --vb-bottom). */
+      .bottom {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        flex: 0 0 auto;
+        anchor-name: --vb-bottom;
+      }
+      #rail {
+        margin-top: 8px;
+      }
+      .notes {
+        margin: 8px 4px 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .notes h2 {
+        display: inline;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .notes ul {
+        display: inline;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .notes li {
+        display: inline;
+      }
+      .notes li + li::before {
+        content: ' · ';
+      }
+
+      /* ---------- the input row ---------- */
+      .dock {
+        position: relative;
+        padding: 4px 16px 10px;
+        background: var(--bg);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      button,
+      input {
+        font: inherit;
+        font-size: 14px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--fg);
+        min-height: 32px;
+      }
+      /* A placeholder is words a visitor reads: the muted text colour, ≥ 4.5:1 on every field in
+         both themes (the browser's grey is 3.9:1 on the dark field). ui-walk contrast checks it. */
+      ::placeholder {
+        color: var(--muted);
+        opacity: 1;
+      }
+      button {
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        button:hover {
+          border-color: var(--muted);
+        }
+      }
+      button:focus-visible,
+      input:focus-visible,
+      summary:focus-visible,
+      .ptt:has(input:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button[aria-pressed='true'] {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      /* The one prominent control: icon and words ("Talk" on phones). */
+      #mic {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 14px 5px 10px;
+        font-weight: 600;
+        border-color: var(--accent);
+      }
+      .mic-short {
+        display: none;
+      }
+      #type-form {
+        display: flex;
+        flex: 1 1 280px;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        margin: 0;
+      }
+      #type-input,
+      #correction-note {
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+
+      /* ---------- icon buttons: dock tools, send, capacity map ----------
+         Icon only; the words are the aria-label and the tooltip (data-tip, icons.js). A pressed
+         toggle also gets a bar under its icon, and swaps its icon where it has two states. */
+      :root {
+        --ib: 28px;
+      }
+      @media (pointer: coarse) {
+        :root {
+          --ib: 36px;
+        }
+      }
+      @media (pointer: coarse) and (max-width: 600px) {
+        :root {
+          --ib: 32px;
+        }
+      }
+      .ib {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        box-sizing: border-box;
+        width: var(--ib);
+        height: var(--ib);
+        min-height: 0;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        .ib:hover {
+          border-color: transparent;
+          background: rgb(var(--ink-rgb) / 0.08);
+          color: var(--fg);
+        }
+      }
+      .ib:disabled {
+        opacity: 0.4;
+        background: transparent;
+        color: var(--muted);
+        cursor: default;
+      }
+      .ib[aria-pressed='true'],
+      .ib[aria-expanded='true'],
+      .ptt:has(input:checked),
+      .drawer[open] > summary.ib {
+        border-color: transparent;
+        background: rgb(var(--accent-rgb) / 0.14);
+        color: var(--accent);
+      }
+      .ib[aria-pressed='true']::after,
+      .ib[aria-expanded='true']::after,
+      .ptt:has(input:checked)::after,
+      .drawer[open] > summary.ib::after {
+        content: '';
+        position: absolute;
+        left: 30%;
+        right: 30%;
+        bottom: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: currentColor;
+      }
+      .ib.flag {
+        color: var(--warn);
+      }
+      .tools {
+        gap: 2px;
+        margin-top: 4px;
+      }
+      .tools .sep {
+        width: 1px;
+        height: 16px;
+        margin: 0 5px;
+        background: var(--border);
+      }
+      .history {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+      #history-pos {
+        padding: 0 2px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      /* Push to talk keeps its checkbox, laid invisibly over the icon. */
+      .ptt input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border-radius: 50%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #error {
+        color: var(--bad);
+        font-size: 13px;
+        margin: 0 0 6px;
+      }
+      #error:empty {
+        display: none;
+      }
+      /* The one-time recording notice (session-log.js), the one-time "voice is unavailable" notice
+         and the reader's "can't read whole sentences" line (app.js): plain status, not an error,
+         centred under the reply band as one line where it fits, never small print at the
+         screen's edge (r9 V-7, ui-walk notes). */
+      .dock-notes {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0 1.25em;
+        max-width: min(86ch, 100%);
+        margin: 0 auto;
+        text-align: center;
+      }
+      .dock-notes:has(> :not(:empty)) {
+        margin-bottom: 6px;
+      }
+      .dock-notes > p {
+        margin: 0;
+      }
+      #record-note,
+      #voice-note,
+      #reader-note {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #voice-note:empty,
+      #reader-note:empty,
+      #record-note:empty,
+      .mi[hidden],
+      .drawer[hidden] {
+        display: none;
+      }
+      .correction {
+        border: 1.5px dashed var(--warn);
+        border-radius: 14px;
+        padding: 4px 14px 12px;
+        margin-bottom: 8px;
+        font-size: 14px;
+      }
+      /* Calm, theme and diagnostics stay together at the row's end (they wrap as one group). */
+      .tools .view {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: auto;
+      }
+      .drawer > summary {
+        list-style: none;
+      }
+      .drawer > summary::-webkit-details-marker {
+        display: none;
+      }
+      /* Tooltip of the icon buttons (icons.js installTips). */
+      .ic-tip {
+        position: fixed;
+        z-index: 50;
+        max-width: 240px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: var(--panel);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 6px 18px -6px var(--shadow);
+        color: var(--fg);
+        font:
+          12px/1.3 system-ui,
+          sans-serif;
+        white-space: nowrap;
+      }
+      .ic-tip[hidden] {
+        display: none;
+      }
+      @media (max-width: 600px) {
+        .dock {
+          padding-inline: 12px;
+        }
+        .mic-long {
+          display: none;
+        }
+        .mic-short {
+          display: inline;
+        }
+        .tools .sep {
+          margin: 0 3px;
+        }
+        /* touching targets keep the row to one line at ~466 px and two at 390 px on touch */
+        .tools,
+        .tools .history,
+        .tools .view {
+          gap: 0;
+        }
+      }
+      .drawer-body {
+        position: absolute;
+        right: 16px;
+        bottom: calc(100% + 8px);
+        z-index: 5;
+        /* The padding is inside the width: 16 px margins on both sides at 390 px, never cut off. */
+        box-sizing: border-box;
+        width: min(760px, calc(100vw - 32px));
+        max-height: 70vh;
+        overflow-y: auto;
+        padding: 6px 18px 12px;
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 24px 60px -20px var(--shadow);
+      }
+      .drawer-body p {
+        margin: 6px 0;
+      }
+      details pre {
+        font-size: 12px;
+        white-space: pre-wrap;
+        color: var(--muted);
+      }
+      p.note {
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      /* ---------- wide landscape screens: the whole viewport is the playground ---------- */
+      @media (min-width: 1200px) and (orientation: landscape) {
+        .shell {
+          height: 100dvh;
+          min-height: 0;
+        }
+        .stage {
+          flex: 1 1 auto;
+          min-height: 0;
+          padding: 0;
+        }
+        /* The figure fills what the options column leaves (bench.css .bench-probe, bench.js); once
+           the build has a readout, the readout stands under the figure and the figure keeps the
+           height above it: one centred column of figure and readout beside the options. */
+        #bench {
+          position: absolute;
+          inset: 0 0 var(--readout-h, 0px);
+          left: 24px;
+          height: auto;
+          --rail-width: calc(min(340px, 26vw) + 32px + 24px);
+        }
+        .stage.spd-on {
+          --readout-h: calc(var(--spd-card-h, 0px) + 16px);
+        }
+        /* The rail's content sits in the middle of its column, level with the cloud or the figure
+           beside it: a short question, the opening and a finished plan never leave an empty lower
+           half (V-6). A list as tall as the column starts at its top (safe). */
+        #rail {
+          position: absolute;
+          top: 24px;
+          right: 32px;
+          bottom: 8px;
+          width: min(340px, 26vw);
+          max-height: none;
+          margin: 0;
+          justify-content: safe center;
+        }
+        .notes {
+          position: absolute;
+          left: 24px;
+          top: 40px;
+          max-width: 40vw;
+          margin: 0;
+        }
+        /* The readout belongs to the result: the speedometer with its verdict, sources and Run it
+           beside it (gauges.css), centred under the figure on the stage's bottom line. */
+        .stage .gauges {
+          position: absolute;
+          left: 24px;
+          right: calc(min(340px, 26vw) + 32px + 24px);
+          bottom: 8px;
+          justify-content: center;
+          margin: 0;
+          flex-wrap: nowrap;
+        }
+        #orb {
+          flex: 0 0 auto;
+        }
+      }
+      .gauges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 16px;
+        margin: 8px 4px 0;
+      }
+      .gauges-col {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      #capmap {
+        box-sizing: border-box;
+        width: 100%;
+        height: 400px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: rgb(var(--bg-rgb) / 0.94);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 24px 60px -24px var(--shadow);
+      }
+      #capmap[hidden],
+      #capmap-toggle[hidden],
+      #speedo[hidden] {
+        display: none;
+      }
+      /* Calm mode: the talk button, a way back and Pause motion (WCAG 2.2.2) stay in the dock. */
+      #calm-exit {
+        display: none;
+      }
+      .shell.calm #calm-exit {
+        display: inline-grid;
+      }
+      .shell.calm .dock .tools > :not(.view),
+      .shell.calm .dock .tools .view > :not(#motion),
+      .shell.calm #type-form,
+      .shell.calm #mic-status {
+        display: none;
+      }
+      /* Pause motion sits in More, and in the dock while the controls are hidden. */
+      .shell:not(.calm) #motion {
+        display: none;
+      }
+      /* ---------- Advanced switch: track and knob, a check in the knob when on ---------- */
+      .mode-sw {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+        padding: 0 10px 0 6px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      @media (hover: hover) {
+        .mode-sw:hover {
+          border-color: transparent;
+          background: rgb(var(--ink-rgb) / 0.06);
+        }
+      }
+      .sw {
+        position: relative;
+        flex: none;
+        width: 34px;
+        height: 20px;
+        box-sizing: border-box;
+        border: 1.5px solid var(--border-strong);
+        border-radius: 999px;
+        background: var(--well);
+        transition:
+          background-color 0.2s,
+          border-color 0.2s;
+      }
+      .sw-k {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        display: grid;
+        place-items: center;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: var(--muted);
+        transition: transform 0.2s ease;
+      }
+      .mode-sw[aria-checked='true'] .sw {
+        border-color: var(--accent);
+        background: var(--accent);
+      }
+      .mode-sw[aria-checked='true'] .sw-k {
+        transform: translateX(14px);
+        background: var(--on-accent);
+      }
+      .mode-sw[aria-checked='true'] .sw-k::after {
+        content: '';
+        width: 5px;
+        height: 3px;
+        margin-top: -1px;
+        border: solid var(--accent);
+        border-width: 0 0 1.5px 1.5px;
+        transform: rotate(-45deg);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sw,
+        .sw-k {
+          transition: none;
+        }
+      }
+      /* ---------- More: every other tool, one menu ---------- */
+      .more {
+        position: relative;
+        display: inline-flex;
+      }
+      .more-panel {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 8px);
+        z-index: 6;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 220px;
+        padding: 6px;
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 18px 40px -16px var(--shadow);
+      }
+      .more-panel[hidden] {
+        display: none;
+      }
+      .mi {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: var(--fg);
+        font-size: 14px;
+        text-align: left;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      @media (hover: hover) {
+        .mi:hover {
+          background: rgb(var(--ink-rgb) / 0.07);
+        }
+      }
+      .mi .ic {
+        flex: none;
+        color: var(--muted);
+      }
+      .mi.flag .ic {
+        color: var(--warn);
+      }
+      button.mi[aria-pressed='true'] {
+        background: transparent;
+        color: var(--fg);
+      }
+      @media (hover: hover) {
+        button.mi[aria-pressed='true']:hover {
+          background: rgb(var(--ink-rgb) / 0.07);
+        }
+      }
+      .mi:focus-visible,
+      .mi:has(input:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      /* A toggle's state in words at the row's end, never colour alone. */
+      .mi-s {
+        margin-left: auto;
+        padding-left: 16px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .mi[aria-pressed='false'] .mi-s::before,
+      .ptt .mi-s::before {
+        content: 'Off';
+      }
+      .mi[aria-pressed='true'] .mi-s::before,
+      .ptt:has(input:checked) .mi-s::before {
+        content: 'On';
+        color: var(--accent);
+        font-weight: 600;
+      }
+      /* The voice could not be reached: the row says so (app.js), and pressing it tries again. */
+      .mi[data-state='down'] .mi-s::before {
+        content: 'Try again';
+        color: var(--muted);
+        font-weight: 400;
+      }
+      /* Diagnostics opens from More; its own toggle shows only while it is open. */
+      .drawer:not([open]) > summary {
+        display: none;
+      }
+      .mi.ptt:has(input:checked) {
+        background: transparent;
+        color: var(--fg);
+      }
+      .mi.ptt::after {
+        content: none !important;
+      }
+    </style>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <!-- The opening cloud (cloud.js): behind the first question until the first answer puts a
+           part on the bench, then it condenses into the figure. -->
+      <canvas id="cloud" class="cloud" aria-hidden="true" hidden></canvas>
+      <h1 class="sr-only">Pick Your AI voice builder (local demo)</h1>
+      <div class="stage cloud-open spd-on">
+        <!-- Comparison view (compare.js): full screen above the dock, opened from "Compare with …". -->
+        <section id="compare" hidden></section>
+        <figure id="bench" class="bench" aria-label="Your build so far"></figure>
+        <section id="rail" aria-label="Options"></section>
+        <!-- The model question as a chart (pareto.js): quality against price, memory or speed.
+             Over the figure on wide screens, under the question on phones. -->
+        <section id="pareto" hidden></section>
+        <!-- The shortlist as a chart (pareto.js): cost at your use against the task score, for an
+             API, a hosted open model or a rented GPU. Placed as the model chart. -->
+        <section id="pp-offers" hidden></section>
+        <div class="gauges">
+          <div class="gauges-col">
+            <p id="whatif-badge" class="whatif-badge" role="status" hidden>
+              What-if preview: not applied
+            </p>
+            <div id="speedo"></div>
+            <!-- The lab (lab.js): launch commands, how the speed is worked out, what-if sliders.
+                 Each opens one panel beside the speedometer; Share opens from the dock's More menu.
+                 Simple keeps one action, Run it, once the build can give a command (an engine is
+                 chosen). Advanced adds one compact row: the capacity map, the formula, what if. -->
+            <div id="lab-tools" class="lab-tools" role="group" aria-label="Run and explore" hidden>
+              <button
+                type="button"
+                class="lab-run"
+                data-lab="launch"
+                aria-controls="lab"
+                aria-expanded="false"
+                hidden
+              >
+                Run it
+              </button>
+              <div class="lab-seg vb-adv" role="group" aria-label="Look closer">
+                <button
+                  id="capmap-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="capmap"
+                  data-tip="What can it handle? The capacity map"
+                >
+                  Capacity
+                </button>
+                <button
+                  type="button"
+                  data-lab="physics"
+                  aria-controls="lab"
+                  aria-expanded="false"
+                  data-tip="How is this calculated?"
+                >
+                  Formula
+                </button>
+                <button
+                  type="button"
+                  data-lab="whatif"
+                  aria-controls="lab"
+                  aria-expanded="false"
+                  data-tip="What if… (try other settings)"
+                >
+                  What if…
+                </button>
+              </div>
+            </div>
+          </div>
+          <section id="capmap" aria-label="Capacity map" hidden></section>
+          <section id="lab" hidden></section>
+        </div>
+        <section id="notes-box" class="notes" hidden aria-labelledby="notes-title">
+          <h2 id="notes-title">Noted, not used in the build yet:</h2>
+          <ul id="notes"></ul>
+        </section>
+      </div>
+      <div class="bottom">
+        <section id="orb" aria-label="Conversation"></section>
+        <div class="dock">
+          <div class="dock-notes">
+            <p id="error" role="alert"></p>
+            <p id="record-note" role="status"></p>
+            <p id="voice-note" role="status"></p>
+            <p id="reader-note" role="status"></p>
+          </div>
+          <div id="correction" class="correction" hidden>
+            <p>
+              Correcting turn <span id="correction-turn"></span>. The screen is back to how it was
+              before that turn. Say or click what should have happened: that answer is saved as the
+              correction and this closes. If the turn should have changed nothing, press Done
+              correcting. If a word was misheard, add it to the dictionary in the drawer.<span
+                id="correction-steps"
+              ></span>
+            </p>
+            <div class="row">
+              <label for="correction-note" class="status">Note (optional)</label>
+              <input
+                id="correction-note"
+                type="text"
+                autocomplete="off"
+                placeholder="e.g. 'the 4-bit one' meant the fastest card"
+              />
+              <button id="correction-save" type="button">Done correcting</button>
+              <button id="correction-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+          <div class="row">
+            <button id="mic" type="button" aria-pressed="false" data-icon="mic">
+              <span class="mic-long">Start talking</span><span class="mic-short">Talk</span>
+            </button>
+            <span id="mic-status" class="sr-only" role="status">Mic off</span>
+            <button
+              id="calm-exit"
+              class="ib"
+              type="button"
+              aria-label="Show controls"
+              data-tip="Show controls"
+              data-icon="controls-show"
+            ></button>
+            <form id="type-form">
+              <label for="type-input" class="sr-only">Or type</label>
+              <input
+                id="type-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Say or type: Qwen models"
+              />
+              <button
+                type="submit"
+                class="ib"
+                aria-label="Send"
+                data-tip="Send"
+                data-icon="send"
+              ></button>
+            </form>
+          </div>
+          <div class="row tools">
+            <span class="history" role="group" aria-label="History">
+              <button
+                id="undo"
+                class="ib"
+                type="button"
+                aria-keyshortcuts="ArrowLeft Control+Z"
+                aria-label="Undo"
+                data-tip="Undo (←, Ctrl+Z)"
+                data-icon="undo"
+              ></button>
+              <span id="history-pos" class="status" aria-live="polite"></span>
+              <button
+                id="redo"
+                class="ib"
+                type="button"
+                aria-keyshortcuts="ArrowRight Control+Shift+Z"
+                aria-label="Redo"
+                data-tip="Redo (→, Ctrl+Shift+Z)"
+                data-icon="redo"
+              ></button>
+            </span>
+            <button
+              id="reset"
+              class="ib"
+              type="button"
+              aria-label="Start over"
+              data-tip="Start over"
+              data-icon="reset"
+            ></button>
+            <span class="view">
+              <!-- Hidden controls keep Pause motion in view (WCAG 2.2.2); otherwise it is in More. -->
+              <button
+                id="motion"
+                class="ib"
+                type="button"
+                aria-pressed="false"
+                aria-label="Pause motion"
+                data-tip="Pause motion"
+                data-icon="pause"
+              ></button>
+              <!-- One mode, two states (app.js): simple shows less; advanced is the engine's
+                   fullest detail level, with every per-row tool. -->
+              <button
+                id="advanced"
+                class="mode-sw"
+                type="button"
+                role="switch"
+                aria-checked="false"
+              >
+                <span class="sw" aria-hidden="true"><span class="sw-k"></span></span
+                ><span class="sw-l">Advanced</span>
+              </button>
+              <div class="more">
+                <button
+                  id="more-tools"
+                  class="ib"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="more-panel"
+                  aria-label="More"
+                  data-tip="More"
+                >
+                  <svg
+                    class="ic"
+                    fill="currentColor"
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5.5" cy="12" r="1.6" />
+                    <circle cx="12" cy="12" r="1.6" />
+                    <circle cx="18.5" cy="12" r="1.6" />
+                  </svg>
+                </button>
+                <div id="more-panel" class="more-panel" role="group" aria-label="More" hidden>
+                  <button
+                    id="tour-start"
+                    class="mi"
+                    type="button"
+                    aria-expanded="false"
+                    data-icon="help"
+                    data-icon-size="16"
+                  >
+                    Take the tour
+                  </button>
+                  <button
+                    id="explain-index"
+                    class="mi"
+                    type="button"
+                    data-icon="book"
+                    data-icon-size="16"
+                  >
+                    Explain a term
+                  </button>
+                  <button
+                    id="share-build"
+                    class="mi"
+                    type="button"
+                    data-icon="sheet"
+                    data-icon-size="16"
+                  >
+                    Share this build
+                  </button>
+                  <button
+                    id="voice-toggle"
+                    class="mi"
+                    type="button"
+                    aria-pressed="true"
+                    data-icon="voice-on"
+                    data-icon-size="16"
+                  >
+                    Voice<span class="mi-s" aria-hidden="true"></span>
+                  </button>
+                  <span id="voice-status" class="sr-only"></span>
+                  <label class="mi ptt" data-icon="ptt" data-icon-size="16"
+                    ><input id="ptt" type="checkbox" aria-label="Push to talk (Space)" />Push to
+                    talk (Space)<span class="mi-s" aria-hidden="true"></span
+                  ></label>
+                  <button
+                    id="motion-menu"
+                    class="mi"
+                    type="button"
+                    aria-pressed="false"
+                    data-icon="pause"
+                    data-icon-size="16"
+                  >
+                    Pause motion<span class="mi-s" aria-hidden="true"></span>
+                  </button>
+                  <button
+                    id="theme"
+                    class="mi"
+                    type="button"
+                    aria-pressed="false"
+                    data-icon="moon"
+                    data-icon-size="16"
+                  >
+                    Light theme<span class="mi-s" aria-hidden="true"></span>
+                  </button>
+                  <button
+                    id="calm"
+                    class="mi"
+                    type="button"
+                    data-icon="controls-hide"
+                    data-icon-size="16"
+                  >
+                    Hide controls
+                  </button>
+                  <button
+                    id="flag"
+                    class="mi flag"
+                    type="button"
+                    data-icon="flag"
+                    data-icon-size="16"
+                    hidden
+                  >
+                    That's wrong
+                  </button>
+                  <button
+                    id="record-toggle"
+                    class="mi"
+                    type="button"
+                    aria-pressed="true"
+                    data-icon="lock"
+                    data-icon-size="16"
+                    hidden
+                  >
+                    Record this session<span class="mi-s" aria-hidden="true"></span>
+                  </button>
+                  <button
+                    id="diag-toggle"
+                    class="mi"
+                    type="button"
+                    aria-expanded="false"
+                    aria-controls="diagnostics"
+                    data-icon="diagnostics"
+                    data-icon-size="16"
+                    hidden
+                  >
+                    Diagnostics
+                  </button>
+                </div>
+              </div>
+              <!-- Developer tools (app.js): shown with ?debug only, as is "That's wrong". -->
+              <details class="drawer" id="diagnostics" hidden>
+                <summary
+                  class="ib"
+                  aria-label="Diagnostics"
+                  data-tip="Diagnostics"
+                  data-icon="diagnostics"
+                ></summary>
+                <div class="drawer-body">
+                  <p id="heard" class="status" aria-live="polite"></p>
+                  <p id="jev-status" class="status"></p>
+                  <p id="trouble-detail" class="status"></p>
+                  <p id="latency" class="status"></p>
+                  <p id="session" class="status"></p>
+                  <p id="coverage" class="status"></p>
+                  <details>
+                    <summary class="status">
+                      Dictionary (misheard words and recognizer hints)
+                    </summary>
+                    <ul id="dictionary-list" class="status"></ul>
+                    <form id="dictionary-form" class="row">
+                      <label for="dictionary-heard" class="status">Heard</label>
+                      <input
+                        id="dictionary-heard"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="coin"
+                      />
+                      <label for="dictionary-meant" class="status">Meant</label>
+                      <input
+                        id="dictionary-meant"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="Qwen"
+                        required
+                      />
+                      <button type="submit">Add</button>
+                    </form>
+                    <p id="dictionary-terms" class="status"></p>
+                  </details>
+                  <details>
+                    <summary class="status">Last Jev answers</summary>
+                    <pre id="jev-log"></pre>
+                  </details>
+                  <p class="note">
+                    Voice builder demo. Model facts and file sizes from the Hugging Face API
+                    (checked <span id="catalog-checked">on the dates in each catalog entry</span>).
+                    Fit, memory and speed are formula estimates (file size + KV cache + 1 GB engine
+                    overhead; 8 GB RAM for the OS; Mac GPU share 75% is an assumption) and stay
+                    "estimate, not verified". Speech: ElevenLabs Scribe realtime. Decisions:
+                    TypeSafe Jev.
+                  </p>
+                </div>
+              </details>
+            </span>
+          </div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
