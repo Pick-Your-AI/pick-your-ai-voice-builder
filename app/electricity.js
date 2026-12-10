@@ -111,17 +111,5 @@ export function formatRate(perKwh, currency) {
   }).format(perKwh)}/kWh`;
 }
 
-/** Money in a currency: cents under 10, whole units from there. */
-export function formatMoney(x, currency) {
-  if (x == null) return 'unknown';
-  const digits = Math.abs(x) < 10 ? 2 : 0;
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(x);
-}
-
 /** Currencies a typed price can be in. */
 export const CURRENCIES = ['USD', 'EUR', 'GBP'];

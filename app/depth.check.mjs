@@ -127,11 +127,16 @@ check('8-bit KV suggested at 256K, not at 32K; MLX loses batching with it', () =
 });
 
 check('no version chosen: at most 8 bits, out of system RAM when one can be', () => {
+  // Ollama runs GGUF only (D-1: no source documents its safetensors import of these): on the Mac
+  // its largest is the 8-bit GGUF, picked as the largest that fits. The 16-bit release is passed
+  // over for an 8-bit one ("full") where an engine runs both, vLLM on a 96 GB card.
   const mac = capacityOf({ modelId: 'q27', hwId: 'm5max', engineId: 'ollama' });
-  assert.ok(
-    catalog.models.find((m) => m.id === 'q27').artifacts.find((a) => a.q === mac.recipe).bits <= 8,
-  );
-  assert.equal(mac.recipeBecause, 'full');
+  const q27 = catalog.models.find((m) => m.id === 'q27');
+  assert.ok(q27.artifacts.find((a) => a.q === mac.recipe).bits <= 8);
+  assert.equal(mac.recipeBecause, 'top');
+  const card = capacityOf({ modelId: 'q27', hwId: 'pro6000', engineId: 'vllm' });
+  assert.equal(q27.artifacts.find((a) => a.q === card.recipe).bits, 8);
+  assert.equal(card.recipeBecause, 'full');
   const pc = capacityOf({ modelId: 'q27', hwId: 'desktop5090', ram: 96, engineId: 'llamacpp' });
   assert.equal(pc.recipe, 'UD-Q4_K_M');
   assert.equal(pc.recipeBecause, 'offload');

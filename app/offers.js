@@ -21,23 +21,40 @@ import onpremFile from './offers/onprem.json' with { type: 'json' };
 import facilityFile from './offers/facility.json' with { type: 'json' };
 import checklistsFile from './offers/checklists.json' with { type: 'json' };
 import coloFile from './offers/colo.json' with { type: 'json' };
-import { UC, coloRange, ucExpand } from './offers/sources.js';
+import { UC, coloRange, dayText, localDate, ucExpand } from './offers/sources.js';
 import { mergeApiModels, mergeEndpoints } from './offers/models-dev.js';
 import priceHistoryFile from './offers/price-history.json' with { type: 'json' };
 import { FIELDS as HISTORY_FIELDS, changeUrl, historyText } from './offers/price-history.js';
+import { DAYS_PER_MONTH, approx, usd } from './units.js';
+import { whenIn } from './late-data.js';
 
+// The side files (models.dev, team admin, compliance, facility, checklists, colocation, price
+// history) come after the first question in the page (late-data.js): what is made from them is
+// made once they are in, or on first use.
 export const SNAPSHOT = Object.freeze({
   plans: plansFile.snapshot,
   api: apiFile.snapshot,
   endpoints: endpointsFile.snapshot,
   rentals: rentalsFile.snapshot,
-  teamAdmin: teamAdminFile.snapshot,
-  compliance: complianceFile.snapshot,
+  get teamAdmin() {
+    return teamAdminFile.snapshot;
+  },
+  get compliance() {
+    return complianceFile.snapshot;
+  },
   onprem: onpremFile.snapshot,
-  facility: facilityFile.snapshot,
-  colo: coloFile.snapshot,
-  checklists: checklistsFile.snapshot,
-  community: communityFile.snapshot,
+  get facility() {
+    return facilityFile.snapshot;
+  },
+  get colo() {
+    return coloFile.snapshot;
+  },
+  get checklists() {
+    return checklistsFile.snapshot;
+  },
+  get community() {
+    return communityFile.snapshot;
+  },
 });
 
 const PRICED_MARKET = 'US';
@@ -51,7 +68,9 @@ const marketId = (market) =>
   ).toUpperCase();
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const cents = (v) => (v == null ? null : Math.round(v * 100) / 100);
-const usd = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+// Usage bills stay exact (to a millionth of a dollar, past float noise): a sub-cent bill is
+// ranked and shown as itself, never as the cent it rounds to.
+const exact = (v) => (v == null ? null : Math.round(v * 1e6) / 1e6);
 const byCostThenName = (cost, name) => (a, b) => {
   const ca = cost(a);
   const cb = cost(b);
@@ -123,7 +142,98 @@ function needCoverage(plan, need) {
   };
 }
 
-function planCost(plan, seats, us) {
+// A plan's billing terms in plans.json: an annual commitment and month-to-month, each a price per
+// seat (or person) a month with its source and date. A promotion (price-audit.mjs) lowers one term
+// (`appliesTo`) for a while (`term`): it is shown on that term, beside the list price, while it is
+// active and its end date (`until`) is not past; one without an end date only until its check is
+// PROMO_FRESH_DAYS old. A promotion row that says neither is never shown.
+const TERM_LABEL = { annual: 'billed annually', monthly: 'billed monthly' };
+const PROMO_FRESH_DAYS = 14;
+const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+const billedOn = (t, price) => t.kind !== 'promo' && (t.list ?? t.value) === price.value;
+/**
+ * The months of a year a promotion's term covers: "first 3 months" 3, "first year" 12; null when
+ * the term says no length (the year is then costed at the list price, never at the promotion).
+ */
+export function promoMonthsOf(term) {
+  const s = String(term ?? '').toLowerCase();
+  const months = /(\d+)\s*months?\b/.exec(s);
+  if (months) return Math.min(12, Number(months[1]));
+  const years = /(?:(\d+)\s*)?years?\b/.exec(s);
+  return years ? Math.min(12, 12 * Number(years[1] ?? 1)) : null;
+}
+/**
+ * A total over `months` whose first `promoMonths` are at `promo` and the rest at `list` (D1): a
+ * promotion lowers only its own months, never the whole year. `promoMonths` null: all at list.
+ */
+export function splitTotal(promo, list, promoMonths, months = 12) {
+  const p = promoMonths == null ? 0 : Math.min(Math.max(promoMonths, 0), months);
+  return promo * p + list * (months - p);
+}
+function billingTerms(plan, price, count, today) {
+  if (price.value === 0) return [];
+  const active = (b) =>
+    b.kind === 'promo' &&
+    b.active === true &&
+    (b.until ? b.until >= today : b.checked && daysBetween(b.checked, today) <= PROMO_FRESH_DAYS);
+  const promos = (plan.billing ?? []).filter((b) => active(b) && b.value != null);
+  // Said on the term itself, never in brackets a short row drops (D-6): what it is, until when,
+  // and the list price it lowers. A promotion the page says only "up to" is said so, with the day
+  // it was read (D2), as is one with no end date.
+  const promoWords = (p, list) =>
+    `${p.term ? `${String(p.term).replace(/\s+/g, '-')} ` : ''}promo${p.upTo ? ` of up to ${p.percentOff != null ? `${p.percentOff}%` : usd(list - p.value)} off` : ''}${p.until ? ` until ${dayText(p.until)}` : ', end date not published'}${p.upTo || !p.until ? `, checked ${dayText(p.checked)}` : ''}, list ${usd(list)}`;
+  const terms = (plan.billing ?? [])
+    .filter((b) => b.value != null && b.period === 'month' && TERM_LABEL[b.kind])
+    .map((b) => {
+      const promo = promos.find((p) => p.appliesTo === b.kind && p.value < b.value) ?? null;
+      const at = promo ?? b;
+      const months = promo ? promoMonthsOf(promo.term) : null;
+      return {
+        kind: b.kind,
+        label: TERM_LABEL[b.kind],
+        ...(promo ? { promoText: promoWords(promo, b.value) } : {}),
+        value: at.value,
+        ...(promo
+          ? {
+              list: b.value,
+              promo: {
+                until: promo.until,
+                term: promo.term ?? null,
+                months,
+                upTo: promo.upTo === true,
+                checked: promo.checked ?? null,
+              },
+            }
+          : {}),
+        perSeat: Boolean(b.perSeat),
+        amount: cents(at.value * count),
+        // The first year on this term (D1): the promotion's months at its price, the rest at list.
+        yearAmount: cents(splitTotal(at.value, b.value, promo ? months : 12) * count),
+        source: at.source ?? null,
+        checked: at.checked ?? null,
+        status: at.status ?? null,
+        note: at.note ?? null,
+      };
+    });
+  // The term the price (and so the monthly figure) is billed on comes first.
+  const used = terms.find((t) => billedOn(t, price));
+  return used ? [used, ...terms.filter((t) => t !== used)] : terms;
+}
+
+/**
+ * A promoted term's first year in words (D1): "first 3 months at the promo price, then 9 at
+ * list" ("up to" one: "at best"), a whole-year promotion as itself; '' without a promotion.
+ */
+export function promoYearWords(t) {
+  const p = t?.promo;
+  if (!p) return '';
+  const best = p.upTo ? ' (at best)' : '';
+  if (p.months == null) return 'promo length not published, so costed at list';
+  if (p.months >= 12) return `${String(p.term).replace(/\s+/g, '-')} promo${best}`;
+  return `first ${p.months} month${p.months === 1 ? '' : 's'} at the promo price${best}, then ${12 - p.months} at list`;
+}
+
+function planCost(plan, seats, us, today) {
   const unknowns = [];
   let price = plan.price;
   const freeEverywhere =
@@ -152,20 +262,52 @@ function planCost(plan, seats, us) {
   const count = price.perSeat ? Math.max(seats, minSeats) : perPerson ? seats : 1;
   const unit = price.perSeat ? 'seat' : perPerson ? 'person' : 'subscription';
   const amount = cents(price.value * count);
+  const terms = us ? billingTerms(plan, price, count, today) : [];
+  const billedAs =
+    terms.find((t) => billedOn(t, price))?.kind ?? (price.annualOnly ? 'annual' : null);
   const basis = [
     price.value === 0
       ? 'free'
       : `${usd(price.value)}/month × ${count} ${unit}${count === 1 ? '' : 's'}`,
-    price.annualOnly ? 'billed annually' : null,
+    TERM_LABEL[billedAs] ?? null,
     price.value === 0 ? null : 'before tax',
     price.perSeat && count > seats ? `minimum ${minSeats} seats` : null,
   ]
     .filter(Boolean)
     .join(', ');
+  // A year (D-3): at the cheapest annual billing the plan publishes, else twelve months at the
+  // monthly rate, said so; never the monthly rate unnamed. A promotion lowers only its own months
+  // (D1): "first 3 months" is 3 at the promo price and 9 at list, said so.
+  const annual = terms
+    .filter((t) => t.kind === 'annual')
+    .sort((a, b) => a.yearAmount - b.yearAmount)[0];
+  const year =
+    price.value === 0
+      ? null
+      : annual
+        ? {
+            amount: annual.yearAmount,
+            label: annual.promo ? `billed yearly, ${promoYearWords(annual)}` : 'billed yearly',
+            source: annual.source,
+            checked: annual.checked,
+          }
+        : {
+            amount: cents(amount * 12),
+            label: billedAs === 'annual' ? 'billed yearly' : 'at the monthly rate',
+          };
   return {
     price,
     units: count,
-    monthlyCost: { amount, currency: CURRENCY, basis, partial: unknowns.length > 0, unknowns },
+    monthlyCost: {
+      amount,
+      currency: CURRENCY,
+      basis,
+      partial: unknowns.length > 0,
+      unknowns,
+      year,
+      terms,
+      billedAs,
+    },
   };
 }
 
@@ -297,6 +439,8 @@ export function plansFor({
   have = [],
   org,
   plans = plansFile.plans,
+  // Today's date (YYYY-MM-DD): a promotion shows only until its end date.
+  today = new Date().toISOString().slice(0, 10),
 } = {}) {
   const us = marketId(market) === PRICED_MARKET;
   const seatCount = Math.max(1, Math.ceil(finite(seats) ?? 1));
@@ -306,7 +450,7 @@ export function plansFor({
     const hard = [];
     const soft = [];
     const notes = [];
-    const { price, monthlyCost, units = null } = planCost(plan, seatCount, us);
+    const { price, monthlyCost, units = null } = planCost(plan, seatCount, us, today);
     privacyCheck(plan, dataBoundary, hard, soft, notes);
     if (plan.seats?.max != null && seatCount > plan.seats.max)
       hard.push(`up to ${plan.seats.max} seats`);
@@ -324,7 +468,9 @@ export function plansFor({
         ? 'cost unknown'
         : monthlyCost.amount === 0
           ? 'free'
-          : `${usd(monthlyCost.amount)}/month`;
+          : [`${usd(monthlyCost.amount)}/month`, TERM_LABEL[monthlyCost.billedAs]]
+              .filter(Boolean)
+              .join(' ');
     // The privacy notes stay in `reasons`: the card's privacy row already says them.
     const why = hard[0] ?? soft[0] ?? costWord;
     const isHave = owned.has(plan.id);
@@ -336,6 +482,7 @@ export function plansFor({
       plan: plan.plan,
       title: plan.title,
       scope: plan.scope,
+      salesLed: Boolean(plan.salesLed),
       price: price && {
         value: price.value,
         currency: price.currency,
@@ -389,45 +536,117 @@ export function plansFor({
 
 // ---------------------------------------------------------------- model APIs
 const CURRENT = new Set(['current', 'preview']);
-const API_MODELS = mergeApiModels(apiFile.models, communityFile);
+// With the models.dev fills and community rows once they are in; made on first use.
+let apiMerged = null;
+const API_MODELS = () => (apiMerged ??= mergeApiModels(apiFile.models, communityFile));
+whenIn(() => (apiMerged = null), communityFile);
 
 function findApiModel(modelId) {
   const id = String(modelId ?? '');
-  return API_MODELS.find((m) => m.id === id) ?? API_MODELS.find((m) => m.modelId === id) ?? null;
+  const all = API_MODELS();
+  return all.find((m) => m.id === id) ?? all.find((m) => m.modelId === id) ?? null;
 }
+
+const todayYmd = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * A model's rates on `today` (YYYY-MM-DD). An announced change in effect replaces the sheet's
+ * rates. Before it, an intro price (priceChange.kind 'intro_end') is today's price, and the
+ * change is the regular price (`regular`) it ends in on `promo.from`; `promo.until` is its last
+ * day. Rankings use the regular price (rankCost), so an intro price never wins a label alone.
+ */
+function ratesOn(m, today = todayYmd()) {
+  const pc = m.priceChange;
+  if (!pc) return { rates: m.rates, regular: null, promo: null };
+  const after = {
+    ...m.rates,
+    input: pc.input,
+    cachedInput: pc.cachedInput?.value != null ? pc.cachedInput : m.rates.cachedInput,
+    output: pc.output,
+  };
+  if (today >= pc.effective) return { rates: after, regular: null, promo: null };
+  if (pc.kind !== 'intro_end') return { rates: m.rates, regular: null, promo: null };
+  return {
+    rates: m.rates,
+    regular: after,
+    promo: { kind: 'intro', until: pc.introUntil, from: pc.effective },
+  };
+}
+
+/**
+ * The amount a monthly cost is ranked on: its regular price when today's is an intro price or a
+ * promotion (monthlyCost.regular), else the amount shown. Every "cheapest", "best value" and
+ * "lowest" pick compares this, never a promotional figure.
+ */
+export const rankCost = (mc) => (mc?.regular ? (mc.regular.amount ?? null) : (mc?.amount ?? null));
+
+/** The months from `today` an intro price still runs (to its regular rates' first day), 0–12. */
+export const introMonthsOf = (promo, today = todayYmd()) =>
+  promo?.from ? Math.min(12, Math.max(0, daysBetween(today, promo.from) / DAYS_PER_MONTH)) : 0;
+
+/** A rate fact's note while it is an intro price: its last day and the regular rate after. */
+const introNote = (promo, after) =>
+  promo && after?.value != null
+    ? { note: `intro price until ${promo.until}; $${after.value} ${PER_M} from ${promo.from}` }
+    : {};
 
 /**
  * API models for option lists: current and preview models unless `includeOlder`. `origin` is
  * 'vendor' (api.json) or 'models.dev' (community data, every rate labelled as such).
  */
-export function apiModels({ market = PRICED_MARKET, tier, includeOlder = false } = {}) {
+export function apiModels({
+  market = PRICED_MARKET,
+  tier,
+  includeOlder = false,
+  today = todayYmd(),
+} = {}) {
   const us = marketId(market) === PRICED_MARKET;
-  return API_MODELS.filter(
-    (m) => (includeOlder || CURRENT.has(m.status)) && (!tier || m.tier === tier),
-  )
-    .map((m) => ({
-      id: m.id,
-      modelId: m.modelId,
-      name: m.name,
-      nameSource: { ...m.nameSource },
-      vendor: m.vendor,
-      tier: m.tier,
-      tierNote: m.tierNote,
-      status: m.status,
-      origin: m.origin ?? 'vendor',
-      openWeights: m.openWeights?.value ?? null,
-      input: { ...m.rates.input },
-      cachedInput: { ...m.rates.cachedInput },
-      output: { ...m.rates.output },
-      contextLimit: { ...m.contextLimit },
-      priceMarket: PRICED_MARKET,
-      marketNote: us ? null : 'USD list price; price for your market not checked',
-      start: { ...m.start },
-      affiliate: null,
-    }))
+  return API_MODELS()
+    .filter((m) => (includeOlder || CURRENT.has(m.status)) && (!tier || m.tier === tier))
+    .map((m) => {
+      const { rates, regular, promo } = ratesOn(m, today);
+      return {
+        id: m.id,
+        modelId: m.modelId,
+        name: m.name,
+        nameSource: { ...m.nameSource },
+        vendor: m.vendor,
+        tier: m.tier,
+        tierNote: m.tierNote,
+        status: m.status,
+        origin: m.origin ?? 'vendor',
+        openWeights: m.openWeights?.value ?? null,
+        input: { ...rates.input, ...introNote(promo, regular?.input) },
+        cachedInput: { ...rates.cachedInput, ...introNote(promo, regular?.cachedInput) },
+        output: { ...rates.output, ...introNote(promo, regular?.output) },
+        // Today's rates are an intro price: what they become, and when.
+        regular: regular
+          ? {
+              input: { ...regular.input },
+              cachedInput: { ...regular.cachedInput },
+              output: { ...regular.output },
+            }
+          : null,
+        promo,
+        // A free tier the vendor's price sheet shows for this model (offers/api.json freeTier):
+        // $0 there, with its terms (free-tier prompts train the vendor's models); null when none.
+        freeTier: m.freeTier?.value
+          ? {
+              trainsOnPrompts: m.freeTier.trainsOnPrompts === true,
+              source: m.freeTier.source,
+              checked: m.freeTier.checked,
+            }
+          : null,
+        contextLimit: { ...m.contextLimit },
+        priceMarket: PRICED_MARKET,
+        marketNote: us ? null : 'USD list price; price for your market not checked',
+        start: { ...m.start },
+        affiliate: null,
+      };
+    })
     .sort(
       byCostThenName(
-        (m) => m.input.value,
+        (m) => (m.regular ?? m).input.value,
         (m) => m.id,
       ),
     );
@@ -459,7 +678,7 @@ function line(label, quantity, rate, history = null) {
     unit: 'tokens',
     rate: rate.value,
     rateUnit: PER_M,
-    amount: rate.value == null ? null : cents((quantity / 1e6) * rate.value),
+    amount: rate.value == null ? null : exact((quantity / 1e6) * rate.value),
     source: rate.source,
     checked: rate.checked,
     status: rate.value == null ? 'unknown' : rate.status,
@@ -479,7 +698,8 @@ export function apiQuote({
   inputTokens,
   outputTokens,
   cachedShare = 0,
-  days = 30,
+  days = DAYS_PER_MONTH,
+  today = todayYmd(),
 } = {}) {
   const m = findApiModel(modelId);
   if (!m) return null;
@@ -491,7 +711,10 @@ export function apiQuote({
   const unknowns = [];
   const lc = longContextBand(m, inTok);
   const long = lc != null;
-  const rates = long ? lc : m.rates;
+  const on = ratesOn(m, today);
+  const rates = long ? lc : on.rates;
+  // An intro price on the standard rates: the same use at the regular rates it ends in.
+  const regular = !long && on.regular ? on.regular : null;
   const base = {
     modelId: m.id,
     name: m.name,
@@ -517,7 +740,7 @@ export function apiQuote({
       notes,
     };
   }
-  const requests = reqs * (finite(days) ?? 30);
+  const requests = reqs * (finite(days) ?? DAYS_PER_MONTH);
   // Earlier list prices apply to the standard rates only, never to a long-context band.
   const past = long
     ? []
@@ -549,7 +772,7 @@ export function apiQuote({
       unknowns.push('cache write terms (not published on the price sheet)');
   }
   const known = lines.filter((l) => l.amount != null);
-  const amount = known.length ? cents(known.reduce((s, l) => s + l.amount, 0)) : null;
+  const amount = known.length ? exact(known.reduce((s, l) => s + l.amount, 0)) : null;
   if (long) {
     notes.push(
       `long-context rates: the prompt is ${lc.compare === 'gte' ? 'at least' : 'over'} ${lc.thresholdInputTokens.toLocaleString('en-US')} tokens, so the whole request pays the higher rates`,
@@ -559,7 +782,25 @@ export function apiQuote({
   const fits = contextFit(m.contextLimit, inTok, outTok);
   if (fits === false)
     notes.push(`a request of ${inTok + outTok} tokens exceeds the ${limit}-token context limit`);
-  if (m.priceChange) {
+  // The regular month: today's lines at the rates the intro price ends in.
+  const regularAmount = regular
+    ? exact(
+        lines.reduce((s, l) => {
+          const r =
+            l.label === 'Output'
+              ? regular.output
+              : l.label === 'Cached input'
+                ? regular.cachedInput
+                : regular.input;
+          return r?.value == null ? s : s + (l.quantity / 1e6) * r.value;
+        }, 0),
+      )
+    : null;
+  if (regular) {
+    notes.push(
+      `intro price until ${on.promo.until}; from ${on.promo.from} input ${regular.input.value}, output ${regular.output.value} ${PER_M}`,
+    );
+  } else if (m.priceChange && today < m.priceChange.effective) {
     notes.push(
       `rates change on ${m.priceChange.effective}: input ${m.priceChange.input.value}, output ${m.priceChange.output.value} ${PER_M}`,
     );
@@ -576,6 +817,24 @@ export function apiQuote({
       amount,
       currency: CURRENCY,
       partial: unknowns.length > 0 && amount != null,
+      ...(regular
+        ? {
+            regular: { amount: regularAmount, from: on.promo.from },
+            promo: { ...on.promo },
+            // A year from today (D1): the months left at the intro price, the rest at the
+            // regular rates it ends in; never twelve months of the intro price.
+            ...(amount != null && regularAmount != null
+              ? {
+                  year: {
+                    amount: exact(
+                      splitTotal(amount, regularAmount, introMonthsOf(on.promo, today)),
+                    ),
+                    label: `intro price until ${dayText(on.promo.until)}, then the regular rates`,
+                  },
+                }
+              : {}),
+          }
+        : {}),
       unknowns,
     },
     fits,
@@ -584,9 +843,16 @@ export function apiQuote({
 }
 
 // ---------------------------------------------------------------- open-model endpoints
-const ENDPOINTS = mergeEndpoints(endpointsFile, communityFile);
-const SRC = ENDPOINTS.sources;
-const PROVIDERS = new Map(ENDPOINTS.providers.map((p) => [p.id, p]));
+// With the models.dev fills and community rows: made once they are in (none before; the page reads
+// them only after the first question).
+let ENDPOINTS = null;
+let SRC = null;
+let PROVIDERS = null;
+whenIn(() => {
+  ENDPOINTS = mergeEndpoints(endpointsFile, communityFile);
+  SRC = ENDPOINTS.sources;
+  PROVIDERS = new Map(ENDPOINTS.providers.map((p) => [p.id, p]));
+}, communityFile);
 
 function sourced(value, key, extra = {}) {
   const s = SRC[key];
@@ -594,10 +860,32 @@ function sourced(value, key, extra = {}) {
     value: value ?? null,
     ...(extra.unit ? { unit: extra.unit } : {}),
     source: s?.url ?? null,
-    checked: s?.checked ?? null,
+    checked: extra.checked ?? s?.checked ?? null,
     status: value == null ? 'unknown' : (extra.status ?? 'sourced'),
     ...(s?.licence ? { licence: s.licence } : {}),
     ...(extra.note ? { note: extra.note } : {}),
+  };
+}
+
+/**
+ * The Hugging Face router's speed for an endpoint (r9 D-6): the median of its readings
+ * (offers/router-refresh.mjs samples, [day, tok/s, ms]), their lowest and highest, how many,
+ * and the days of the first and last.
+ */
+function measuredOf(e) {
+  const m = e.measured;
+  const samples = m.samples ?? [];
+  const speeds = samples.map((s) => s[1]).filter((v) => Number.isFinite(v));
+  return {
+    ttftMs: m.ttftMs,
+    tps: m.tps,
+    low: speeds.length ? Math.min(...speeds) : m.tps,
+    high: speeds.length ? Math.max(...speeds) : m.tps,
+    readings: Math.max(1, speeds.length),
+    first: samples[0]?.[0] ?? e.routerChecked ?? SRC.hf.checked,
+    source: SRC.hf.url,
+    checked: samples.at(-1)?.[0] ?? e.routerChecked ?? SRC.hf.checked,
+    label: 'measured by the Hugging Face router',
   };
 }
 
@@ -617,12 +905,28 @@ function retentionOf(e) {
     };
   }
   const viaRouter = e.via.includes('hf-router') && !e.via.includes('direct');
+  const router =
+    'Through the Hugging Face router: HF does not store request or response bodies or train on them';
+  // No endpoint policy: the provider's own no-training answer (compliance.json), when it has one.
+  const own = dataUseFor(e.provider);
+  if (own) {
+    const says = `${COMPLIANCE_BY_SUBJECT.get(e.provider).provider} ${TRAINING_SAYS[own.trainingDefault]}`;
+    return {
+      zeroRetention: null,
+      noTraining: { off: true, on: false }[own.trainingDefault] ?? null,
+      training: own.trainingDefault,
+      summary: viaRouter ? `${router}; ${says}` : says,
+      source: own.source,
+      checked: own.checked,
+      status: own.status,
+    };
+  }
   const s = SRC['hf-security'];
   return {
     zeroRetention: null,
     noTraining: null,
     summary: viaRouter
-      ? 'Through the Hugging Face router: HF does not store request or response bodies or train on them; the serving provider’s own policy also applies and was not checked'
+      ? `${router}; the serving provider’s own policy also applies and was not checked`
       : e.via.includes('models.dev')
         ? 'not checked: this offer comes from models.dev community price data'
         : 'not published on the provider pages that were fetched',
@@ -658,9 +962,24 @@ export function endpointsFor({ openModelId, quantization } = {}) {
     .filter((e) => !quant || (e.quantization ?? '').toLowerCase() === quant)
     .map((e) => {
       const p = PROVIDERS.get(e.provider);
-      const priceExtra = { unit: PER_M, status: e.priceStatus, note: e.priceNote };
-      const price = SRC[e.src.price];
-      const history = priceHistory(e.id, { input: e.in, cachedInput: e.cachedIn, output: e.out });
+      // The provider's own sheet first; the Hugging Face router's price where the sheet has none.
+      const router =
+        (e.in == null || e.out == null) &&
+        e.hfRouterPrice?.in != null &&
+        e.hfRouterPrice?.out != null;
+      const r = router
+        ? { in: e.hfRouterPrice.in, out: e.hfRouterPrice.out, cachedIn: null, src: 'hf' }
+        : { in: e.in, out: e.out, cachedIn: e.cachedIn, src: e.src.price };
+      const status = router ? 'sourced' : e.priceStatus;
+      // A router price is as old as the router's last listing of this endpoint (D-6).
+      const priceExtra = {
+        unit: PER_M,
+        status,
+        note: router ? undefined : e.priceNote,
+        checked: r.src === 'hf' ? e.routerChecked : undefined,
+      };
+      const price = SRC[r.src];
+      const history = priceHistory(e.id, { input: r.in, cachedInput: r.cachedIn, output: r.out });
       return {
         endpointId: e.id,
         provider: e.provider,
@@ -669,21 +988,28 @@ export function endpointsFor({ openModelId, quantization } = {}) {
         variant: e.variant,
         flags: [...e.flags],
         via: [...e.via],
+        // Where the price was read: the provider's own sheet ('vendor'), the Hugging Face router's
+        // list ('router', checked) or models.dev community data ('community', not checked).
+        priceFrom: e.via.includes('models.dev')
+          ? 'community'
+          : r.src === 'hf'
+            ? 'router'
+            : 'vendor',
         price: {
-          in: e.in,
-          out: e.out,
-          cachedIn: e.cachedIn,
+          in: r.in,
+          out: r.out,
+          cachedIn: r.cachedIn,
           unit: PER_M,
           source: price.url,
-          checked: price.checked,
-          status: e.in == null || e.out == null ? 'unknown' : e.priceStatus,
-          note: e.priceNote,
+          checked: priceExtra.checked ?? price.checked,
+          status: r.in == null || r.out == null ? 'unknown' : status,
+          note: priceExtra.note,
           ...(history.length ? { history } : {}),
         },
         priceFacts: {
-          in: sourced(e.in, e.src.price, priceExtra),
-          cachedIn: sourced(e.cachedIn, e.src.price, priceExtra),
-          out: sourced(e.out, e.src.price, priceExtra),
+          in: sourced(r.in, r.src, priceExtra),
+          cachedIn: sourced(r.cachedIn, r.src, priceExtra),
+          out: sourced(r.out, r.src, priceExtra),
         },
         variants: e.variants.map((v) => ({
           ...v,
@@ -702,13 +1028,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
           note: e.contextNote,
         }),
         retention: retentionOf(e),
-        measured: e.measured && {
-          ttftMs: e.measured.ttftMs,
-          tps: e.measured.tps,
-          source: SRC.hf.url,
-          checked: SRC.hf.checked,
-          label: 'measured by the Hugging Face router',
-        },
+        measured: e.measured && measuredOf(e),
         claimed:
           e.claimedTps == null
             ? null
@@ -723,7 +1043,15 @@ export function endpointsFor({ openModelId, quantization } = {}) {
           source: SRC.hf.url,
           checked: SRC.hf.checked,
         },
-        start: { url: SRC[e.src.start].url, kind: 'official' },
+        // A neutral link (no affiliate). A provider reached only through Hugging Face starts on
+        // HF's page, not its own site: `via` says so, for the link's name (D-8).
+        start: {
+          url: SRC[e.src.start].url,
+          kind: 'official',
+          ...(/^hf\b/.test(e.src.start) && e.provider !== 'huggingface'
+            ? { via: 'hf-router' }
+            : {}),
+        },
         affiliate: null,
       };
     })
@@ -768,19 +1096,54 @@ export function rentalGpus() {
   }));
 }
 
+// How old each offer's price is, counted from its own check: United Compute's `checkedAt` for a
+// marketplace listing, the hand check's `checked` date for a list price. An offer is `stale` when
+// that check was already older than the file's last refresh (RENTALS_REFRESHED) by more than its
+// kind's window when the refresh ran: a marketplace listing can be gone within days, a cloud's
+// own list price rarely changes. A snapshot that has simply aged does not make its offers stale
+// (they were fetched together, and stay ranked by cost); every row says its age instead.
+export const RENTAL_FRESH_DAYS = Object.freeze({ marketplace: 3, list: 30 });
+export const RENTALS_REFRESHED = Date.parse(
+  rentalsFile.sources?.unitedcompute?.updatedAt ?? rentalsFile.snapshot,
+);
+const dayNumber = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+};
+/**
+ * Local calendar days from an offer's own check to `at` (DE-7): seen yesterday evening is 1 day
+ * ago this morning, not 0. 0 if `at` is earlier; null if undated.
+ */
+const daysSince = (r, at) => {
+  const day = localDate((r.via === 'unitedcompute' ? r.checkedAt : r.checked) ?? '');
+  const today = Number.isFinite(at) ? localDate(new Date(at).toISOString()) : null;
+  return day && today ? Math.max(0, dayNumber(today) - dayNumber(day)) : null;
+};
+const staleAt = (r, refreshed) =>
+  (daysSince(r, refreshed) ?? 0) >
+  RENTAL_FRESH_DAYS[r.via === 'unitedcompute' ? 'marketplace' : 'list'];
+
 /**
  * Rental offers for `count` GPUs of one kind. Billing follows the provider's unit: a per-instance
  * price (or a per-GPU price sold only in multi-GPU instances) bills whole instances, so idle GPUs
  * are paid for. Reserved capacity bills every hour of the month. Storage and data transfer are
  * never included, so every total is partial with those named. Rows read through United Compute
  * carry `via: 'unitedcompute'`, its `credit`, `checkedAt` (its check time), `cloudType` and `stock`.
+ * Every row has `ageDays` (days from its own check to `now`) and `stale` (its check was older than
+ * RENTAL_FRESH_DAYS of its kind at the file's refresh, `refreshed`); stale rows sort last.
  * commitment: 'on_demand' | 'spot' | 'reserved' | 'flex' | 'serverless' | 'any'.
  */
+/** Why a marketplace price (United Compute) is unverified: what the rental cards say. */
+export const UC_UNVERIFIED =
+  'a marketplace price, seen once at the time shown; it changes by the hour, so it is unverified until the live check finds it still listed';
+
 export function rentalsFor({
   gpu,
   count = 1,
   hoursPerMonth = HOURS_PER_MONTH,
   commitment = 'on_demand',
+  now = Date.now(),
+  refreshed = RENTALS_REFRESHED,
 } = {}) {
   const key = gpuKey(gpu);
   if (!key) return [];
@@ -809,14 +1172,21 @@ export function rentalsFor({
         .filter(Boolean)
         .join(', ');
       const viaUc = r.via === 'unitedcompute';
+      // A marketplace price (United Compute) is seen once, at its snapshot time, and moves by the
+      // hour: unverified until the live check beside it (live-prices.js) finds it still listed.
+      const unverified = (unit) => viaUc && Boolean(unit?.startsWith('USD'));
       const fact = (value, unit, derived) => ({
         value,
         ...(unit ? { unit } : {}),
         source: r.source,
         checked: r.checked,
-        status: value == null ? 'unknown' : 'sourced',
+        status: value == null ? 'unknown' : unverified(unit) ? 'unverified' : 'sourced',
         ...(derived || viaUc
-          ? { note: [derived, viaUc ? UC.credit : null].filter(Boolean).join('; ') }
+          ? {
+              note: [derived, unverified(unit) ? UC_UNVERIFIED : null, viaUc ? UC.credit : null]
+                .filter(Boolean)
+                .join('; '),
+            }
           : {}),
       });
       return {
@@ -866,6 +1236,10 @@ export function rentalsFor({
         source: r.source,
         checked: r.checked,
         checkedAt: r.checkedAt ?? null,
+        ageDays: daysSince(r, now),
+        stale: staleAt(r, refreshed),
+        // A marketplace listing seen more than a few days ago may have been taken since.
+        mayBeGone: viaUc && (daysSince(r, now) ?? 0) > RENTAL_FRESH_DAYS.marketplace,
         via: r.via ?? null,
         credit: viaUc ? UC.credit : null,
         cloudType: r.cloudType ?? null,
@@ -875,16 +1249,18 @@ export function rentalsFor({
       };
     })
     .sort(
-      byCostThenName(
-        (r) => r.monthly.amount,
-        (r) => `${r.providerName} ${r.id}`,
-      ),
+      (a, b) =>
+        Number(a.stale) - Number(b.stale) ||
+        byCostThenName(
+          (r) => r.monthly.amount,
+          (r) => `${r.providerName} ${r.id}`,
+        )(a, b),
     );
 }
 
 // ---------------------------------------------------------------- teams and evidence
 /** Requirement keys accepted by teamPlansFor / complianceFor, in display order. */
-export const REQUIREMENTS = Object.freeze([...teamAdminFile.requirements]);
+export let REQUIREMENTS = Object.freeze([]);
 const REQUIREMENT_LABEL = {
   sso: 'single sign-on',
   scim: 'automatic user provisioning (SCIM)',
@@ -926,11 +1302,47 @@ const CLASS_HARD = { health: ['baa'] };
 
 /** Requirements a data class makes hard even when the user did not name them (health: BAA). */
 export const impliedRequirements = (dataClass) => [...(CLASS_HARD[dataClass] ?? [])];
-const CHECKLIST_BY_CLASS = new Map(checklistsFile.domains.map((d) => [d.dataClass, d]));
-const TEAM_BY_PLAN = new Map(teamAdminFile.plans.flatMap((t) => t.planIds.map((id) => [id, t])));
-const COMPLIANCE_BY_SUBJECT = new Map(
-  complianceFile.providers.flatMap((c) => [c.id, ...c.subjects].map((id) => [id, c])),
+let CHECKLIST_BY_CLASS = new Map();
+let TEAM_BY_PLAN = new Map();
+let COMPLIANCE_BY_SUBJECT = new Map();
+whenIn(
+  () => {
+    REQUIREMENTS = Object.freeze([...teamAdminFile.requirements]);
+    CHECKLIST_BY_CLASS = new Map(checklistsFile.domains.map((d) => [d.dataClass, d]));
+    TEAM_BY_PLAN = new Map(teamAdminFile.plans.flatMap((t) => t.planIds.map((id) => [id, t])));
+    COMPLIANCE_BY_SUBJECT = new Map(
+      complianceFile.providers.flatMap((c) => [c.id, ...c.subjects].map((id) => [id, c])),
+    );
+  },
+  teamAdminFile,
+  checklistsFile,
+  complianceFile,
 );
+
+// A provider's training default in words, after its name ("Together AI says it doesn't …").
+const TRAINING_SAYS = {
+  off: 'says it doesn’t train on requests',
+  on: 'says it may train on requests',
+  user_choice: 'lets you choose whether requests train models',
+};
+
+/**
+ * What an API vendor or serving provider states about training on requests (compliance.json,
+ * D-6): { trainingDefault: 'off' | 'on' | 'user_choice', note, source, checked, status }, the
+ * source being its cited no-training fact; null when no record answers it.
+ */
+export function dataUseFor(subjectId) {
+  const r = COMPLIANCE_BY_SUBJECT.get(String(subjectId ?? ''));
+  const f = r?.facts.no_training;
+  if (!r?.training || !TRAINING_SAYS[r.training.value] || !f?.source) return null;
+  return {
+    trainingDefault: r.training.value,
+    note: r.training.note ?? null,
+    source: f.source,
+    checked: f.checked,
+    status: f.status,
+  };
+}
 const OUTCOME_WORD = { no: 'not offered', not_confirmed: 'not confirmed' };
 
 const listOf = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -1155,8 +1567,18 @@ const FIT_ORDER = { fits: 0, not_confirmed: 1, excluded: 2 };
  * `memoryGb` accelerator memory, within `budget` (USD), `rackUnitsMax` and `powerKwMax`.
  * A published value that breaks a limit excludes the system; an unpublished one (quote-required
  * price, unknown power or rack units) leaves it 'not_confirmed'. Price is null for quotes, never 0.
+ * `rackMountOnly` (servers for a rack or colocation cage, D-4) excludes a system that is not
+ * rack-mounted: no rack units published, and neither its form factor nor its class says rack
+ * (a desktop, a desk-side box or a deskside tower).
  */
-export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwMax } = {}) {
+export function onpremFor({
+  gpusNeeded,
+  memoryGb,
+  budget,
+  rackUnitsMax,
+  powerKwMax,
+  rackMountOnly = false,
+} = {}) {
   const need = {
     gpus: finite(gpusNeeded),
     memory: finite(memoryGb),
@@ -1168,6 +1590,10 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
     .map((s) => {
       const hard = [];
       const soft = [];
+      const rackMount =
+        s.rackUnits.value != null || /\brack/i.test(`${s.formFactor.value ?? ''} ${s.class}`);
+      if (rackMountOnly && !rackMount)
+        hard.push(`a ${s.class}, not rack-mounted: it has no place in a server rack`);
       const check = (limit, value, over, unknown, breaks) => {
         if (limit == null) return;
         if (value == null) soft.push(unknown);
@@ -1215,6 +1641,10 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
         'power draw not published',
         (v, l) => `up to ${v} kW; ${l} kW available`,
       );
+      // A price read during a sale whose regular price is not recorded is never ranked as a
+      // confirmed price: the system is listed apart, the sale named.
+      if (price != null && s.price.promo?.status === 'possible' && s.price.promo.regular == null)
+        soft.push('price read during a sale; the regular price is not recorded');
       const fit = hard.length ? 'excluded' : soft.length ? 'not_confirmed' : 'fits';
       return {
         id: s.id,
@@ -1222,6 +1652,7 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
         vendor: s.vendor,
         product: s.product,
         class: s.class,
+        rackMount,
         catalogHw: s.catalogHw,
         gpus,
         memoryGb: memory,
@@ -1238,6 +1669,7 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
           checked: s.price.checked,
           status: s.price.status,
           ...(s.price.note ? { note: s.price.note } : {}),
+          ...(s.price.promo ? { promo: { ...s.price.promo } } : {}),
         },
         powerKw: { ...s.powerKw },
         rackUnits: rack,
@@ -1255,6 +1687,8 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
         affiliate: null,
         fit,
         reasons: [...hard, ...soft],
+        // What leaves it out, every hard reason (not rack-mounted, too little memory …).
+        excludedBy: hard,
       };
     })
     .sort(
@@ -1268,27 +1702,38 @@ export function onpremFor({ gpusNeeded, memoryGb, budget, rackUnitsMax, powerKwM
 }
 
 // ---------------------------------------------------------------- facility power
-const ELECTRICITY = facilityFile.electricity;
-const STATE_ROWS = new Map(ELECTRICITY.rows.map((r) => [r.code, r]));
+let ELECTRICITY = { rows: [], caveats: [] };
+let STATE_ROWS = new Map();
 const TARIFFS = ['residential', 'commercial', 'industrial'];
-const DEFAULT_PUE = facilityFile.pue.value;
-const COLO_REF = facilityFile.colocation.marketReference;
-const COLO_DATASETS = [
-  {
-    label: `${coloFile.sources.wattandrack.name}: published colocation retail prices (${coloFile.sources.wattandrack.licence})`,
-    url: coloFile.sources.wattandrack.url,
-    checked: coloFile.sources.wattandrack.updated,
-    status: 'sourced',
-    note: coloFile.sources.wattandrack.credit,
+let DEFAULT_PUE = null;
+let COLO_REF = {};
+let COLO_DATASETS = [];
+whenIn(
+  () => {
+    ELECTRICITY = facilityFile.electricity;
+    STATE_ROWS = new Map(ELECTRICITY.rows.map((r) => [r.code, r]));
+    DEFAULT_PUE = facilityFile.pue.value;
+    COLO_REF = facilityFile.colocation.marketReference;
+    COLO_DATASETS = [
+      {
+        label: `${coloFile.sources.wattandrack.name}: published colocation retail prices (${coloFile.sources.wattandrack.licence})`,
+        url: coloFile.sources.wattandrack.url,
+        checked: coloFile.sources.wattandrack.updated,
+        status: 'sourced',
+        note: coloFile.sources.wattandrack.credit,
+      },
+      {
+        label: `${coloFile.sources.coloprice.name}: colocation price index, ${coloFile.sources.coloprice.period} (${coloFile.sources.coloprice.licence})`,
+        url: coloFile.sources.coloprice.url,
+        checked: coloFile.sources.coloprice.updated,
+        status: 'sourced',
+        note: coloFile.sources.coloprice.credit,
+      },
+    ];
   },
-  {
-    label: `${coloFile.sources.coloprice.name}: colocation price index, ${coloFile.sources.coloprice.period} (${coloFile.sources.coloprice.licence})`,
-    url: coloFile.sources.coloprice.url,
-    checked: coloFile.sources.coloprice.updated,
-    status: 'sourced',
-    note: coloFile.sources.coloprice.credit,
-  },
-];
+  facilityFile,
+  coloFile,
+);
 
 /**
  * The colocation line for `code` and `kw` from colocation data shaped like offers/colo.json (the
@@ -1308,7 +1753,7 @@ export function coloLine({ state, itKw } = {}, colo = coloFile) {
       ? `retail: ${r.retail.cards} operator rate card${r.retail.cards === 1 ? '' : 's'} (${r.retail.operators.join(', ')})${r.retail.kwMax != null ? ` for racks of ${r.retail.kwMin}–${r.retail.kwMax} kW` : ''}; list prices, power included unless metered`
       : `retail: no published rate card with a stated kW for ${area}`,
     r.wholesale
-      ? `wholesale: ${r.wholesale.markets.join(', ')}, a broker benchmark for 250–500 kW (via Coloprice, from CBRE), not an offer`
+      ? `wholesale: ${r.wholesale.markets.join(', ')}, a broker benchmark for ${COLO_REF.kwMin}–${COLO_REF.kwMax} kW (via Coloprice, from CBRE), not an offer${kw != null && kw < COLO_REF.kwMin ? `; it does not apply at ${kw} kW` : ''}`
       : `wholesale: no published benchmark for ${area}`,
     r.tier && !fit
       ? `no published ${r.tier} rate for ${area} at ${kw} kW: the fee stays unknown`
@@ -1317,30 +1762,95 @@ export function coloLine({ state, itKw } = {}, colo = coloFile) {
       ? `${kw} kW is above the largest published rack (${fit.kwMax} kW): expect a quote`
       : null,
   ].filter(Boolean);
+  // The CBRE reference is a wholesale figure for kwMin–kwMax kW: below that scale it is no
+  // guide to a fee, so it is left out (the retail rate cards stand for the size), never scaled.
+  const applies = kw != null && kw >= COLO_REF.kwMin;
   return {
     key: 'colo',
     label: r.known
       ? `Colocation: published rates for ${area}, a range, not a quote`
-      : `Colocation: no published rate for ${area}; market reference, not a price (${COLO_REF.citation})`,
+      : applies
+        ? `Colocation: no published rate for ${area}; market reference (${COLO_REF.scope}), not a price (${COLO_REF.citation})`
+        : `Colocation: no published rate for ${area} at this size; quote required`,
     quantity: kw,
     unit: 'kW',
-    rate: COLO_REF.value,
-    rateUnit: COLO_REF.unit,
+    rate: applies ? COLO_REF.value : null,
+    rateUnit: applies ? COLO_REF.unit : null,
     amount: null,
     amountRange: r.amountRange,
     tier: r.tier,
     retail: r.retail,
     wholesale: r.wholesale,
-    reference: { ...COLO_REF },
-    source: COLO_REF.source,
-    checked: COLO_REF.checked,
-    status: r.known ? 'range' : 'reference',
+    reference: applies ? { ...COLO_REF } : null,
+    source: applies ? COLO_REF.source : null,
+    checked: applies ? COLO_REF.checked : null,
+    status: r.known ? 'range' : applies ? 'reference' : 'unknown',
     note: notes.join('; '),
     snapshot: colo.snapshot ?? null,
     credit: [...(colo.credit ?? [])],
     sources: r.known ? COLO_DATASETS.map((s) => ({ ...s })) : [],
   };
 }
+
+/** A tariff in the words a cost's basis uses beside it. */
+const TARIFF_WORD = {
+  residential: 'home rate',
+  commercial: 'business rate',
+  industrial: 'industrial rate',
+};
+
+/**
+ * The electricity price per kWh of IT load, the one basis every running cost of an audience
+ * uses (setup cards, the gauge, the data sheet and the plan's facility bill): the EIA average
+ * for `state` and `tariff` times the PUE (a facility's cooling and power losses). A home
+ * (`home`) pays the residential average, a company the commercial average. The industry-average
+ * PUE is a data centre's (Uptime's survey): it applies in colocation (`colo`) only; a machine on
+ * your own site (a home, an office) counts none (PUE 1) unless one is stated. `short` names the
+ * basis beside a cost ("home rate", "business rate × PUE 1.52"); `label` says it in full.
+ */
+export function energyRate({ state, tariff, pue, home = false, colo = false } = {}) {
+  const code = String(state ?? 'US')
+    .trim()
+    .toUpperCase();
+  const row = STATE_ROWS.get(code) ?? null;
+  const tariffKey =
+    tariff == null
+      ? home
+        ? 'residential'
+        : 'commercial'
+      : TARIFFS.includes(tariff)
+        ? tariff
+        : null;
+  const centsPerKwh = row && tariffKey ? row[tariffKey] : null;
+  const p = pue == null ? (colo ? DEFAULT_PUE : 1) : finite(pue) != null && pue >= 1 ? pue : null;
+  const usdPerKwh = centsPerKwh == null || p == null ? null : (centsPerKwh / 100) * p;
+  const word = TARIFF_WORD[tariffKey] ?? 'rate unknown';
+  return {
+    state: code,
+    tariff: tariffKey,
+    centsPerKwh,
+    pue: p,
+    usdPerKwh,
+    short: p != null && p !== 1 ? `${word} × PUE ${p}` : word,
+    label: [
+      `${row?.area ?? code} ${tariffKey ?? 'unknown'} average ${centsPerKwh ?? '?'}¢/kWh, ${ELECTRICITY.month} (${ELECTRICITY.citation})`,
+      p == null
+        ? 'PUE unknown'
+        : p === 1
+          ? home
+            ? 'no facility cooling counted'
+            : 'on your own site: no data-centre cooling counted'
+          : `× PUE ${p}${pue == null ? ` (data-centre industry average, ${facilityFile.pue.citation})` : ' (your value)'}`,
+    ].join('; '),
+    source: ELECTRICITY.source,
+    checked: ELECTRICITY.checked,
+    month: ELECTRICITY.month,
+  };
+}
+
+// The energy is the IT load's power rating drawn every hour counted, never scaled by a duty cycle
+// (none is published): an upper bound, said so wherever its formula is written out (D6).
+const ENERGY_UPPER_NOTE = 'at full power every hour: an upper bound';
 
 /**
  * Monthly facility energy for `itKw` of IT load: itKw × PUE × hours × the EIA average price for
@@ -1350,16 +1860,26 @@ export function coloLine({ state, itKw } = {}, colo = coloFile) {
  * Demand charges, network and the room's equipment are always unknowns, so a known amount is a
  * partial subtotal. Unknown state, tariff, load or PUE: amount null.
  */
-export function facilityCost({ state, tariff, itKw, hoursPerMonth, pue, colo = false } = {}) {
+export function facilityCost({
+  state,
+  tariff,
+  itKw,
+  hoursPerMonth,
+  pue,
+  colo = false,
+  home = false,
+} = {}) {
   const code = String(state ?? 'US')
     .trim()
     .toUpperCase();
   const row = STATE_ROWS.get(code) ?? null;
-  const tariffKey = tariff == null ? 'commercial' : TARIFFS.includes(tariff) ? tariff : null;
+  // The same basis as every other running cost of this audience (energyRate).
+  const basis = energyRate({ state, tariff, pue, home, colo });
+  const tariffKey = basis.tariff;
   const centsPerKwh = row && tariffKey ? row[tariffKey] : null;
   const rate = centsPerKwh == null ? null : Math.round(centsPerKwh * 1e4) / 1e6;
   const kw = finite(itKw) != null && itKw >= 0 ? itKw : null;
-  const p = pue == null ? DEFAULT_PUE : finite(pue) != null && pue >= 1 ? pue : null;
+  const p = basis.pue;
   const hours =
     hoursPerMonth == null
       ? HOURS_PER_MONTH
@@ -1402,27 +1922,32 @@ export function facilityCost({ state, tariff, itKw, hoursPerMonth, pue, colo = f
   // named where it is left out, so cash over years that adds the range is not a surprise (QA 64).
   const range = coloRef?.amountRange;
   const rangeWords = range
-    ? `published rates $${Math.round(range.low).toLocaleString('en-US')}–$${Math.round(range.high).toLocaleString('en-US')} a month; `
+    ? `published rates ${approx(range.low, 'USD')}–${approx(range.high, 'USD')} a month; `
     : '';
+  // Each reads on its own and inside "a, b and c" (no inner "and" that splits it wrongly).
   unknowns.push(
-    'demand charges and time-of-use rates',
-    'network and bandwidth',
+    'demand and time-of-use electricity charges',
+    'network bandwidth',
     colo
-      ? `colocation space and power fee (${rangeWords}quote required)`
-      : 'room power and cooling equipment',
+      ? `the colocation fee for space and power (${rangeWords}quote required)`
+      : "the room's power and cooling equipment",
   );
   const tariffLabel = tariffKey ?? String(tariff);
   const assumptions = [
     {
       key: 'pue',
       label:
-        pue == null
-          ? `PUE ${DEFAULT_PUE}: industry average (${facilityFile.pue.citation})`
-          : `PUE ${pue}: your value`,
+        pue == null && !colo
+          ? home
+            ? 'PUE 1: a home, no facility cooling counted'
+            : 'PUE 1: on your own site, no data-centre cooling counted'
+          : pue == null
+            ? `PUE ${DEFAULT_PUE}: data-centre industry average (${facilityFile.pue.citation})`
+            : `PUE ${pue}: your value`,
       value: p,
-      source: pue == null ? facilityFile.pue.source : null,
-      checked: pue == null ? facilityFile.pue.checked : null,
-      status: p == null ? 'unknown' : pue == null ? 'sourced' : 'user',
+      source: pue == null && colo ? facilityFile.pue.source : null,
+      checked: pue == null && colo ? facilityFile.pue.checked : null,
+      status: p == null ? 'unknown' : pue == null ? (colo ? 'sourced' : 'assumed') : 'user',
       editable: true,
       note: facilityFile.pue.note,
     },
@@ -1470,7 +1995,15 @@ export function facilityCost({ state, tariff, itKw, hoursPerMonth, pue, colo = f
   return {
     state: code,
     tariff: tariffKey,
-    monthly: { amount, currency: CURRENCY, partial: amount != null, unknowns },
+    // The IT load (the machine's power rating) drawn every hour counted (D6): an upper bound on
+    // the energy, never a floor; no duty cycle is published to scale it down.
+    monthly: {
+      amount,
+      currency: CURRENCY,
+      partial: amount != null,
+      upper: amount != null,
+      unknowns,
+    },
     lines,
     assumptions,
   };
@@ -1493,7 +2026,8 @@ export function facilityStates() {
 // (value, unit, source, checked, status, editable); an unknown input leaves the result unknown,
 // or a known subtotal with the unknown named, never 0.
 const PER_M_OUT = 'USD per 1M output tokens';
-const DAYS = 30;
+// A month is DAYS_PER_MONTH days (365 / 12) everywhere: a monthly figure is a day × this.
+const DAYS = DAYS_PER_MONTH;
 
 /**
  * Defaults the economics assume when the speaker said nothing: the hardware written off evenly
@@ -1564,18 +2098,30 @@ export function requestCost({
  * request's `inputTokens`, a prompt past the model's long-context threshold gets the long-context
  * rates, as apiQuote does.
  */
-export function apiRates(modelId, inputTokens = null) {
+export function apiRates(modelId, inputTokens = null, today = todayYmd()) {
   const m = findApiModel(modelId);
   if (!m) return null;
   const inTok = finite(inputTokens);
   const lc = longContextBand(m, inTok);
-  const rates = lc ?? m.rates;
+  const on = ratesOn(m, today);
+  const rates = lc ?? on.rates;
   return {
     id: m.id,
     name: m.name,
     input: { ...rates.input, unit: PER_M },
     output: { ...rates.output, unit: PER_M },
     cachedInput: { ...rates.cachedInput, unit: PER_M },
+    // Today's standard rates are an intro price: the rates it ends in, and when (D1).
+    ...(!lc && on.regular
+      ? {
+          regular: {
+            input: { ...on.regular.input, unit: PER_M },
+            output: { ...on.regular.output, unit: PER_M },
+            cachedInput: { ...on.regular.cachedInput, unit: PER_M },
+          },
+          promo: { ...on.promo },
+        }
+      : {}),
   };
 }
 
@@ -1855,6 +2401,8 @@ export function ownershipCost({
   rentUnknowns = [],
   apiMonthly,
   apiUnknowns = [],
+  // The API at an intro price (D1): { months it still runs, regularMonthly after it }.
+  apiIntro = null,
 } = {}) {
   const cx = owned ? 0 : finite(capex);
   const energy = finite(energyMonthly);
@@ -1869,16 +2417,17 @@ export function ownershipCost({
     'support contracts and spare parts',
     'staff time',
   ].filter(Boolean);
-  const total = (monthly, unknowns, n, upfront = 0) => {
+  const total = (monthly, unknowns, n, upfront = 0, intro = null) => {
     const m = finite(monthly);
+    const months =
+      m == null ? 0 : intro ? splitTotal(m, intro.regularMonthly, intro.months, n) : m * n;
     return {
-      amount: m == null && !upfront ? null : cents((upfront ?? 0) + (m ?? 0) * n),
+      amount: m == null && !upfront ? null : cents((upfront ?? 0) + months),
       partial: unknowns.length > 0 && (m != null || Boolean(upfront)),
       unknowns: m == null && !unknowns.length ? ['monthly cost'] : [...unknowns],
     };
   };
-  const dollars = (v) =>
-    `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const dollars = (v) => usd(v);
   return years.map((y) => {
     const n = y * 12;
     const known = cx != null || energy != null;
@@ -1898,7 +2447,7 @@ export function ownershipCost({
             : null,
       },
       rent: total(rentMonthly, rentUnknowns, n),
-      api: total(apiMonthly, apiUnknowns, n),
+      api: total(apiMonthly, apiUnknowns, n, 0, apiIntro),
     };
   });
 }
@@ -1965,6 +2514,24 @@ export function economicsFor(cand, ctx = {}) {
   const apiMonthly =
     refReq.amount != null && finite(s.requestsPerDay) != null
       ? refReq.amount * s.requestsPerDay * DAYS
+      : null;
+  // The reference API at an intro price (D1): the month at the regular rates it ends in and the
+  // months the intro still runs, so cash over years never counts every month at the intro price.
+  const refApi = ref?.kind === 'api' ? apiRates(ref.id, s.inputTokens) : null;
+  const regularReq = refApi?.regular
+    ? requestCost({
+        inputRate: refApi.regular.input?.value,
+        outputRate: refApi.regular.output?.value,
+        cachedInputRate: refApi.regular.cachedInput?.value,
+        ...shape,
+      })
+    : null;
+  const apiIntro =
+    apiMonthly != null && regularReq?.amount != null
+      ? {
+          months: introMonthsOf(refApi.promo),
+          regularMonthly: regularReq.amount * s.requestsPerDay * DAYS,
+        }
       : null;
   const apiUnknowns = [
     ...refReq.unknowns,
@@ -2068,6 +2635,7 @@ export function economicsFor(cand, ctx = {}) {
           rentMonthly: perMtok.monthly,
           rentUnknowns: cand.monthlyCost?.unknowns ?? [],
           apiMonthly,
+          apiIntro,
           apiUnknowns,
         }).map(({ years: y, rent, api }) => ({ years: y, own: null, rent, api })),
         inputs: perMtok.inputs,
@@ -2090,18 +2658,22 @@ export function economicsFor(cand, ctx = {}) {
     const pue = facility.pue ?? facility.assumptions?.find((a) => a.key === 'pue')?.value ?? null;
     energy = mul(itKw, pue, hours, rate);
     price = rate;
-    energyNote = `${itKw ?? '?'} kW × PUE ${pue ?? '?'} × $${rate ?? '?'}/kWh × ${hours ?? '?'} h`;
+    energyNote = `${itKw ?? '?'} kW × PUE ${pue ?? '?'} × $${rate ?? '?'}/kWh × ${hours ?? '?'} h, ${ENERGY_UPPER_NOTE}`;
   } else if (itKw != null) {
-    const f = facilityCost({
+    // The audience's one basis (energyRate): a home's or a company's rate, with no data-centre
+    // overhead on its own site. A caller without `home` says it through the tariff.
+    const home = ctx.home ?? (ctx.tariff == null || ctx.tariff === 'residential');
+    const args = {
       state: ctx.state ?? 'US',
-      tariff: ctx.tariff ?? 'residential',
-      itKw,
-      hoursPerMonth: hours ?? undefined,
-      pue: 1,
-    });
+      tariff: ctx.tariff ?? undefined,
+      pue: ctx.pue ?? undefined,
+      home,
+    };
+    const b = energyRate(args);
+    const f = facilityCost({ ...args, itKw, hoursPerMonth: hours ?? undefined });
     price = f.lines[0].rate;
     energy = hours == null ? null : f.monthly.amount;
-    energyNote = `${itKw} kW × $${price ?? '?'}/kWh (${f.state} ${f.tariff} average) × ${hours ?? '?'} h; no data-centre overhead at home`;
+    energyNote = `${itKw} kW${b.pue != null && b.pue !== 1 ? ` × PUE ${b.pue}` : ''} × $${price ?? '?'}/kWh (${f.state} ${f.tariff} average, ${b.short}) × ${hours ?? '?'} h, ${ENERGY_UPPER_NOTE}${b.pue === 1 ? `; no data-centre overhead ${home ? 'at home' : 'on your own site'}` : ''}`;
   }
   const colo = kind === 'system';
   const coloLineOf = facility?.lines?.find((l) => l.key === 'colo') ?? null;
@@ -2178,6 +2750,7 @@ export function economicsFor(cand, ctx = {}) {
           ? (rent.monthlyCost?.unknowns ?? [])
           : [`a rental sized for ${sessions} ${sessions === 1 ? 'session' : 'sessions'} at once`],
         apiMonthly,
+        apiIntro,
         ownUnknowns: facilityUnknowns,
         apiUnknowns,
       }),

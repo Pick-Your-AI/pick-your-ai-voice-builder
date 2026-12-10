@@ -8,6 +8,7 @@ DirectoryIndex index.html
 AddDefaultCharset utf-8
 AddType text/javascript .js
 AddType application/json .json .map
+AddType text/plain .txt
 AddType image/svg+xml .svg
 
 <IfModule mod_rewrite.c>
@@ -34,14 +35,15 @@ AddType image/svg+xml .svg
   # accept them, typed as the original file; mod_deflate leaves them alone.
   RewriteCond %{HTTP:Accept-Encoding} \bbr\b
   RewriteCond %{REQUEST_FILENAME}.br -f
-  RewriteRule ^(.+)\.(html|js|css|json|map)$ $1.$2.br [QSA]
+  RewriteRule ^(.+)\.(html|js|css|json|map|txt)$ $1.$2.br [QSA]
   RewriteCond %{HTTP:Accept-Encoding} \bgzip\b
   RewriteCond %{REQUEST_FILENAME}.gz -f
-  RewriteRule ^(.+)\.(html|js|css|json|map)$ $1.$2.gz [QSA]
+  RewriteRule ^(.+)\.(html|js|css|json|map|txt)$ $1.$2.gz [QSA]
   RewriteRule \.html\.(br|gz)$ - [T=text/html,E=no-gzip:1]
   RewriteRule \.js\.(br|gz)$ - [T=text/javascript,E=no-gzip:1]
   RewriteRule \.css\.(br|gz)$ - [T=text/css,E=no-gzip:1]
   RewriteRule \.(json|map)\.(br|gz)$ - [T=application/json,E=no-gzip:1]
+  RewriteRule \.txt\.(br|gz)$ - [T=text/plain,E=no-gzip:1]
 </IfModule>
 
 # Un-hashed static ES modules and JSON data files must revalidate on every load so a GoDaddy
@@ -55,6 +57,11 @@ AddType image/svg+xml .svg
   <FilesMatch "-[A-Z0-9]{8}\.js(\.map)?(\.br|\.gz)?$">
     Header always set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
+  # The page's data files and boot script (app/bundle.mjs, data/<name>-<hash>.*) are named by
+  # their content too.
+  <If "%{REQUEST_URI} =~ m#^/data/[^/]+-[\w-]{10}\.(json|txt|js)(\.br|\.gz)?$#">
+    Header always set Cache-Control "public, max-age=31536000, immutable"
+  </If>
   <FilesMatch "\.br$">
     Header set Content-Encoding br
     Header append Vary Accept-Encoding
@@ -66,7 +73,8 @@ AddType image/svg+xml .svg
 
   # Security headers tailored for the voice builder:
   # - script-src 'self' keeps inline scripts blocked (including GoDaddy's injected traffic script);
-  #   theme initialization lives in external theme-init.js.
+  #   theme initialization lives in external theme-init.js, and the page's data boot script in a
+  #   hashed data/boot-<hash>.js (app/bundle.mjs).
   # - style-src includes 'unsafe-inline' for the page style block and dynamic SVG/bar styles.
   # - img-src/media-src allow blob: for datasheet/tour SVG previews and streamed TTS audio.
   # - connect-src allows same-origin /api/*, ElevenLabs realtime STT WebSocket, and keyless live

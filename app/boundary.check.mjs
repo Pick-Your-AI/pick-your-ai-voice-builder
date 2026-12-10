@@ -260,7 +260,7 @@ await check('device_only: a hybrid with an off-device leg is never ready, preset
     ['org', 'company'],
     ['dataBoundary', 'device_only'],
     ['route', 'hybrid'],
-    ['legs', 'own_server.restricted.+model_api.public.'],
+    ['legs', 'own_server.restricted.50+model_api.public.50'],
     ['legs', legs],
   ]);
   assert.equal(c.legsReady, false);
@@ -273,7 +273,7 @@ await check('device_only: a hybrid with an off-device leg is never ready, preset
     ['org', 'company'],
     ['dataBoundary', 'any'],
     ['route', 'hybrid'],
-    ['legs', 'own_server.restricted.+model_api.public.'],
+    ['legs', 'own_server.restricted.50+model_api.public.50'],
     ['legs', legs],
   ]);
   assert.equal(open.legsReady, true);
@@ -301,7 +301,7 @@ const stateOf = (acts) =>
     (state, [slot, value]) => applyTurn(state, [{ type: 'set', slot, value }]).state,
     initialState(),
   );
-const SERVER_API = 'own_server.restricted.+model_api.public.';
+const SERVER_API = 'own_server.restricted.50+model_api.public.50';
 
 await check('device_only: the blocked hybrid draws no flow and no destination plate', () => {
   const c = makeContext(
@@ -327,8 +327,7 @@ await check('device_only: only this device passes; an own server leg is off-devi
       ['dataBoundary', 'device_only'],
       ['route', 'hybrid'],
       ['legs', SERVER_API],
-      ['legs', 'own_server.restricted.+model_api.public.+own_device.public.'],
-      ['legs', 'own_server.restricted.+own_device.public.'],
+      ['legs', 'own_server.restricted.34+model_api.public.33+own_device.public.33'],
       ['legs', 'own_server.restricted.50+own_device.public.50'],
     ]).values,
   );
@@ -361,8 +360,7 @@ await check(
         ['peakConcurrency', 64],
         ['hoursPerMonth', 100],
         ['legs', SERVER_API],
-        ['legs', 'own_server.restricted.+model_api.public.+rented_gpu.public.'],
-        ['legs', 'own_server.restricted.+rented_gpu.public.'],
+        ['legs', 'own_server.restricted.34+model_api.public.33+rented_gpu.public.33'],
         ['legs', 'own_server.restricted.50+rented_gpu.public.50'],
       ]).values,
     );
@@ -386,8 +384,7 @@ await check(
         ['peakConcurrency', 64],
         ['hoursPerMonth', 100],
         ['legs', SERVER_API],
-        ['legs', 'own_server.restricted.+model_api.public.+rented_gpu.public.'],
-        ['legs', 'own_server.restricted.+rented_gpu.public.'],
+        ['legs', 'own_server.restricted.34+model_api.public.33+rented_gpu.public.33'],
         ['legs', 'own_server.restricted.50+rented_gpu.public.50'],
       ]).values,
     );
@@ -409,8 +406,7 @@ await check(
         ['peakConcurrency', 64],
         ['hoursPerMonth', 100],
         ['legs', SERVER_API],
-        ['legs', 'own_server.restricted.+model_api.public.+rented_gpu.public.'],
-        ['legs', 'own_server.restricted.+rented_gpu.public.'],
+        ['legs', 'own_server.restricted.34+model_api.public.33+rented_gpu.public.33'],
         ['legs', 'own_server.restricted.50+rented_gpu.public.50'],
       ]).values,
     );

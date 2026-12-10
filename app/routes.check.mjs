@@ -7,10 +7,13 @@ import { sceneOf } from './bench/build.js';
 import { facilityText } from './candidate-view.js';
 import { capacityOf } from './capacity.js';
 import catalog from './catalog.json' with { type: 'json' };
-import { SLOT, makeContext } from './domain.js';
+import { SLOT, makeContext, phrases } from './domain.js';
+import { withMode } from './mode.js';
+import { COLLECTIONS } from './providers.js';
 import {
   applyTurn,
   context,
+  frontier,
   initialState,
   jevRequest,
   narrate,
@@ -22,9 +25,15 @@ import {
   viewModel,
 } from './engine.js';
 import { gbOf, legCostWords, legsBlockedOnDevice } from './rail-words.js';
+import { faultsOf, spokenLine } from './speech.js';
+import { DEFAULTED } from './turns.js';
 
 const showReplies = process.argv.includes('--replies');
 const transcript = []; // replies of the case being run, printed with --replies
+// "1 <plural noun>": a lone 1 (not 1.5, 11, $1) and a word ending in a single s, leaving out the
+// common words that end so without being plurals ("1 is", "1 of 3 has", "1 plus").
+const ONE_PLURAL =
+  /(?<![\d.,$£€])\b1 (?!(?:is|was|has|does|plus|its|this|thus|as|us|yes|always|perhaps|series|news|across|versus|less)\b)[a-z]*[^\Ws]s\b/;
 
 /**
  * Jev's answers for one request, as a confident Jev would give them: `slots` picks options by
@@ -80,19 +89,35 @@ function simulate(request, { slots = {}, yes = [], choose = {}, act = 'decide', 
   return answers;
 }
 
-/** A conversation: utterances with simulated Jev answers, and clicks, through the engine. */
-function conversation() {
-  let state = initialState();
+/**
+ * A conversation: utterances with simulated Jev answers, and clicks, through the engine. `mode`
+ * 'advanced' starts with the Advanced view on (the detailed steps instead of presets).
+ */
+function conversation({ mode } = {}) {
+  let state = mode ? withMode(initialState(), mode) : initialState();
   const log = [];
   let tokens = 0;
   const step = (actions, label) => {
     const prev = state;
     const out = applyTurn(state, actions);
     state = out.state;
-    const reply = narrate(prev, state, out.events, { seed: `${label}#${log.length}` });
+    const { text: reply, voice } = narrate(prev, state, out.events, { turn: log.length + 1 });
+    // Joined templates: never a space before punctuation, a doubled comma, an empty slot or a
+    // sentence that starts in lower case.
+    assert.doesNotMatch(
+      reply,
+      / [,.;:!?](?!\d)|,,|\(\s*\)|undefined|null|NaN|[a-z0-9)]\. [a-z]/,
+      reply,
+    );
+    // A count of one never takes a plural noun ("1 messages a day"): counts go through the
+    // plural formatter (template.js `plural`).
+    assert.doesNotMatch(reply, ONE_PLURAL, `${label}: ${reply}`);
+    // The voice keeps to its rules (speech.js): short, one number, no code.
+    const said = spokenLine(voice);
+    assert.deepEqual(faultsOf(voice), [], `${label} said: ${said}`);
     log.push({ label, reply });
-    transcript.push(`${label} → ${reply}`);
-    return { reply, events: out.events };
+    transcript.push(`${label} → ${reply}`, `${' '.repeat(label.length)} ⟶ said: ${said}`);
+    return { reply, said, events: out.events };
   };
   return {
     say(text, jev) {
@@ -103,6 +128,16 @@ function conversation() {
     },
     tap(action) {
       return step(parseAction(state, action), `[${action}]`);
+    },
+    /**
+     * The rail's Next under the question asked now when it takes several answers (the
+     * must-haves): it closes that step (rail.js data-close) as its Done does, so the
+     * conversation moves on with the screen.
+     */
+    next() {
+      const id = viewModel(state).displayed[0];
+      assert.ok(SLOT(id)?.multi, `Next closes a step that takes several answers, not ${id}`);
+      return step(parseAction(state, 'close'), '[next]');
     },
     /**
      * Click-only: tap the first control on screen whose action starts with `prefix` (a tile, chip
@@ -176,6 +211,63 @@ check('no route said: the local path is unchanged (laptop → suggested builds)'
   );
 });
 
+check(
+  'how it will be used is asked before the version and the engine, which follow it (r4 D7)',
+  () => {
+    const t = conversation({ mode: 'simple' });
+    for (const a of ['set:family:qwen', 'set:model:q36', 'set:hw:desktop5090', 'set:ram:64'])
+      t.tap(a);
+    assert.equal(t.asks, 'usage', 'asked before any version or engine is chosen for them');
+    assert.ok(!DEFAULTED.has('usage'), 'simple mode asks it too');
+    t.tap('set:usage:chat');
+    const version = SLOT('recipe')
+      .options(t.c)
+      .find((o) => o.recommended);
+    assert.ok(version && !version.disabled, 'a version a chat engine runs is suggested');
+    t.tap(`set:recipe:${version.value}`);
+    const engines = SLOT('engine').options(t.c);
+    assert.match(engines.find((o) => o.value === 'vllm').disabled ?? '', /not for a chat app/);
+    const engine =
+      engines.find((o) => o.value === (t.state.values.engine ?? '')) ??
+      engines.find((o) => o.recommended);
+    assert.equal(engine?.item.chatHere, true, `${engine?.value} has no chat window`);
+    // The answer stands: a faster engine without a chat window is refused, never the use.
+    const { reply } = t.tap('set:engine:vllm');
+    assert.equal(t.state.values.usage, 'chat');
+    assert.notEqual(t.state.values.engine, 'vllm');
+    assert.doesNotMatch(reply, /so I picked it/);
+  },
+);
+
+check(
+  'newcomer on a laptop: a chat app in the easy desktop app, each pick with its reason, no extra question (r4 D7, D8)',
+  () => {
+    const t = conversation({ mode: 'simple' });
+    t.tap('set:advice:true');
+    t.tap('set:needs:writing');
+    t.tap('set:device:windows');
+    assert.equal(t.state.values.usage, 'chat', 'the need says how it is used: in a chat');
+    const rows = viewModel(t.state)
+      .sections.filter((s) => s.type === 'recipes')
+      .flatMap((s) => [...s.items, ...(s.more ?? [])]);
+    assert.ok(rows.length >= 2);
+    for (const r of rows) assert.ok(r.reason, `${r.title}: a pick without its reason`);
+    t.tapOnScreen('set:bundle:');
+    // Nothing left that simple mode asks: the version, engine and context are its defaults.
+    assert.deepEqual(
+      frontier(t.c)
+        .filter((s) => !DEFAULTED.has(s.id))
+        .map((s) => s.id),
+      [],
+    );
+    const pick = SLOT('engine')
+      .options(t.c)
+      .find((o) => o.recommended);
+    assert.ok(['lmstudio', 'ollama'].includes(pick?.value), `suggested ${pick?.value}`);
+    assert.match(pick.because, /desktop app/);
+  },
+);
+
 check('no-clue phone user: a greeting and "the best AI" lead to apps on her phone', () => {
   const t = conversation();
   t.say('Hello?', { choose: { intent_social: 'greeting' }, act: 'social', literacy: 0 });
@@ -188,10 +280,13 @@ check('no-clue phone user: a greeting and "the best AI" lead to apps on her phon
   assert.equal(t.asks, 'needs');
   t.tap('set:needs:everyday');
   assert.equal(t.asks, 'device');
-  const { reply } = t.tap('set:device:phone');
+  t.tap('set:device:phone');
   // Forbidden: a dead end ("do you also have a laptop?") or a machine on the app route.
   assert.equal(t.state.values.route, 'assistant_app');
   assert.equal(t.state.values.hw, undefined);
+  assert.equal(t.asks, 'use', 'how much she will use it, as presets');
+  const { reply } = t.tap('set:use:light');
+  assert.equal(t.state.values.messagesPerDay, 5);
   assert.equal(t.asks, 'hostedPlan');
   assertShortlist(t.c, { route: 'assistant_app' });
   assert.ok(
@@ -317,7 +412,8 @@ check('privacy, a preference: apps stay, with where the words go and the local o
     choose: { strength_dataBoundary: 'prefer' },
   });
   assert.equal(t.state.values.dataBoundary, 'device_preferred', 'a preference is not a must');
-  const { reply } = t.tap('set:device:phone');
+  t.tap('set:device:phone');
+  const { reply } = t.tap('set:use:light');
   assert.equal(t.c.route, 'assistant_app');
   assertShortlist(t.c, { route: 'assistant_app' });
   assert.match(reply, /train|training/);
@@ -329,7 +425,8 @@ check('privacy, no training: a plan that trains by default is never passed off a
   t.tap('set:advice:true');
   t.tap('set:needs:private');
   t.tap('set:dataBoundary:no_training');
-  const { reply } = t.tap('set:device:phone');
+  t.tap('set:device:phone');
+  const { reply } = t.tap('set:use:light');
   assert.equal(t.c.route, 'assistant_app');
   assertShortlist(t.c, { route: 'assistant_app' });
   // A plan whose chats train models by default (opt-out only) is named as such, every time.
@@ -361,9 +458,24 @@ check('developer: API or rented GPU is compared, not chosen; then priced at thei
   assert.equal(t.state.values.requestsPerDay, 20000, 'the number said, with its unit');
   assert.equal(t.state.values.inputTokens, 1500);
   assert.equal(t.state.values.outputTokens, 300);
+  // The task is asked before the shortlist: each card shows its score for it.
+  assert.equal(t.asks, 'task');
+  t.tap('set:task:coding');
   assert.equal(t.asks, 'apiModel');
   assertShortlist(t.c, { route: 'model_api' });
-  assert.equal(new Set(t.c.shortlist.map((x) => x.vendor)).size, t.c.shortlist.length);
+  // DE-1: the shortlist names its best coding score, best value and cheapest; Show all lists
+  // every other eligible model, so none is out of reach.
+  const picks = t.c.shortlist.flatMap((x) => (x.pick ?? '').split('+').filter(Boolean));
+  assert.ok(picks.includes('best_score') && picks.includes('best_value'), picks.join());
+  assert.ok(
+    picks.some((p) => p.startsWith('cheapest')),
+    picks.join(),
+  );
+  assert.ok(t.c.more.length > 0);
+  const best = t.c.shortlist.find((x) => x.pick?.includes('best_score'));
+  for (const x of [...t.c.shortlist, ...t.c.more])
+    if (x.rankScore?.text !== best.rankScore.text && x.rankScore?.bench === best.rankScore.bench)
+      assert.ok(x.rankScore.value <= best.rankScore.value, `${x.title} scores above the best`);
   for (const x of t.c.shortlist) {
     assert.ok(
       x.lines.some((l) => /input/i.test(l.label)) && x.lines.some((l) => /output/i.test(l.label)),
@@ -385,6 +497,18 @@ check('developer: API or rented GPU is compared, not chosen; then priced at thei
   }
   assert.equal(t.state.values.apiModel, undefined);
   assert.equal(t.state.values.requestsPerDay, 20000, 'the API numbers are parked, not lost');
+  // The pick's reply: on screen as the card is titled; read aloud with the units in words.
+  const { reply, said } = t.tap(`set:rental:${SLOT('rental').options(t.c)[0].value}`);
+  const title = t.c.rental?.title ?? t.c.shortlist.find((x) => reply.includes(x.title))?.title;
+  assert.match(title, / · \d+ × /);
+  assert.ok(reply.includes(`Good one to try: ${title}, `), reply);
+  // Shown as titled; heard as the rental's own result line (engine.js resultOf, N-1): its card at
+  // its provider ("One V100 SXM2 at Vast A I"), its hourly and monthly price and its speed.
+  const [, gpu] = / · \d+ × (.+)$/.exec(title);
+  assert.ok(said.includes(gpu) && /tokens a second/.test(said), said);
+  assert.match(said, /an hour/, said);
+  assert.match(said, /a month/, said);
+  assert.doesNotMatch(phrases.speakable(said), / ,|·|×|\.ai\b/);
 });
 
 check('small office: five seats, two at once — billed per seat, the moment kept apart', () => {
@@ -406,7 +530,7 @@ check('small office: five seats, two at once — billed per seat, the moment kep
   assert.match(reply, /5 seats/);
 });
 
-check('"my team of 10": counted as seats, then asks how many at the same moment', () => {
+check('"my team of 10": counted as seats; an app never asks how many at the same moment', () => {
   const t = conversation();
   t.tap('set:route:assistant_app');
   t.say("It's for my team of 10.", {
@@ -415,7 +539,7 @@ check('"my team of 10": counted as seats, then asks how many at the same moment'
   });
   assert.equal(t.state.values.seats, 10);
   assert.equal(t.state.values.peakConcurrency, undefined);
-  assert.equal(t.asks, 'peakConcurrency');
+  assert.notEqual(t.asks, 'peakConcurrency');
 });
 
 check(
@@ -436,14 +560,88 @@ check(
   },
 );
 
-check('click only: "Just use an app" from the first screen reaches the app shortlist', () => {
+check('click only: "Just use an app" asks what for and how much, then the app shortlist', () => {
   const t = conversation();
   t.tapOnScreen('set:route:assistant_app');
+  assert.equal(t.asks, 'needs', 'what it is for');
+  t.tapOnScreen('set:needs:coding');
+  assert.equal(t.asks, 'use', 'how much, as presets');
+  t.tapOnScreen('set:use:heavy');
+  assert.equal(t.state.values.messagesPerDay, 200);
   assert.equal(t.asks, 'hostedPlan');
   assertShortlist(t.c, { route: 'assistant_app' });
   t.tapOnScreen('set:route:own_device');
   assert.equal(t.c.route, 'own_device');
   assert.deepEqual(t.c.shortlist, []);
+});
+
+check('app plans: ranked by fit to what it is for and how much it is used', () => {
+  const ranked = (needs, messagesPerDay) => {
+    const t = conversation();
+    t.tap('set:route:assistant_app');
+    t.tap(`set:needs:${needs}`);
+    t.tap(`set:messagesPerDay:${messagesPerDay}`);
+    return t.c;
+  };
+  // Light use: a free tier fits, so the cheapest plans (free ones) lead.
+  const light = ranked('coding', 5);
+  assert.ok(
+    light.shortlist.every((x) => x.fit.rank === 0 && x.free),
+    'free plans fit light use',
+  );
+  // Heavy use: no free tier leads a paid plan that fits; within ChatGPT, Plus (no "limited"
+  // mark on coding) ranks above Go and Free, whose "limited Codex" an unlimited chat cap does
+  // not cover (D-2: ChatGPT's published "unlimited text chats" covers the messages a day).
+  const heavy = ranked('coding', 200);
+  assert.ok(heavy.shortlist.every((x) => !x.free && x.fit.rank === 0));
+  assert.match(heavy.shortlist[0].fit.short, /^200 messages a day: covered \(unlimited /);
+  // A plan without a published cap a day: its fit to heavy use is unknown, never a pass (r4 D4).
+  const unpublished = heavy.shortlist.find((x) => !/: covered/.test(x.fit.short));
+  assert.match(unpublished.fit.short, /^200 messages a day: limits not published · /);
+  assert.match(unpublished.fit.full, /\(heavy use\): fit unknown/);
+  for (const x of COLLECTIONS.plans(heavy))
+    assert.doesNotMatch(x.fit.short, /: fits\b|no limit flagged/, x.id);
+  const all = COLLECTIONS.plans(heavy);
+  const chatgpt = all.filter((x) => x.product === 'ChatGPT').map((x) => x.id);
+  assert.ok(chatgpt.indexOf('chatgpt-plus') < chatgpt.indexOf('chatgpt-go'));
+  assert.ok(chatgpt.indexOf('chatgpt-plus') < chatgpt.indexOf('chatgpt-free'));
+  const free = all.find((x) => x.id === 'chatgpt-free');
+  assert.equal(free.fit.rank, 1);
+  assert.match(free.fit.full, /covered: .*but marks coding help "limited" with no numbers/);
+});
+
+check("one person's app plans: personal plans only, never a business or school plan", () => {
+  for (const needs of ['writing', 'everyday', 'documents', 'learning', 'coding']) {
+    const t = conversation();
+    t.tap('set:route:assistant_app');
+    t.tap(`set:needs:${needs}`);
+    t.tap('set:messagesPerDay:20');
+    const all = COLLECTIONS.plans(t.c);
+    assert.ok(all.length > 0, needs);
+    const business = all.filter((x) => !['personal', 'family', 'included'].includes(x.scope));
+    assert.deepEqual(
+      business.map((x) => x.id),
+      [],
+      `${needs}: business plans listed`,
+    );
+  }
+});
+
+check('Advanced view: the app asks messages a day, the API asks requests and tokens', () => {
+  const app = conversation({ mode: 'advanced' });
+  app.tapOnScreen('set:route:assistant_app');
+  app.tapOnScreen('set:needs:writing');
+  assert.equal(app.asks, 'messagesPerDay');
+  assert.match(app.tapOnScreen('set:messagesPerDay:1').reply, /\b1 message a day\b/);
+  const api = conversation({ mode: 'advanced' });
+  api.tapOnScreen('set:fromCode:true');
+  api.tapOnScreen('set:route:model_api');
+  api.tapOnScreen('set:task:coding');
+  assert.equal(api.asks, 'requestsPerDay');
+  api.tapOnScreen('set:requestsPerDay:');
+  api.tapOnScreen('set:inputTokens:');
+  api.tapOnScreen('set:outputTokens:');
+  assert.equal(api.asks, 'apiModel');
 });
 
 check('click only: code → model API → presets → priced API shortlist', () => {
@@ -454,19 +652,64 @@ check('click only: code → model API → presets → priced API shortlist', () 
     .sections.flatMap((s) => s.items ?? [])
     .map((i) => i.action)
     .filter((a) => a?.startsWith('set:route:'));
-  for (const r of ['assistant_app', 'model_api', 'hosted_weights', 'rented_gpu', 'own_device'])
+  for (const r of ['model_api', 'hosted_weights', 'rented_gpu', 'own_device'])
     assert.ok(tiles.includes(`set:route:${r}`), `route tile ${r}`);
+  // "From my code" and then chatting in an app would contradict each other.
+  assert.ok(!tiles.includes('set:route:assistant_app'), 'no app tile after "From my code"');
+  assert.ok(
+    viewModel(t.state).left.some((p) => p.key === 'fromCode'),
+    'the entry is a step chip',
+  );
   t.tapOnScreen('set:route:model_api');
-  assert.equal(t.asks, 'requestsPerDay');
-  t.tapOnScreen('set:requestsPerDay:');
-  t.tapOnScreen('set:inputTokens:');
-  t.tapOnScreen('set:outputTokens:');
+  // What it will mostly do comes first: each card then shows its score for that task.
+  assert.equal(t.asks, 'task');
+  t.tapOnScreen('set:task:coding');
+  assert.equal(t.asks, 'use', 'one "How much use?" question with presets');
+  t.tapOnScreen('set:use:regular');
+  assert.deepEqual(
+    [t.state.values.requestsPerDay, t.state.values.inputTokens, t.state.values.outputTokens],
+    [1000, 2000, 500],
+  );
   assert.equal(t.asks, 'apiModel');
+  // Each card shows its coding score from quality.json, or says it is unknown (never 0).
+  for (const x of t.c.shortlist) assert.equal(x.quality?.task.id, 'coding', x.title);
   assertShortlist(t.c, { route: 'model_api' });
   assert.ok(
     t.c.shortlist.every((x) => x.monthlyCost.amount != null),
     'priced at the presets',
   );
+});
+
+check('click only: "For a team" asks who it is for without "Just me", as a step chip', () => {
+  const t = conversation();
+  t.tapOnScreen('set:forTeam:true');
+  assert.equal(t.asks, 'org');
+  const vm = viewModel(t.state);
+  const orgs = vm.sections.flatMap((s) => s.items ?? []).map((i) => i.action);
+  assert.ok(!orgs.includes('set:org:me'), 'no "Just me" after "For a team"');
+  assert.ok(orgs.includes('set:org:team') && orgs.includes('set:org:company'), orgs.join());
+  assert.deepEqual(
+    vm.left.map((p) => p.key),
+    ['forTeam'],
+  );
+  // Who it is for then says it: its chip replaces the entry's, and the routes follow.
+  t.tapOnScreen('set:org:company');
+  assert.deepEqual(
+    viewModel(t.state).left.map((p) => p.key),
+    ['org'],
+  );
+  assert.equal(t.asks, 'route');
+  // Asked again later, every answer is offered, "Just me" too.
+  const again = viewModel(applyTurn(t.state, parseAction(t.state, 'focus:org')).state)
+    .sections.flatMap((s) => s.items ?? [])
+    .map((i) => i.action);
+  assert.ok(again.includes('set:org:me'), again.join());
+});
+
+check('click only: "Not sure? Help me choose" leaves a step chip', () => {
+  const t = conversation();
+  t.tapOnScreen('set:advice:true');
+  assert.ok(viewModel(t.state).left.some((p) => p.key === 'advice'));
 });
 
 check('click only: code → rented GPU → hours, model → rental shortlist', () => {
@@ -485,9 +728,8 @@ check('click only: code → hosted open model → presets, model → provider sh
   const t = conversation();
   t.tapOnScreen('set:fromCode:true');
   t.tapOnScreen('set:route:hosted_weights');
-  t.tapOnScreen('set:requestsPerDay:');
-  t.tapOnScreen('set:inputTokens:');
-  t.tapOnScreen('set:outputTokens:');
+  t.tapOnScreen('set:use:light');
+  t.tapOnScreen('set:task:conversation');
   t.tapOnScreen('set:family:qwen');
   t.tapOnScreen('set:model:q9');
   assert.equal(t.asks, 'endpoint');
@@ -552,6 +794,9 @@ check('office: 12 seats, 3 at once — a licence row and a load row, never mixed
   t.tapOnScreen('set:dataClass:none');
   assert.equal(t.asks, 'requirements');
   t.tapOnScreen('set:requirements:sso');
+  // The must-haves stay open for more taps; their Next moves on.
+  assert.equal(t.asks, 'requirements');
+  t.next();
   assert.equal(t.asks, 'hostedPlan');
   const list = t.log.at(-1).reply;
   assert.match(list, /Billed for 12 seats; 3 at the same moment doesn't change that/);
@@ -586,7 +831,6 @@ check(
     assert.equal(t.asks, 'route');
     t.tapOnScreen('set:route:assistant_app');
     t.tapOnScreen('set:seats:5');
-    t.tapOnScreen('set:peakConcurrency:2');
     assert.equal(t.asks, 'hostedPlan');
     const c = t.c;
     assertShortlist(c, { route: 'assistant_app' });
@@ -627,7 +871,6 @@ check('law firm worried about retention: the unconfirmed requirement is named, a
   assert.equal(t.asks, 'route');
   t.tapOnScreen('set:route:assistant_app');
   t.tapOnScreen('set:seats:10');
-  t.tapOnScreen('set:peakConcurrency:3');
   assert.equal(t.asks, 'hostedPlan');
   const c = t.c;
   assertShortlist(c, { route: 'assistant_app' });
@@ -653,7 +896,6 @@ check('agency needing FedRAMP Moderate: processing region left as an open requir
   assert.equal(t.asks, 'route');
   t.tapOnScreen('set:route:assistant_app');
   t.tapOnScreen('set:seats:50');
-  t.tapOnScreen('set:peakConcurrency:10');
   assert.equal(t.asks, 'hostedPlan');
   const c = t.c;
   assertShortlist(c, { route: 'assistant_app' });
@@ -712,10 +954,11 @@ check(
       const shown = kw * Number(f.pue) * rate * 730;
       assert.ok(Math.abs(shown - x.facility.monthly.amount) < 1, `${x.title}: ${shown}`);
     }
-    // A box held back says why: no speed estimate for it, and an unpublished power draw.
+    // A box held back says why: its speed at the peak is not confirmed (no estimate for it), and
+    // an unpublished power draw.
     assert.ok(c.notConfirmed.length);
     for (const x of c.notConfirmed) {
-      assert.match(x.reasonText, /no speed estimate/, x.title);
+      assert.match(x.reasonText, /no speed estimate|speed at the peak is not confirmed/, x.title);
       assert.ok(x.unresolved.includes('speed_estimate'), x.title);
     }
     // The memory the model needs is one figure, to a tenth, in the reasons for leaving a box out.
@@ -737,26 +980,38 @@ check('rack buyer: at target beside one node down, from capacity.js on N−1', (
   const before = t.c.load;
   assert.equal(before.atTarget.fits, true);
   assert.equal(before.withNodeDown.nodes, before.atTarget.nodes - 1);
-  // N−1 comes from capacity.js: the same build on one machine fewer.
-  const top = t.c.shortlist[0];
-  const r = capacityOf({
-    modelId: 'q35b',
-    hwId: top.catalogHw,
-    count: before.withNodeDown.nodes,
-    concurrency: 64,
-    contextTokens: t.c.assumptions.defaultContextTokens,
-  });
-  assert.equal(before.withNodeDown.capacityStreams, r.usableConcurrency);
+  // N−1 comes from capacity.js: the same build on one machine fewer. One rack server holds the
+  // target alone (D-4: rack systems only), so with it down nothing serves.
+  const nMinus1 = (c, load) =>
+    load.withNodeDown.nodes === 0
+      ? 0
+      : capacityOf({
+          modelId: 'q35b',
+          hwId: c.shortlist[0].catalogHw,
+          count: load.withNodeDown.nodes,
+          concurrency: 64,
+          contextTokens: c.assumptions.defaultContextTokens,
+        }).usableConcurrency;
+  assert.equal(before.withNodeDown.capacityStreams, nMinus1(t.c, before));
   t.tapOnScreen('set:nodesSpare:1');
   assert.equal(t.asks, 'system');
   const after = t.c.load;
   assert.equal(after.nodes, before.nodes + 1);
+  assert.ok(after.withNodeDown.nodes > 0);
+  assert.equal(after.withNodeDown.capacityStreams, nMinus1(t.c, after));
   assert.equal(after.withNodeDown.fits, true, 'one spare: the target holds with a node down');
-  assertShortlist(t.c, { route: 'buy_or_colo' });
-  for (const x of [...t.c.shortlist, ...t.c.notConfirmed]) {
+  // Rack systems only (D-4): the RTX PRO servers with two, four and eight GPUs all have a speed
+  // estimate (D-1), so the shortlist holds more than one; boxes with no published GPU memory are
+  // listed apart as not confirmed.
+  assertShortlist(t.c, { route: 'buy_or_colo', min: 2 });
+  assert.ok(t.c.notConfirmed.length, 'the rack servers without an estimate are listed apart');
+  for (const x of [...t.c.shortlist, ...t.c.notConfirmed.filter((n) => n.load)]) {
     assert.ok(x.load?.withNodeDown, `${x.title}: one node down beside the target`);
     assert.notEqual(x.facility.tariff, 'residential', 'a business never gets a home tariff');
-    assert.ok(x.facility.coloReference?.source, 'colocation: a sourced market reference');
+    // The CBRE wholesale reference only at its own scale; below it, never shown.
+    if (x.facility.itKw != null && x.facility.itKw >= 250)
+      assert.ok(x.facility.coloReference?.source, 'colocation: a sourced market reference');
+    else assert.equal(x.facility.coloReference, null, `${x.title}: a reference out of its scale`);
     if (x.upfront.quote) assert.equal(x.upfront.amount, null, 'quote required, never a price');
   }
   assert.match(t.c.shortlistInfo.facilityLine, /quote required/);
@@ -775,15 +1030,18 @@ check(
   'hybrid: restricted documents local, public text via API — shares, no fallback, partial',
   () => {
     const t = conversation();
-    const { reply } = t.say(
-      'Keep our restricted documents on our own server, and send public text to an API.',
-      { slots: { org: 'company', legs: 'own_server.restricted.+model_api.public.' } },
-    );
+    t.say('Keep our restricted documents on our own server, and send public text to an API.', {
+      slots: { org: 'company', legs: 'own_server.restricted.50+model_api.public.50' },
+    });
     assert.equal(t.state.values.route, 'hybrid');
-    // Next question: the share of the work each way (they must add up to 100%).
-    assert.equal(t.asks, 'legs');
-    assert.match(reply, /add up to 100%/);
-    t.tapOnScreen('set:legs:own_server.restricted.70+model_api.public.30');
+    // A preset starts from an even split, so every leg's cost is known at once; the shares are
+    // one tap to change (they must add up to 100%).
+    assert.deepEqual(
+      t.c.legs.map((l) => l.share),
+      [50, 50],
+    );
+    assert.ok(t.c.legs.every((l) => l.monthlyCost.unknowns?.includes('share') !== true));
+    t.tap('set:legs:own_server.restricted.70+model_api.public.30');
     const legs = t.c.legs;
     assert.equal(
       legs.reduce((s, l) => s + l.share, 0),
@@ -800,10 +1058,17 @@ check(
     assert.equal(t.asks, 'dataClass');
     t.tapOnScreen('set:dataClass:none');
     t.tapOnScreen('set:requirements:none');
-    assert.equal(t.asks, 'requestsPerDay');
-    t.tapOnScreen('set:requestsPerDay:');
-    t.tapOnScreen('set:inputTokens:');
-    t.tapOnScreen('set:outputTokens:');
+    t.next();
+    assert.equal(t.asks, 'task');
+    t.tapOnScreen('set:task:conversation');
+    assert.equal(t.asks, 'use', 'one "How much use?" question with presets');
+    t.tapOnScreen('set:use:light');
+    assert.deepEqual(
+      [t.state.values.requestsPerDay, t.state.values.inputTokens, t.state.values.outputTokens],
+      [100, 1000, 200],
+    );
+    // The own server's sessions at once come from the same answer: not asked again.
+    assert.equal(t.state.values.concurrency, 1);
     const api = t.c.legs.find((l) => l.route === 'model_api');
     assert.ok(api.monthlyCost.amount != null, 'the API leg is priced at its 30% share');
     const total = t.c.hybridTotal;
@@ -817,16 +1082,17 @@ check(
 
 check('click only: team → plans; servers to buy; a split, from the first screen', () => {
   const t = conversation();
-  t.tapOnScreen('focus:org');
+  t.tapOnScreen('set:forTeam:true');
   t.tapOnScreen('set:org:team');
   for (const r of ['own_server', 'buy_or_colo', 'hybrid'])
     assert.ok(controls(t.state).includes(`set:route:${r}`), `route tile ${r}`);
   t.tapOnScreen('set:route:assistant_app');
   assert.equal(t.asks, 'seats');
   t.tapOnScreen('set:seats:20');
-  t.tapOnScreen('set:peakConcurrency:5');
   t.tapOnScreen('set:dataClass:health');
   t.tapOnScreen('set:requirements:sso');
+  assert.equal(t.asks, 'requirements');
+  t.next();
   assert.equal(t.asks, 'hostedPlan');
   // Requirement chips toggle one at a time on the shortlist screen.
   t.tapOnScreen('set:requirements:sso,audit_logs');
@@ -834,7 +1100,7 @@ check('click only: team → plans; servers to buy; a split, from the first scree
   assertShortlist(t.c, { route: 'assistant_app' });
 
   const b = conversation();
-  b.tapOnScreen('focus:org');
+  b.tapOnScreen('set:forTeam:true');
   b.tapOnScreen('set:org:company');
   b.tapOnScreen('set:route:buy_or_colo');
   b.tapOnScreen('set:family:qwen');
@@ -849,11 +1115,10 @@ check('click only: team → plans; servers to buy; a split, from the first scree
   assert.ok(viewModel(b.state).complete);
 
   const h = conversation();
-  h.tapOnScreen('focus:org');
+  h.tapOnScreen('set:forTeam:true');
   h.tapOnScreen('set:org:company');
   h.tapOnScreen('set:route:hybrid');
   assert.equal(h.asks, 'legs');
-  h.tapOnScreen('set:legs:own_server.restricted.+model_api.public.');
   h.tapOnScreen('set:legs:own_server.restricted.50+model_api.public.50');
   assert.equal(h.c.legsReady, true);
   h.tapOnScreen('set:dataClass:none');
@@ -995,10 +1260,9 @@ const roundTrip = (state) => {
 
 check('a complete 50/50 hybrid survives share, JSON and import with its legs and shares', () => {
   const h = conversation();
-  h.tapOnScreen('focus:org');
+  h.tapOnScreen('set:forTeam:true');
   h.tapOnScreen('set:org:company');
   h.tapOnScreen('set:route:hybrid');
-  h.tapOnScreen('set:legs:own_server.restricted.+model_api.public.');
   h.tapOnScreen('set:legs:own_server.restricted.50+model_api.public.50');
   h.tapOnScreen('set:dataClass:none');
   h.tapOnScreen('set:requirements:none');
@@ -1142,13 +1406,12 @@ check(
   'hybrid, by clicks: the privacy question is reachable, and device-only blocks every leg',
   () => {
     const h = conversation();
-    h.tapOnScreen('focus:org');
+    h.tapOnScreen('set:forTeam:true');
     h.tapOnScreen('set:org:company');
     h.tapOnScreen('set:route:hybrid');
     assert.equal(h.c.legsDeviceOnly, false);
     // The split question carries the privacy choice: reachable by a click, no share link needed.
     h.tapOnScreen('set:dataBoundary:device_only');
-    h.tapOnScreen('set:legs:own_server.restricted.+model_api.public.');
     h.tapOnScreen('set:legs:own_server.restricted.50+model_api.public.50');
     assert.equal(h.c.legsDeviceOnly, true);
     assert.equal(h.c.legsBlocked, true);
@@ -1168,13 +1431,24 @@ check(
     const unknown = { unknown: true, sub: 'No published price' };
     assert.match(legCostWords({ blocked: 'x' }, unknown), /blocked/);
     assert.doesNotMatch(legCostWords({ blocked: 'x' }, unknown), /published/);
-    assert.match(legCostWords({}, unknown), /no published price/);
+    const leg = { share: 50, candidate: {} };
+    assert.equal(legCostWords(leg, unknown), 'Cost unknown: no published price');
+    // What the estimate waits for, in words, never a raw key ("Cost unknown: share").
+    assert.equal(
+      legCostWords({ share: null }, { unknown: true, sub: 'Unknown: share of the work' }),
+      'Cost: set a share to estimate',
+    );
+    assert.equal(legCostWords({ share: 50 }, unknown), 'Cost: choose its option to estimate');
+    assert.equal(
+      legCostWords(leg, { unknown: true, sub: 'Unknown: requests per day' }),
+      'Cost: needs requests per day',
+    );
   },
 );
 
 check('hybrid: the own-server leg is sized by its share of the sessions, not all of them', () => {
   const h = conversation();
-  h.tapOnScreen('focus:org');
+  h.tapOnScreen('set:forTeam:true');
   h.tapOnScreen('set:org:company');
   h.tap('set:family:qwen');
   h.tap('set:model:q122');
@@ -1182,7 +1456,7 @@ check('hybrid: the own-server leg is sized by its share of the sessions, not all
   h.tap('set:peakConcurrency:16');
   h.tap('set:ctx:32768');
   h.tap('set:route:hybrid');
-  h.tap('set:legs:own_server.restricted.+model_api.public.');
+  h.tap('set:legs:own_server.restricted.50+model_api.public.50');
   h.tap('set:legs:own_server.restricted.30+model_api.public.70');
   assert.equal(h.state.values.concurrency, 16, 'the stated sessions stay as said');
   assert.equal(h.c.concurrency, 5, '30% of 16 sessions is what the own-server build serves');
@@ -1228,6 +1502,8 @@ check(
       for (const a of ['set:route:own_device', 'set:family:qwen', 'set:model:q35b', `set:hw:${hw}`])
         t.tap(a);
       if (t.asks === 'ram') t.tap('set:ram:64');
+      // How it will be used comes first; the offer sits with the versions.
+      if (t.asks === 'usage') t.tap('set:usage:chat');
       return viewModel(t.state)
         .sections.flatMap((s) => s.items ?? [])
         .some((i) => i.action === 'set:reserve:true');
@@ -1243,6 +1519,7 @@ check(
     ])
       t2.tap(a);
     if (t2.asks === 'ram') t2.tap('set:ram:64');
+    if (t2.asks === 'usage') t2.tap('set:usage:chat');
     assert.equal(t2.state.values.count, 2);
     assert.ok(
       viewModel(t2.state)

@@ -4,8 +4,9 @@
 // contract baseline (contracts/v1/baseline/**), deploy/.htaccess, and stamps version.json.
 // Never copies Node scripts (*.mjs), markdown reports, sessions/, dictionary.local.json, or .env.
 // Then makes the page what app/server.mjs serves: the bundles of app/bundle.mjs (app.js, the cloud
-// worker, app.css, hashed chunks, source maps) over their entry modules, index.html with the
-// chunks' modulepreload links, and every text file over 1 KB also as .br and .gz.
+// and engine workers, app.css, hashed chunks, source maps, the hashed data files and boot script
+// under data/) over their entry modules, index.html as bundle.mjs pageOf makes it, and every text
+// file over 1 KB also as .br and .gz.
 //
 //   npm run build:dist
 import { execFileSync } from 'node:child_process';
@@ -21,7 +22,7 @@ import {
 } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBundles, compressBest, withPreloads } from '../app/bundle.mjs';
+import { buildBundles, compressBest, pageOf } from '../app/bundle.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const APP_DIR = join(ROOT, 'app');
@@ -34,7 +35,7 @@ const ALLOWED_EXTS = new Set(['.html', '.js', '.css', '.json']);
 const EXCLUDED_DIRS = new Set(['sessions']);
 const EXCLUDED_FILES = new Set(['dictionary.local.json']);
 // What app/server.mjs compresses; deploy/.htaccess serves the precompressed copies.
-const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.map']);
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.map', '.txt']);
 const COMPRESS_MIN_BYTES = 1024;
 
 function resolveCommitSha() {
@@ -86,17 +87,17 @@ if (!existsSync(HTACCESS_SRC)) {
 }
 copyFileSync(HTACCESS_SRC, join(OUT_DIR, '.htaccess'));
 
-// The page as app/server.mjs serves it: the bundles over their entry modules (app.js, the cloud
-// worker, app.css), hashed chunks and source maps beside them, and index.html naming the chunks
-// app.js imports so they load beside it.
-const { outputs, preloads } = await buildBundles(APP_DIR);
+// The page as app/server.mjs serves it: the bundles over their entry modules (app.js, the workers,
+// app.css), hashed chunks, source maps and data files beside them, and index.html as pageOf makes
+// it (boot script, modulepreload links, the painted opening).
+const { outputs, ...page } = await buildBundles(APP_DIR);
 for (const [path, { body }] of outputs) {
   const file = join(OUT_DIR, path.slice(1));
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, body);
 }
 const indexFile = join(OUT_DIR, 'index.html');
-writeFileSync(indexFile, withPreloads(readFileSync(indexFile, 'utf8'), preloads));
+writeFileSync(indexFile, pageOf(readFileSync(indexFile, 'utf8'), page));
 
 const provenance = JSON.parse(readFileSync(PROVENANCE_FILE, 'utf8'));
 const commit = resolveCommitSha();
@@ -119,6 +120,7 @@ const required = [
   'app.js.map',
   'app.css',
   'cloud.worker.js',
+  'engine.worker.js',
   'theme-init.js',
   'dictionary.json',
   'contracts/v1/baseline/core-ruleset.json',
@@ -145,6 +147,12 @@ for (const match of indexHtml.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
     throw new Error(`dist/index.html references missing file: ${ref}`);
   }
 }
+// deploy/.htaccess sends `script-src 'self'`: an inline script in the page would be blocked.
+const inline = indexHtml.match(/<script\b(?![^>]*\bsrc=)[^>]*>/);
+if (inline) throw new Error(`dist/index.html has an inline script the CSP blocks: ${inline[0]}`);
+if (/\son[a-z]+=["']/i.test(indexHtml)) {
+  throw new Error('dist/index.html has an inline event handler the CSP blocks');
+}
 
 // Every text file over 1 KB also as .br and .gz at the best settings, as app/server.mjs answers
 // it; deploy/.htaccess serves them to clients that accept the encoding.
@@ -162,5 +170,5 @@ await Promise.all(
 );
 
 console.log(
-  `Built dist/ (${appFiles} app files, ${outputs.size} bundle files, ${preloads.length} preloads, ${compressible.length} precompressed, ${baselineFiles} contract baseline files, commit ${commit.slice(0, 12)})`,
+  `Built dist/ (${appFiles} app files, ${outputs.size} bundle files, ${page.preloads.length} preloads, ${compressible.length} precompressed, ${baselineFiles} contract baseline files, commit ${commit.slice(0, 12)})`,
 );

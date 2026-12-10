@@ -9,8 +9,11 @@
 //   are labelled estimates); no price comes from OpenRouter;
 // - the token-mix blend, and the cheapest sourced offer per open model;
 // - a point's actions are the rail's own click actions, and the engine takes them;
-// - models that don't fit the chosen machine are dimmed, not hidden.
+// - models that don't fit the chosen machine are dimmed, not hidden;
+// - the shortlist chart (buildOfferChart): one test on the score axis, every cost with its basis,
+//   an offer without a score or a cost in the strip (never at 0), and a point's action chooses it.
 import assert from 'node:assert/strict';
+import { offerChartable } from './candidate-view.js';
 import catalog from './catalog.json' with { type: 'json' };
 import { applyTurn, context, initialState, parseAction } from './engine.js';
 import { apiModels, endpointsFor, openModels } from './offers.js';
@@ -18,6 +21,7 @@ import {
   MIXES,
   PRICED,
   blendPrice,
+  buildOfferChart,
   buildPareto,
   defaultAxis,
   frontierOf,
@@ -305,6 +309,61 @@ check('models that do not fit the chosen machine are dimmed, not hidden', () => 
     'a dimmed model is still drawn',
   );
   assert.ok(!data.points.some((p) => p.kind === 'api' && p.dimmed), 'API models are not judged');
+});
+
+check('the shortlist chart: cost at your use against the task score; a click chooses', () => {
+  let s = initialState();
+  for (const a of [
+    'set:fromCode:true',
+    'set:route:model_api',
+    'set:task:coding',
+    'set:requestsPerDay:1000',
+    'set:inputTokens:20000',
+    'set:outputTokens:500',
+  ])
+    s = applyTurn(s, parseAction(s, a)).state;
+  const c = context(s);
+  assert.ok(offerChartable(c), 'an API shortlist can be charted');
+  const data = buildOfferChart(c);
+  assert.equal(data.task.id, 'coding');
+  assert.ok(data.plotted.length >= 2, 'offers to compare');
+  assert.ok(data.basis, 'the cost axis says its basis');
+  for (const p of data.plotted) {
+    assert.ok(p.x > 0 && Number.isFinite(p.y), p.name);
+    assert.equal(p.score.name, data.axis.name, `${p.name}: one test on the y axis`);
+    assert.ok(p.score.sourceName && p.score.checked, `${p.name}: the score names its source`);
+  }
+  for (const p of data.points.filter((x) => x.y == null))
+    assert.ok(p.missing === 'noscore' && !data.plotted.includes(p), `${p.name}: never drawn at 0`);
+  const p = data.plotted[0];
+  const chosen = context(applyTurn(s, parseAction(s, p.action)).state);
+  assert.equal(chosen.candidate?.key, p.id, 'the point’s action chooses that offer');
+});
+
+check('the shortlist chart: an offer without a score or a cost is in the strip, not at 0', () => {
+  const scored = 'anthropic:claude-haiku-5-5';
+  const cand = (key, id, amount) => ({
+    key,
+    title: key,
+    kind: 'api',
+    id,
+    action: `set:apiModel:${id}`,
+    monthlyCost: { amount, currency: 'USD', basisCode: 'usage', unknowns: [], sources: [] },
+  });
+  const data = buildOfferChart({
+    route: 'model_api',
+    task: { id: 'coding', label: 'Coding' },
+    shortlist: [cand('a', scored, 10), cand('b', 'no-such-model', 5), cand('c', scored, null)],
+  });
+  assert.deepEqual(
+    data.plotted.map((x) => x.id),
+    ['a'],
+  );
+  assert.deepEqual(Object.fromEntries(data.strip.map((x) => [x.id, x.missing])), {
+    b: 'noscore',
+    c: 'cost',
+  });
+  assert.deepEqual(data.frontier, ['a']);
 });
 
 if (failures.length) {

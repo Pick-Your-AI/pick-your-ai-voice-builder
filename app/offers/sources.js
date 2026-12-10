@@ -193,7 +193,8 @@ export function ucExpand(r) {
     unknowns: [],
     status: {},
     source: ucSourceUrl(r),
-    checked: String(r.checkedAt).slice(0, 10),
+    // The day the price was seen where the reader is (DE-7), as every date on screen is.
+    checked: localDate(r.checkedAt),
   };
 }
 
@@ -288,18 +289,32 @@ export const RENTALS_RIGHTS =
   'Hand-checked rows (no `via`): facts copied from the providers’ own published pages or official price APIs, with attribution; list prices as of each row’s checked date; AWS EC2 and Azure from their price APIs, Runpod from its GraphQL API. Rows with `via: unitedcompute`: the United Compute GPU price API, CC BY 4.0 (Data: United Compute (unitedcompute.ai)); prices are United Compute’s observations at `checkedAt`. Vast.ai marketplace offers appear only through United Compute: we rely on United Compute’s CC BY 4.0 licence for them, not on Vast.ai’s terms, and nothing is fetched from Vast.ai directly. No endorsement implied.';
 
 /**
- * The rentals file: the hand-checked rows of `base` that United Compute does not cover (clouds it
- * does not track, and reserved, flex and serverless prices, which it does not list) plus the United
- * Compute rows. `uc` = { rows, providers, meta } with meta.providersTracked (United Compute's cloud
- * ids) and meta.updatedAt (its `updated_at`). Hand rows of a tracked cloud at on-demand or spot
- * prices are superseded. Pure: the same inputs give the same file.
+ * The rentals file: the hand-checked rows of `base` plus the United Compute rows. `uc` = { rows,
+ * providers, meta } with meta.providersTracked (United Compute's cloud ids) and meta.updatedAt (its
+ * `updated_at`). A hand row gives way only to a United Compute row for the same offer (same cloud,
+ * same pricing, on demand or spot, and same machine: its SKU when both name one, else the GPU and
+ * GPUs per machine), and only when the hand row was last checked before United Compute's update;
+ * a hand row re-checked at its own source that day (azureRecheck) stays beside it. Low-priority,
+ * reserved, flex and serverless prices, and machines United Compute does not list, always stay: a
+ * cloud joining United Compute's tracked list does not remove them. Pure: the same inputs give the
+ * same file.
  */
 export function mergeRentals(base, uc) {
   const tracked = new Set(uc.meta?.providersTracked ?? []);
-  const covered = (r) =>
-    tracked.has(r.provider) && (r.commitment === 'on_demand' || r.commitment === 'spot');
+  const ucRows = uc.rows ?? [];
+  const ucDay = String(uc.meta?.updatedAt ?? '').slice(0, 10);
+  const sameOffer = (h, u) =>
+    h.provider === u.provider &&
+    h.commitment === u.commitment &&
+    !/low priority/i.test(h.term ?? '') &&
+    (h.sku && u.sku ? h.sku === u.sku : h.gpu === u.gpu && h.gpusPerUnit === u.gpusPerUnit);
   const hand = (base.rentals ?? []).filter((r) => r.via !== 'unitedcompute');
-  const kept = hand.filter((r) => !covered(r));
+  const kept = hand.filter(
+    (r) =>
+      !(r.commitment === 'on_demand' || r.commitment === 'spot') ||
+      String(r.checked ?? '') >= ucDay ||
+      !ucRows.some((u) => sameOffer(r, u)),
+  );
   const handIds = new Set(kept.map((r) => r.provider));
   const handProviders = (base.providers ?? []).filter(
     (p) => p.via !== 'unitedcompute' && handIds.has(p.id),
@@ -329,11 +344,114 @@ export function mergeRentals(base, uc) {
     },
     gpus: base.gpus,
     providers: [...handProviders, ...(uc.providers ?? []).filter((p) => !have.has(p.id))],
-    rentals: [...kept, ...(uc.rows ?? [])],
+    rentals: [...kept, ...ucRows],
   };
+}
+
+// ---------------------------------------------------------------- Azure retail prices (hand rows)
+export const AZURE_RETAIL = 'https://prices.azure.com/api/retail/prices';
+const AZURE_RESERVED_YEARS = { '1 Year': 1, '3 Years': 3, '5 Years': 5 };
+
+/** The retail-price queries (one per region) that re-check the hand-checked Azure rows. */
+export function azureRetailUrls(rows) {
+  const byRegion = new Map();
+  for (const r of rows.filter((x) => x.provider === 'azure' && x.via !== 'unitedcompute'))
+    byRegion.set(r.region, new Set([...(byRegion.get(r.region) ?? []), r.sku]));
+  return [...byRegion].map(([region, skus]) => {
+    const filter = `serviceName eq 'Virtual Machines' and armRegionName eq '${region}' and (${[
+      ...skus,
+    ]
+      .sort()
+      .map((s) => `armSkuName eq '${s}'`)
+      .join(' or ')})`;
+    return `${AZURE_RETAIL}?$filter=${encodeURIComponent(filter)}`;
+  });
+}
+
+// Which retail meter a hand row prices, from its id's last part (on_demand, spot, low_priority,
+// reserved_<n>year(s)_per_hour), and that meter's machine-hour price.
+function azureMachineHour(row, items) {
+  const kind = row.id.split(':').at(-1);
+  const linux = items.filter(
+    (i) =>
+      i.armSkuName === row.sku &&
+      i.armRegionName === row.region &&
+      !/windows/i.test(i.productName) &&
+      i.type !== 'DevTestConsumption',
+  );
+  if (kind.startsWith('reserved_')) {
+    const years = Number(kind.match(/^reserved_(\d+)year/)?.[1]);
+    const hit = linux.find(
+      (i) => i.type === 'Reservation' && AZURE_RESERVED_YEARS[i.reservationTerm] === years,
+    );
+    return hit ? Math.round((hit.retailPrice / (years * 8760)) * 1e3) / 1e3 : null;
+  }
+  const meter = { on_demand: null, spot: /spot$/i, low_priority: /low priority$/i }[kind];
+  if (meter === undefined) return null;
+  const hit = linux.find(
+    (i) =>
+      i.type === 'Consumption' &&
+      (meter ? meter.test(i.meterName) : !/(spot|low priority)$/i.test(i.meterName)),
+  );
+  return hit ? hit.retailPrice : null;
+}
+
+/**
+ * Re-checks the hand-checked Azure rows against the Azure retail price API (`items`: the
+ * concatenated `Items` of azureRetailUrls). A row whose meter is still listed takes its current
+ * price and `checked: today`; a row whose meter is gone is dropped. Other rows pass unchanged.
+ */
+export function azureRecheck(rows, items, today) {
+  const out = [];
+  const gone = [];
+  for (const r of rows) {
+    if (r.provider !== 'azure' || r.via === 'unitedcompute') {
+      out.push(r);
+      continue;
+    }
+    const instanceHour = azureMachineHour(r, items);
+    if (instanceHour == null) {
+      gone.push(r.id);
+      continue;
+    }
+    out.push({
+      ...r,
+      instanceHour,
+      perGpuHour: Math.round((instanceHour / r.gpusPerUnit) * 1e4) / 1e4,
+      checked: today,
+    });
+  }
+  return { rows: out, gone };
 }
 // ---------------------------------------------------------------- freshness labels
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_PARTS = { day: 'numeric', month: 'short', year: 'numeric' };
+const DAY_UTC = new Intl.DateTimeFormat('en-GB', { ...DAY_PARTS, timeZone: 'UTC' });
+const DAY_HERE = new Intl.DateTimeFormat('en-GB', DAY_PARTS);
+
+/**
+ * A date as every screen writes it (DE-7): "7 Dec 2026", in the reader's own time zone (or
+ * `timeZone`). A date-only value ("2026-12-04") is that day as written; a timestamp is the day it
+ * was where the reader is (04:02 UTC on 8 Dec is 7 Dec in Chicago). Null when unknown or unreadable.
+ */
+export function dayText(value, { timeZone } = {}) {
+  const at = value == null || value === '' ? NaN : Date.parse(value);
+  if (!Number.isFinite(at)) return null;
+  if (DATE_ONLY.test(String(value))) return DAY_UTC.format(at);
+  return (
+    timeZone ? new Intl.DateTimeFormat('en-GB', { ...DAY_PARTS, timeZone }) : DAY_HERE
+  ).format(at);
+}
+
+/** A timestamp's day where the reader is, as YYYY-MM-DD; a date-only value as it is; else null. */
+export function localDate(value) {
+  const at = value == null || value === '' ? NaN : Date.parse(value);
+  if (!Number.isFinite(at)) return null;
+  if (DATE_ONLY.test(String(value))) return String(value);
+  const d = new Date(at);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 
 /**
  * How a price says where it came from: "live · checked 3 Dec 2026, 14:05 UTC" for a value the
@@ -346,12 +464,7 @@ export function freshnessLabel({ live = false, checkedAt = null, timeZone } = {}
   const at = checkedAt == null ? NaN : Date.parse(checkedAt);
   if (!Number.isFinite(at)) return live ? 'live · check time unknown' : 'snapshot · date unknown';
   const dateOnly = DATE_ONLY.test(String(checkedAt));
-  const day = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: dateOnly ? 'UTC' : timeZone,
-  }).format(at);
+  const day = dayText(checkedAt, { timeZone });
   if (!live) return `snapshot · ${day}`;
   if (dateOnly) return `live · source dated ${day}`;
   const time = new Intl.DateTimeFormat('en-GB', {

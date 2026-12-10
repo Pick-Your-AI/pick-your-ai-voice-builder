@@ -119,6 +119,9 @@
           "note": "listing “ChatGPT Enterprise and API Platform”, 20x Moderate"
         }
       },
+      "training": {
+        "value": "off"
+      },
       "trustCenter": {
         "url": "https://trust.openai.com/",
         "note": "Trust Portal returned HTTP 403 (bot challenge) to the fetcher on 2026-12-02; certification claims taken from openai.com/business-data/ and pricing page"
@@ -223,6 +226,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://trust.anthropic.com/",
@@ -330,6 +336,10 @@
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
       },
+      "training": {
+        "value": "off",
+        "note": "paid tier; free-tier requests improve Google’s products"
+      },
       "trustCenter": {
         "url": "https://cloud.google.com/security/compliance",
         "note": "Google Cloud compliance center"
@@ -430,6 +440,9 @@
           "fact": "fedramp",
           "note": "Google Cloud is FedRAMP High; Agent Platform’s own scope is not confirmed"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://cloud.google.com/security/compliance",
@@ -533,6 +546,9 @@
           "note": "“Grok for Government” is In Process, not authorized"
         }
       },
+      "training": {
+        "value": "off"
+      },
       "trustCenter": {
         "url": "https://trust.x.ai/",
         "note": "JS portal"
@@ -571,9 +587,9 @@
           "status": "sourced"
         },
         "no_training": {
-          "value": "pay-as-you-go: customers can opt out at any time; Free mode: [see help article]",
+          "value": "Studio free mode: may be used for training, opt-out available; pay-as-you-go: customers keep control and can opt out at any time (default not stated)",
           "source": "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
-          "checked": "2026-12-02",
+          "checked": "2026-12-08",
           "status": "sourced",
           "note": "“Pay-as-you-go Customers retain full control over this processing and have the right to opt out at any time” — wording implies opt-out rather than default off"
         },
@@ -626,7 +642,7 @@
         "no_training": {
           "outcome": "not_confirmed",
           "fact": "no_training",
-          "note": "pay-as-you-go customers can opt out; the default is not stated"
+          "note": "pay-as-you-go customers can opt out at any time; the default is not stated"
         },
         "dpa": {
           "outcome": "yes",
@@ -637,6 +653,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "user_choice"
       },
       "trustCenter": {
         "url": "https://trust.mistral.ai/",
@@ -744,6 +763,9 @@
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
       },
+      "training": {
+        "value": "on"
+      },
       "trustCenter": null
     },
     {
@@ -779,9 +801,9 @@
           "status": "sourced"
         },
         "no_training": {
-          "value": "model providers have no access to Bedrock logs or customer prompts/completions (model deployment accounts owned by AWS)",
-          "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html",
-          "checked": "2026-12-02",
+          "value": "yes — AWS and third-party model providers do not use Bedrock inputs or outputs to train Amazon Nova, Amazon Titan or third-party models",
+          "source": "https://aws.amazon.com/bedrock/faqs/",
+          "checked": "2026-12-08",
           "status": "sourced"
         },
         "dpa": {
@@ -832,9 +854,9 @@
           "note": "HIPAA eligible under the AWS BAA"
         },
         "no_training": {
-          "outcome": "not_confirmed",
+          "outcome": "yes",
           "fact": "no_training",
-          "note": "model providers cannot see prompts; a training statement was not captured"
+          "note": "AWS and the model providers do not train on Bedrock inputs or outputs (Bedrock FAQ)"
         },
         "dpa": {
           "outcome": "yes",
@@ -845,6 +867,9 @@
           "fact": "fedramp",
           "note": "FedRAMP High in AWS GovCloud (US-West); AWS US East/West is Moderate; Bedrock is listed with a qualifier"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://aws.amazon.com/artifact/",
@@ -884,9 +909,9 @@
           "status": "sourced"
         },
         "no_training": {
-          "value": "opt-in/opt-out via “Data Controls”; default not stated on fetched page",
+          "value": "opt out at any time in Data Controls (toggle off); the default is not stated on the page",
           "source": "https://cohere.com/enterprise-data-commitments",
-          "checked": "2026-12-02",
+          "checked": "2026-12-08",
           "status": "sourced"
         },
         "dpa": {
@@ -938,7 +963,7 @@
         "no_training": {
           "outcome": "not_confirmed",
           "fact": "no_training",
-          "note": "opt-in or opt-out in Data Controls; the default is not stated"
+          "note": "you can opt out in Data Controls at any time; the default is not stated"
         },
         "dpa": {
           "outcome": "yes",
@@ -949,6 +974,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "user_choice"
       },
       "trustCenter": {
         "url": "https://trustcenter.cohere.com/",
@@ -1053,6 +1081,9 @@
           "fact": "fedramp",
           "note": "inferred from check marks in the audit-scope table; verify column by column"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://servicetrust.microsoft.com/",
@@ -1159,6 +1190,9 @@
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
       },
+      "training": {
+        "value": "off"
+      },
       "trustCenter": {
         "url": "https://trust.together.ai/",
         "note": "Vanta portal, JS"
@@ -1261,6 +1295,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "unknown"
       },
       "trustCenter": {
         "url": "https://trust.fireworks.ai/",
@@ -1367,6 +1404,9 @@
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
       },
+      "training": {
+        "value": "unknown"
+      },
       "trustCenter": {
         "url": "https://trust.groq.com/",
         "note": "JS portal"
@@ -1470,6 +1510,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://trust.deepinfra.com/",
@@ -1576,6 +1619,9 @@
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
       },
+      "training": {
+        "value": "off"
+      },
       "trustCenter": {
         "url": "https://huggingface.co/docs/hub/security",
         "note": "docs page"
@@ -1613,9 +1659,9 @@
           "status": "sourced"
         },
         "no_training": {
-          "value": "not used for training with ZDR; default data may be stored for speculative decoding",
+          "value": "yes — content is not used to train, fine-tune or improve any model, with or without zero retention; without it, data is kept for speculative decoding",
           "source": "https://docs.tokenfactory.nebius.com/legal/legal-quick-guide",
-          "checked": "2026-12-02",
+          "checked": "2026-12-08",
           "status": "sourced"
         },
         "dpa": {
@@ -1667,9 +1713,9 @@
           "note": "signed BAA; only eligible API methods; zero retention must be on"
         },
         "no_training": {
-          "outcome": "not_confirmed",
+          "outcome": "yes",
           "fact": "no_training",
-          "note": "the default stores data for speculative decoding"
+          "note": "content is not used to train models, with or without zero retention"
         },
         "dpa": {
           "outcome": "not_confirmed",
@@ -1681,6 +1727,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://nebius.com/trust-center",
@@ -1720,10 +1769,10 @@
           "status": "sourced"
         },
         "no_training": {
-          "value": null,
+          "value": "yes — Baseten does not use customer content to train or fine-tune models",
           "source": "https://www.baseten.co/security/",
-          "checked": "2026-12-02",
-          "status": "unknown",
+          "checked": "2026-12-08",
+          "status": "sourced",
           "note": "not published on fetched official page"
         },
         "dpa": {
@@ -1774,7 +1823,7 @@
           "note": "HIPAA support with a BAA"
         },
         "no_training": {
-          "outcome": "not_confirmed",
+          "outcome": "yes",
           "fact": "no_training"
         },
         "dpa": {
@@ -1786,6 +1835,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://trust.baseten.co/",
@@ -1827,10 +1879,10 @@
           "note": "support article “Last updated 1 year ago”"
         },
         "no_training": {
-          "value": null,
+          "value": "training not stated; the page says prompts, requests, responses and model output are not retained",
           "source": "https://support.cerebras.net/articles/1811589793-does-cerebras-retain-my-data",
-          "checked": "2026-12-02",
-          "status": "unknown",
+          "checked": "2026-12-08",
+          "status": "sourced",
           "note": "not published on fetched official page"
         },
         "dpa": {
@@ -1892,6 +1944,9 @@
           "fact": "fedramp",
           "note": "no listing found in the FedRAMP Marketplace data file (GSA, updated 2026-05-19)"
         }
+      },
+      "training": {
+        "value": "unknown"
       },
       "trustCenter": {
         "url": "https://trust.cerebras.ai/",
@@ -1994,6 +2049,9 @@
           "fact": "fedramp",
           "note": "listing “Perplexity Enterprise and API Platform” is 20x Low"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": {
         "url": "https://trust.perplexity.ai/",
@@ -2098,6 +2156,9 @@
           "note": "listing “Google Workspace”, FedRAMP High"
         }
       },
+      "training": {
+        "value": "off"
+      },
       "trustCenter": null
     },
     {
@@ -2196,6 +2257,9 @@
           "fact": "fedramp",
           "note": "Microsoft 365 GCC is Moderate and GCC High is High; Copilot is sold there as an add-on"
         }
+      },
+      "training": {
+        "value": "off"
       },
       "trustCenter": null
     }

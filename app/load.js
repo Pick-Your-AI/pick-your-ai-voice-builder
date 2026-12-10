@@ -877,7 +877,12 @@ export function loadOf(input) {
       busyShare: busy,
       powerW,
       powerBasis: powerW == null ? null : idle != null ? 'busy-share' : 'rated',
-      electricityUsdPerHour: powerW != null ? (powerW / 1000) * A.electricityUsdPerKwh : null,
+      // At the audience's basis (`input.energy`, offers.js energyRate), else the US home rate.
+      electricityUsdPerHour:
+        powerW != null
+          ? (powerW / 1000) * (input.energy?.usdPerKwh ?? A.electricityUsdPerKwh)
+          : null,
+      electricityBasis: powerW != null ? (input.energy?.short ?? 'home rate') : null,
     },
     deployments: out.sort((a, b) => a.index - b.index),
     percentile,

@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { SLOT, makeContext } from './domain.js';
 import { applyTurn, initialState, interpret, narrate, viewModel } from './engine.js';
 import { clean, mergeDictionaries } from './hearing.js';
+import { localActions, readLocally, screenChoices } from './nav-words.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 try {
@@ -251,13 +252,30 @@ async function run(c) {
       actions: [],
       diffs: diff(state, c.expected),
     };
-  const { jev, call } = timedAsk();
-  const { actions, addressed, request } = await interpret(
+  // What the page reads itself (nav-words.js: a step, a term, an option on screen, start over) is
+  // replayed as the page applies it, without Jev; everything else goes to Jev as before.
+  const vm = viewModel(state);
+  const steps = [...vm.left.map((p) => p.key), vm.displayed[0]].filter(Boolean);
+  const local = readLocally(heard.text, {
+    steps,
+    choices: screenChoices(state, vm),
+    pending: state.pending,
     state,
-    heard.text,
-    viewModel(state),
-    call,
-  );
+  });
+  const own = local && localActions(local, state, vm);
+  if (own) {
+    const { state: next, events } = applyTurn(state, own);
+    return {
+      ...c,
+      heard: heard.text,
+      outcome: `applied: read here (${local.type})`,
+      actions: own,
+      reply: narrate(state, next, events).text,
+      diffs: diff(next, c.expected, c.known),
+    };
+  }
+  const { jev, call } = timedAsk();
+  const { actions, addressed, request } = await interpret(state, heard.text, vm, call);
   const tokens = request.tokens;
   if (!addressed)
     return {
@@ -274,7 +292,7 @@ async function run(c) {
       ],
     };
   const { state: next, events } = applyTurn(state, actions);
-  const reply = narrate(state, next, events, { seed: c.id });
+  const reply = narrate(state, next, events).text;
   return {
     ...c,
     heard: heard.text,

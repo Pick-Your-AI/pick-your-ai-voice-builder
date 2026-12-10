@@ -24,7 +24,9 @@
         --text: var(--color-text);
         --muted: var(--color-text-muted);
         --dim: var(--color-text-dim); /* minor ticks */
+        /* Dividers and card outlines: decoration, not a control's edge. */
         --border: var(--color-border-2);
+        /* A control's edge: ≥ 3:1 on every surface (WCAG 1.4.11). */
         --border-strong: var(--color-border-strong);
         --surface: var(--color-surface);
         --panel: var(--color-surface); /* tooltips */
@@ -97,11 +99,13 @@
         flex: 1 0 auto;
         padding: 12px 12px 0;
       }
+      /* The reply band and the dock: panels over the stage end above it (anchor --vb-bottom). */
       .bottom {
         position: sticky;
         bottom: 0;
         z-index: 2;
         flex: 0 0 auto;
+        anchor-name: --vb-bottom;
       }
       #rail {
         margin-top: 8px;
@@ -147,16 +151,24 @@
         font-size: 14px;
         padding: 5px 12px;
         border-radius: 999px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--border-strong);
         background: var(--surface);
         color: var(--fg);
         min-height: 32px;
       }
+      /* A placeholder is words a visitor reads: the muted text colour, ≥ 4.5:1 on every field in
+         both themes (the browser's grey is 3.9:1 on the dark field). ui-walk contrast checks it. */
+      ::placeholder {
+        color: var(--muted);
+        opacity: 1;
+      }
       button {
         cursor: pointer;
       }
-      button:hover {
-        border-color: var(--border-strong);
+      @media (hover: hover) {
+        button:hover {
+          border-color: var(--muted);
+        }
       }
       button:focus-visible,
       input:focus-visible,
@@ -228,10 +240,12 @@
         color: var(--muted);
         cursor: pointer;
       }
-      .ib:hover {
-        border-color: transparent;
-        background: rgb(var(--ink-rgb) / 0.08);
-        color: var(--fg);
+      @media (hover: hover) {
+        .ib:hover {
+          border-color: transparent;
+          background: rgb(var(--ink-rgb) / 0.08);
+          color: var(--fg);
+        }
       }
       .ib:disabled {
         opacity: 0.4;
@@ -308,6 +322,38 @@
       #error:empty {
         display: none;
       }
+      /* The one-time recording notice (session-log.js), the one-time "voice is unavailable" notice
+         and the reader's "can't read whole sentences" line (app.js): plain status, not an error,
+         centred under the reply band as one line where it fits, never small print at the
+         screen's edge (r9 V-7, ui-walk notes). */
+      .dock-notes {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0 1.25em;
+        max-width: min(86ch, 100%);
+        margin: 0 auto;
+        text-align: center;
+      }
+      .dock-notes:has(> :not(:empty)) {
+        margin-bottom: 6px;
+      }
+      .dock-notes > p {
+        margin: 0;
+      }
+      #record-note,
+      #voice-note,
+      #reader-note {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #voice-note:empty,
+      #reader-note:empty,
+      #record-note:empty,
+      .mi[hidden],
+      .drawer[hidden] {
+        display: none;
+      }
       .correction {
         border: 1.5px dashed var(--warn);
         border-radius: 14px;
@@ -373,6 +419,8 @@
         right: 16px;
         bottom: calc(100% + 8px);
         z-index: 5;
+        /* The padding is inside the width: 16 px margins on both sides at 390 px, never cut off. */
+        box-sizing: border-box;
         width: min(760px, calc(100vw - 32px));
         max-height: 70vh;
         overflow-y: auto;
@@ -407,17 +455,22 @@
           min-height: 0;
           padding: 0;
         }
+        /* The figure fills what the options column leaves (bench.css .bench-probe, bench.js); once
+           the build has a readout, the readout stands under the figure and the figure keeps the
+           height above it: one centred column of figure and readout beside the options. */
         #bench {
           position: absolute;
-          inset: 0;
-          /* The speedometer has its own column at the left; the bench fills the rest and centres
-             itself in what the rail leaves (bench.css .bench-probe). */
-          left: calc(var(--speedo-col) + 24px);
-          --rail-width: calc(min(340px, 26vw) + 32px);
+          inset: 0 0 var(--readout-h, 0px);
+          left: 24px;
+          height: auto;
+          --rail-width: calc(min(340px, 26vw) + 32px + 24px);
         }
-        .stage {
-          --speedo-col: 248px;
+        .stage.spd-on {
+          --readout-h: calc(var(--spd-card-h, 0px) + 16px);
         }
+        /* The rail's content sits in the middle of its column, level with the cloud or the figure
+           beside it: a short question, the opening and a finished plan never leave an empty lower
+           half (V-6). A list as tall as the column starts at its top (safe). */
         #rail {
           position: absolute;
           top: 24px;
@@ -426,6 +479,7 @@
           width: min(340px, 26vw);
           max-height: none;
           margin: 0;
+          justify-content: safe center;
         }
         .notes {
           position: absolute;
@@ -434,20 +488,16 @@
           max-width: 40vw;
           margin: 0;
         }
-        /* Speedometer bottom-left; the capacity map opens beside it on demand. */
+        /* The readout belongs to the result: the speedometer with its verdict, sources and Run it
+           beside it (gauges.css), centred under the figure on the stage's bottom line. */
         .stage .gauges {
           position: absolute;
           left: 24px;
+          right: calc(min(340px, 26vw) + 32px + 24px);
           bottom: 8px;
+          justify-content: center;
           margin: 0;
           flex-wrap: nowrap;
-          align-items: flex-end;
-          max-width: calc(100% - min(340px, 26vw) - 96px);
-        }
-        .gauges #capmap {
-          flex: 0 0 auto;
-          width: 540px;
-          height: 380px;
         }
         #orb {
           flex: 0 0 auto;
@@ -481,19 +531,6 @@
       #speedo[hidden] {
         display: none;
       }
-      /* Narrower wide screens: the capacity map takes the options' place, so the figure keeps
-         the middle of the stage instead of shrinking into the strip above the map. */
-      @media (min-width: 1200px) and (max-width: 1699px) and (orientation: landscape) {
-        .stage .gauges #capmap {
-          position: fixed;
-          top: 24px;
-          right: 32px;
-          width: min(540px, 40vw);
-        }
-        .stage:has(#capmap:not([hidden])) #rail {
-          visibility: hidden;
-        }
-      }
       /* Calm mode: the talk button, a way back and Pause motion (WCAG 2.2.2) stay in the dock. */
       #calm-exit {
         display: none;
@@ -525,9 +562,11 @@
         font-size: 13px;
         font-weight: 600;
       }
-      .mode-sw:hover {
-        border-color: transparent;
-        background: rgb(var(--ink-rgb) / 0.06);
+      @media (hover: hover) {
+        .mode-sw:hover {
+          border-color: transparent;
+          background: rgb(var(--ink-rgb) / 0.06);
+        }
       }
       .sw {
         position: relative;
@@ -619,8 +658,10 @@
         white-space: nowrap;
         cursor: pointer;
       }
-      .mi:hover {
-        background: rgb(var(--ink-rgb) / 0.07);
+      @media (hover: hover) {
+        .mi:hover {
+          background: rgb(var(--ink-rgb) / 0.07);
+        }
       }
       .mi .ic {
         flex: none;
@@ -633,8 +674,10 @@
         background: transparent;
         color: var(--fg);
       }
-      button.mi[aria-pressed='true']:hover {
-        background: rgb(var(--ink-rgb) / 0.07);
+      @media (hover: hover) {
+        button.mi[aria-pressed='true']:hover {
+          background: rgb(var(--ink-rgb) / 0.07);
+        }
       }
       .mi:focus-visible,
       .mi:has(input:focus-visible) {
@@ -658,6 +701,12 @@
         color: var(--accent);
         font-weight: 600;
       }
+      /* The voice could not be reached: the row says so (app.js), and pressing it tries again. */
+      .mi[data-state='down'] .mi-s::before {
+        content: 'Try again';
+        color: var(--muted);
+        font-weight: 400;
+      }
       /* Diagnostics opens from More; its own toggle shows only while it is open. */
       .drawer:not([open]) > summary {
         display: none;
@@ -678,7 +727,7 @@
            part on the bench, then it condenses into the figure. -->
       <canvas id="cloud" class="cloud" aria-hidden="true" hidden></canvas>
       <h1 class="sr-only">Pick Your AI voice builder (local demo)</h1>
-      <div class="stage cloud-open">
+      <div class="stage cloud-open spd-on">
         <!-- Comparison view (compare.js): full screen above the dock, opened from "Compare with …". -->
         <section id="compare" hidden></section>
         <figure id="bench" class="bench" aria-label="Your build so far"></figure>
@@ -686,6 +735,9 @@
         <!-- The model question as a chart (pareto.js): quality against price, memory or speed.
              Over the figure on wide screens, under the question on phones. -->
         <section id="pareto" hidden></section>
+        <!-- The shortlist as a chart (pareto.js): cost at your use against the task score, for an
+             API, a hosted open model or a rented GPU. Placed as the model chart. -->
+        <section id="pp-offers" hidden></section>
         <div class="gauges">
           <div class="gauges-col">
             <p id="whatif-badge" class="whatif-badge" role="status" hidden>
@@ -696,7 +748,7 @@
                  Each opens one panel beside the speedometer; Share opens from the dock's More menu.
                  Simple keeps one action, Run it, once the build can give a command (an engine is
                  chosen). Advanced adds one compact row: the capacity map, the formula, what if. -->
-            <div id="lab-tools" class="lab-tools" role="group" aria-label="Your build" hidden>
+            <div id="lab-tools" class="lab-tools" role="group" aria-label="Run and explore" hidden>
               <button
                 type="button"
                 class="lab-run"
@@ -749,7 +801,12 @@
       <div class="bottom">
         <section id="orb" aria-label="Conversation"></section>
         <div class="dock">
-          <p id="error" role="alert"></p>
+          <div class="dock-notes">
+            <p id="error" role="alert"></p>
+            <p id="record-note" role="status"></p>
+            <p id="voice-note" role="status"></p>
+            <p id="reader-note" role="status"></p>
+          </div>
           <div id="correction" class="correction" hidden>
             <p>
               Correcting turn <span id="correction-turn"></span>. The screen is back to how it was
@@ -775,7 +832,7 @@
             <button id="mic" type="button" aria-pressed="false" data-icon="mic">
               <span class="mic-long">Start talking</span><span class="mic-short">Talk</span>
             </button>
-            <span id="mic-status" class="status">Mic off</span>
+            <span id="mic-status" class="sr-only" role="status">Mic off</span>
             <button
               id="calm-exit"
               class="ib"
@@ -790,7 +847,7 @@
                 id="type-input"
                 type="text"
                 autocomplete="off"
-                placeholder="Or type: I want to run the new Qwen model at home"
+                placeholder="Say or type: Qwen models"
               />
               <button
                 type="submit"
@@ -956,8 +1013,20 @@
                     type="button"
                     data-icon="flag"
                     data-icon-size="16"
+                    hidden
                   >
                     That's wrong
+                  </button>
+                  <button
+                    id="record-toggle"
+                    class="mi"
+                    type="button"
+                    aria-pressed="true"
+                    data-icon="lock"
+                    data-icon-size="16"
+                    hidden
+                  >
+                    Record this session<span class="mi-s" aria-hidden="true"></span>
                   </button>
                   <button
                     id="diag-toggle"
@@ -967,12 +1036,14 @@
                     aria-controls="diagnostics"
                     data-icon="diagnostics"
                     data-icon-size="16"
+                    hidden
                   >
                     Diagnostics
                   </button>
                 </div>
               </div>
-              <details class="drawer" id="diagnostics">
+              <!-- Developer tools (app.js): shown with ?debug only, as is "That's wrong". -->
+              <details class="drawer" id="diagnostics" hidden>
                 <summary
                   class="ib"
                   aria-label="Diagnostics"
@@ -982,6 +1053,7 @@
                 <div class="drawer-body">
                   <p id="heard" class="status" aria-live="polite"></p>
                   <p id="jev-status" class="status"></p>
+                  <p id="trouble-detail" class="status"></p>
                   <p id="latency" class="status"></p>
                   <p id="session" class="status"></p>
                   <p id="coverage" class="status"></p>
@@ -1016,10 +1088,11 @@
                   </details>
                   <p class="note">
                     Voice builder demo. Model facts and file sizes from the Hugging Face API
-                    (checked 2026-12-01). Fit, memory and speed are formula estimates (file size +
-                    KV cache + 1 GB engine overhead; 8 GB RAM for the OS; Mac GPU share 75% is an
-                    assumption) and stay "estimate, not verified". Speech: ElevenLabs Scribe
-                    realtime. Decisions: TypeSafe Jev.
+                    (checked <span id="catalog-checked">on the dates in each catalog entry</span>).
+                    Fit, memory and speed are formula estimates (file size + KV cache + 1 GB engine
+                    overhead; 8 GB RAM for the OS; Mac GPU share 75% is an assumption) and stay
+                    "estimate, not verified". Speech: ElevenLabs Scribe realtime. Decisions:
+                    TypeSafe Jev.
                   </p>
                 </div>
               </details>
