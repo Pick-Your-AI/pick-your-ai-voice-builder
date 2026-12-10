@@ -5,7 +5,8 @@
    the first column; html.vb-cmp-moving holds the transitions while that happens. Colours come
    from the page palette in index.html. */
 :root {
-  --cmp-move: 560ms;
+  /* At most 200 ms: the page never shows two layouts over each other for long. */
+  --cmp-move: 200ms;
   --cmp-ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -13,9 +14,10 @@
 html.vb-comparing {
   overflow: hidden;
 }
-/* What slides off screen must not widen the page (on phones that would zoom the whole view out). */
-html.vb-comparing .shell,
-html.vb-cmp-moving .shell {
+/* What slides off screen must not widen the page (on phones that would zoom the whole view out),
+   also in the frames after the move's class has gone, while its transition still runs (r10 V-1,
+   ui-walk motion). */
+.shell {
   overflow-x: clip;
 }
 .vb-cmp-moving #rail,
@@ -38,12 +40,11 @@ html.vb-cmp-moving .shell {
 .vb-comparing #orb {
   opacity: 0.12;
 }
-/* The figure flies above the view into your column's thumbnail, then hands over to it. */
+/* The figure flies above the view into your column's thumbnail, then hands over to it (compare.js
+   fly: its transform and its clip to your column's head, frame by frame). */
 #bench.cmp-flying {
   z-index: 6;
-  transition:
-    transform var(--cmp-move) var(--cmp-ease),
-    opacity 180ms ease;
+  transition: opacity 180ms ease;
   will-change: transform;
 }
 #bench.cmp-landed {
@@ -79,11 +80,10 @@ html.vb-cmp-moving .shell {
 .cmp[hidden] {
   display: none;
 }
-.cmp.cmp-entering,
+/* It opens whole in its first frame (no fade in: the focus lands on what is already shown); it
+   fades out as it closes. */
 .cmp.cmp-leaving {
   opacity: 0;
-}
-.cmp.cmp-leaving {
   pointer-events: none;
 }
 
@@ -243,11 +243,12 @@ html.vb-cmp-moving .shell {
 .cmp[data-more-right='true'] .cmp-scroller {
   mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
 }
+/* As tall as the cards (the table): the add column beside them stretches to the same height,
+   so every column ends on one line, with no empty card below the last row shown (V-5). */
 .cmp-grid {
   display: flex;
   align-items: stretch;
   width: max-content;
-  min-height: 100%;
   padding: 12px 40px 14px 0;
   box-sizing: border-box;
 }
@@ -304,7 +305,7 @@ html.vb-cmp-moving .shell {
 }
 .cmp-est {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   text-decoration: none;
 }
@@ -312,7 +313,7 @@ html.vb-cmp-moving .shell {
   display: block;
   margin-bottom: 4px;
   color: var(--lit);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -447,6 +448,8 @@ html.vb-cmp-moving .shell {
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  /* "Compared build 1" wraps as "Compared / build 1", never leaving its number alone. */
+  text-wrap: balance;
 }
 .cmp-you .cmp-kicker {
   color: var(--lit);
@@ -500,9 +503,11 @@ html.vb-cmp-moving .shell {
   color: var(--accent);
   font-weight: 600;
 }
-.cmp-switch:hover {
-  background: rgb(var(--accent-rgb) / 0.12);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .cmp-switch:hover {
+    background: rgb(var(--accent-rgb) / 0.12);
+    border-color: var(--accent);
+  }
 }
 
 /* Values: a large figure with its unit, the worded difference, a bar scaled across columns. */
@@ -607,7 +612,8 @@ html.vb-cmp-moving .shell {
 }
 
 /* The last column: more machines to compare. It takes the table's height, never sets it
-   (contain: size); a list longer than that pages (compare.js layout, Previous / Next options). */
+   (contain: size), except for room for its heading and one option on a short table; a list
+   longer than that pages (compare.js layout, Previous / Next options). */
 .cmp-add {
   display: flex;
   flex: 0 0 var(--cmp-col);
@@ -615,6 +621,7 @@ html.vb-cmp-moving .shell {
   contain: size;
   gap: 8px;
   box-sizing: border-box;
+  min-height: 320px;
   padding: 16px 18px;
   border: 1.5px dashed var(--border-strong);
   border-radius: 16px;
@@ -694,6 +701,7 @@ html.vb-cmp-moving .shell {
   color: var(--muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .cmp-addpg {
   margin-top: auto;
@@ -742,13 +750,19 @@ html.vb-cmp-moving .shell {
   }
 }
 
-/* Phones: a narrow label column, one build and a peek of the next. */
+/* Phones: a narrow label column and two builds side by side (the header's arrows and "1–2 of n"
+   page through them), so a difference reads across one row; a compared build's rows show your
+   build's figure under its own. */
 @media (max-width: 600px) {
   .cmp {
-    --cmp-label: 92px;
-    --cmp-gap: 10px;
-    --cmp-col: calc(100vw - var(--cmp-label) - 3 * var(--cmp-gap) - 36px);
-    font-size: 13px;
+    /* Wide enough for the longest word of a row's label ("conversation's" at 12 px). */
+    --cmp-label: 96px;
+    --cmp-gap: 8px;
+    --cmp-col: calc((100vw - var(--cmp-label) - 5 * var(--cmp-gap)) / 2);
+    font-size: 12.5px;
+  }
+  .cmp[data-more-right='true'] .cmp-scroller {
+    mask-image: none;
   }
   .cmp-head {
     padding: 10px 12px 8px;
@@ -769,18 +783,33 @@ html.vb-cmp-moving .shell {
     padding-right: 24px;
   }
   .cmp-table th[scope='row'] {
-    font-size: 12.5px;
+    font-size: 12px;
+    overflow-wrap: normal;
   }
   .cmp-table th[scope='row'] small {
-    font-size: 11px;
+    font-size: 12px;
   }
   .cmp-table thead th.cmp-col,
   .cmp-table tbody td {
-    padding-left: 12px;
-    padding-right: 12px;
+    padding-left: 10px;
+    padding-right: 10px;
+    overflow-wrap: break-word;
+  }
+  /* Two columns leave each one ~140 px: its actions wrap rather than run under the next one. */
+  .cmp-actions {
+    flex-wrap: wrap;
+    gap: 2px;
+    min-height: 30px;
+    margin-top: 6px;
+  }
+  .cmp-switch {
+    min-height: 30px;
+    padding: 3px 8px;
+    font-size: 12px;
+    line-height: 1.2;
   }
   .cmp-fig b {
-    font-size: 21px;
+    font-size: 18px;
   }
   .cmp-col-top {
     flex-direction: column-reverse;
@@ -788,7 +817,7 @@ html.vb-cmp-moving .shell {
   }
   .cmp-thumb {
     width: 100%;
-    height: 56px;
+    height: 44px;
     margin: -4px 0 0;
   }
 }
@@ -857,9 +886,11 @@ html.vb-cmp-moving .shell {
   text-align: left;
   cursor: pointer;
 }
-.cmp-out:hover,
-.cmp-evreq:hover {
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .cmp-out:hover,
+  .cmp-evreq:hover {
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .cmp-out:focus-visible,
 .cmp-evreq:focus-visible {
@@ -888,7 +919,7 @@ html.vb-cmp-moving .shell {
 }
 .cmp-be-t {
   fill: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .cmp-be-own {
@@ -923,7 +954,7 @@ html.vb-cmp-moving .shell {
   gap: 12px;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cmp-be-key span::before {
   display: inline-block;
@@ -981,7 +1012,7 @@ html.vb-cmp-moving .shell {
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 17px;
   white-space: nowrap;
@@ -995,7 +1026,7 @@ html.vb-cmp-moving .shell {
 }
 .cmp-table th[scope='row'] small.q-credit {
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 /* The quantization ladder: every step of the study, this version's marked in words and weight. */
 .q-ladder {
@@ -1011,7 +1042,7 @@ html.vb-cmp-moving .shell {
   border: 1px solid var(--border);
   border-radius: 4px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

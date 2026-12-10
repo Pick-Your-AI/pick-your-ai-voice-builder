@@ -307,10 +307,34 @@ check('vendor values win: a priced model or endpoint is never a community record
 });
 
 check('snapshot: every vendor rate reaches the app unchanged', () => {
-  const shown = new Map(apiModels({ includeOlder: true }).map((m) => [m.id, m]));
+  // On the snapshot's own day, so an announced price change has not replaced the sheet's rates.
+  const today = apiFile.snapshot;
+  const shown = new Map(apiModels({ includeOlder: true, today }).map((m) => [m.id, m]));
   for (const m of apiFile.models) {
     const s = shown.get(m.id);
-    for (const k of ['input', 'cachedInput', 'output']) assert.deepEqual(s[k], m.rates[k], m.id);
+    const pc = m.priceChange;
+    // An intro price (import.mjs: priceChange.kind 'intro_end', introUntil) is shown as the
+    // vendor's rate plus a note naming its last day and the regular rate after it.
+    const intro = pc?.kind === 'intro_end' && today < pc.effective;
+    for (const k of ['input', 'cachedInput', 'output']) {
+      const after = k === 'cachedInput' && pc?.cachedInput?.value == null ? m.rates[k] : pc?.[k];
+      const { note, ...rate } = s[k];
+      const { note: vendorNote, ...vendorRate } = m.rates[k];
+      assert.deepEqual(rate, vendorRate, `${m.id} ${k}`);
+      assert.equal(
+        note,
+        intro && after?.value != null
+          ? `intro price until ${pc.introUntil}; $${after.value} ${apiFile.unit} from ${pc.effective}`
+          : vendorNote,
+        `${m.id} ${k} note`,
+      );
+      assert.deepEqual(s.regular?.[k] ?? null, intro ? after : null, `${m.id} regular ${k}`);
+    }
+    assert.deepEqual(
+      s.promo,
+      intro ? { kind: 'intro', until: pc.introUntil, from: pc.effective } : null,
+      m.id,
+    );
     assert.equal(s.origin, 'vendor');
   }
   const rows = new Map(endpointsFile.endpoints.map((e) => [e.id, e]));
@@ -320,7 +344,15 @@ check('snapshot: every vendor rate reaches the app unchanged', () => {
       const r = rows.get(e.endpointId);
       if (!r) continue;
       seen.add(e.endpointId);
-      assert.deepEqual([e.price.in, e.price.out, e.price.cachedIn], [r.in, r.out, r.cachedIn]);
+      // The provider's own sheet first; the Hugging Face router's price where the sheet has none.
+      const router =
+        (r.in == null || r.out == null) &&
+        r.hfRouterPrice?.in != null &&
+        r.hfRouterPrice?.out != null;
+      const want = router
+        ? [r.hfRouterPrice.in, r.hfRouterPrice.out, null]
+        : [r.in, r.out, r.cachedIn];
+      assert.deepEqual([e.price.in, e.price.out, e.price.cachedIn], want, e.endpointId);
       assert.notEqual(e.price.status, 'community', e.endpointId);
     }
   assert.equal(seen.size, endpointsFile.endpoints.length);

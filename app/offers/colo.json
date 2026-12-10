@@ -19,7 +19,7 @@
       "licenseNote": "CC BY 4.0 covers Watt & Rack's compilation and derived figures (price per kW, ranges, medians). Operator rate cards and CBRE reports remain their owners'; cite them by the source URL in each row. Terms: https://wattandrack.com/methodology/#data-licence",
       "updated": "2026-10-29",
       "checkedFrom": "2026-09-26",
-      "checkedTo": "2026-10-29"
+      "checkedTo": "2026-11-28"
     },
     "coloprice": {
       "name": "Coloprice",
@@ -360,7 +360,7 @@
   "excluded": {
     "usCardsWithoutKw": 18,
     "usCardsOtherCurrency": 0,
-    "nonUsCards": 68,
+    "nonUsCards": 73,
     "nonUsOrUnmappedWholesaleMarkets": 16,
     "unmappedUsMarkets": ["Dublin", "Toronto"]
   }

@@ -35,18 +35,13 @@ check('asked for chat, the engine suggested has a chat window of its own', () =>
     .options(c)
     .filter((o) => o.recommended);
   assert.equal(picked.length, 1);
-  assert.equal(picked[0].item.chatUi, true, `${picked[0].value} has no chat window`);
+  assert.equal(picked[0].item.chatHere, true, `${picked[0].value} has no chat window`);
 });
 
-check('a reason names an API only for an engine that has one', () => {
-  for (const usage of [undefined, 'api']) {
-    const c = makeContext({
-      model: 'gemmae2',
-      hw: 's26ultra',
-      ctx: 8192,
-      recipe: 'QAT Q4_0',
-      ...(usage ? { usage } : {}),
-    });
+check('a reason names an API only for an engine that has one; a phone offers no API use', () => {
+  const values = { model: 'gemmae2', hw: 's26ultra', ctx: 8192, recipe: 'QAT Q4_0' };
+  for (const usage of [undefined, 'chat']) {
+    const c = makeContext({ ...values, ...(usage ? { usage } : {}) });
     const pick = SLOT('engine')
       .options(c)
       .find((o) => o.recommended);
@@ -54,9 +49,13 @@ check('a reason names an API only for an engine that has one', () => {
     assert.equal(pick.item.api, null);
     assert.doesNotMatch(pick.because, /API/);
   }
+  const api = SLOT('usage')
+    .options(makeContext(values))
+    .find((o) => o.value === 'api');
+  assert.match(api.disabled ?? '', /API/, 'no phone app has one: asked first, it is refused');
 });
 
-check('a server leg is suggested a server, not a laptop', () => {
+check('a server leg is suggested a machine that stays put, not a laptop', () => {
   const c = makeContext({
     org: 'company',
     model: 'gptoss120',
@@ -68,7 +67,8 @@ check('a server leg is suggested a server, not a laptop', () => {
   const pick = SLOT('hw')
     .options(c)
     .find((o) => o.recommended);
-  assert.ok(isServerClass(pick.item), `${pick.value} is not a server`);
+  assert.notEqual(pick.item.drawing, 'laptop', `${pick.value} is a laptop`);
+  assert.ok(['server_value', 'servers_unpriced'].includes(pick.item.suggestedWhy), pick.value);
 });
 
 check('"Add a machine" offers personal machines beside a Mac, servers beside a server', () => {

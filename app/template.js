@@ -6,25 +6,35 @@
 //   {@key}            another phrase, rendered with the same scope (phrases combine)
 // A phrase is a string or a list of variants; a variant is a string or
 // { text, minDetail?, maxDetail? } (detail 1 = plain words … 5 = expert).
-// Variants are picked with a seeded random generator: varied wording, yet a replay with the same
-// seed says the same words. The same variant is not used twice in a row for a key.
+// A variant is picked by the phrase's key, the question the turn answers and the turn's number
+// (`at`): the same turn always says the same words, whatever else was said or worked out before
+// it, and a phrase moves to its next variant from one turn to the next.
+// Spoken words (`voiced`): a phrase "voice.<key>" is what the voice says for "<key>" (shorter,
+// no codes or caveats); "" says nothing, and "#<kind>" says nothing but leaves a cue of that kind
+// (speech.js: "There's a tip on screen."). A phrase with no voice variant is said as written.
+import { fmtGb, fmtTps, roundForEar, usd } from './units.js';
 
 const hash = (s) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 };
-const mulberry32 = (a) => () => {
-  a = (a + 0x6d2b79f5) | 0;
-  let t = Math.imul(a ^ (a >>> 15), 1 | a);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
 
-const date = (iso, month) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleString('en', { month, year: 'numeric', timeZone: 'UTC' });
-const num = (n) =>
-  n >= 100 ? Math.round(n).toLocaleString('en') : (Math.round(n * 10) / 10).toString();
+// One formatter per month style: toLocaleString with options builds a new one on every call.
+const DATES = new Map();
+const date = (iso, month) => {
+  let f = DATES.get(month);
+  if (!f)
+    DATES.set(
+      month,
+      (f = new Intl.DateTimeFormat('en', { month, year: 'numeric', timeZone: 'UTC' })),
+    );
+  const d = new Date(`${iso}T00:00:00Z`);
+  // As toLocaleString words a date it cannot read (format() would throw).
+  return Number.isNaN(d.getTime()) ? 'Invalid Date' : f.format(d);
+};
+// Number#toLocaleString('en') builds a new formatter on every call; one does the same work.
+const EN = new Intl.NumberFormat('en');
 
 export function get(scope, path) {
   let v = scope;
@@ -35,18 +45,34 @@ export function get(scope, path) {
   return v;
 }
 
-export function createPhrasebook(book, { seed = 'seed' } = {}) {
-  const last = new Map();
-  let base = seed;
-  let counter = 0;
+/**
+ * `names`: [shown name, spoken form] pairs (a model's "Qwen4 35B-A3B" said as "Qwen 4 35B"):
+ * screens show the name, and speakable() gives the voice the spoken form.
+ */
+export function createPhrasebook(book, { names = [] } = {}) {
+  /** The turn the words are for: the question it answers and its number. */
+  let moment = { question: '', turn: 0 };
+  /** Whether words are being worked out for the voice (`voiced`). */
+  let speaking = false;
 
   const FORMATS = {
-    gb: (v) => num(v), // 23.8, 159.5, 4,892
-    fixed1: (v) => Number(v).toFixed(1),
-    fixed2: (v) => Number(v).toFixed(2),
-    // $0.35, $4.80, $12, $8,499: cents only below $10
-    usd: (v) => `$${Number(v) < 10 ? Number(v).toFixed(2) : Math.round(v).toLocaleString('en')}`,
-    int: (v) => Math.round(v).toLocaleString('en'),
+    // One formatter per quantity (units.js, DE-9): the words say what the screens show.
+    gb: (v) => fmtGb(Number(v)), // 23.8, 159.5, 4,892
+    // $0.35, $4.80, $12, $84.22, $8,499: cents only when there are cents; under ten cents two
+    // significant digits ($0.0057, $0.011), so a positive amount is never $0.00
+    usd: (v) => usd(Number(v)),
+    int: (v) => EN.format(Math.round(v)),
+    // A speed as the gauge and the rail show it: 246, 54.7, 5.3
+    tps: (v) => fmtTps(Number(v)),
+    // {nodes|plural:node} → "1 node", "3 nodes" (a count with its noun, never "1 nodes")
+    plural: (v, word) => {
+      const n = Math.round(v);
+      return `${EN.format(n)} ${n === 1 ? word : `${word}s`}`;
+    },
+    // {ms|units:millisecond} → "1 millisecond", "0.7 seconds", "1.5 seconds" (the number as given)
+    units: (v, word) => `${EN.format(v)} ${Number(v) === 1 ? word : `${word}s`}`,
+    // {amount|about} → "about $13.50"; a bound ("under $0.01") is already exact, so no "about"
+    about: (v) => (/^under /.test(String(v)) ? String(v) : `about ${v}`),
     pct: (v) => `${Math.round(v * 100)}%`,
     // 0.95 → "95th", 0.5 → "50th", 0.99 → "99th" (an ordinal percentile)
     pctile: (v) => {
@@ -59,6 +85,11 @@ export function createPhrasebook(book, { seed = 'seed' } = {}) {
     shortMonth: (v) => date(v, 'short'),
     lower: (v) => String(v).toLowerCase(),
     upper: (v) => String(v).toUpperCase(),
+    // {item.privacyText|sentence}: a value that starts a sentence, its first letter capitalised
+    sentence: (v) => {
+      const s = String(v ?? '');
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    },
     // {optionsSpoken|upto:3} keeps the first three entries (long lists are read as examples)
     upto: (v, n) => (v ?? []).slice(0, Number(n)),
     list: (v, conj) => andList(v, conj),
@@ -68,6 +99,8 @@ export function createPhrasebook(book, { seed = 'seed' } = {}) {
     // {options|map:recipe.tagged} renders a phrase per entry (entry as "item", itself as "option")
     map: (v, key, scope, detail) =>
       (v ?? []).map((el) => say(key, { ...scope, item: el.item ?? el, option: el }, { detail })),
+    // {hwPrice|as:price.row} renders a phrase with the value as its "item"
+    as: (v, key, scope, detail) => say(key, { ...scope, item: v }, { detail }),
     // {fit|phrase:status.fit} renders the phrase "status.fit.<value>"
     phrase: (v, prefix, scope, detail) => say(`${prefix}.${v}`, scope, { detail }),
   };
@@ -111,28 +144,64 @@ export function createPhrasebook(book, { seed = 'seed' } = {}) {
   }
 
   function say(key, scope = {}, { detail = 2 } = {}) {
-    const vs = variants(key, detail);
-    let i = 0;
-    if (vs.length > 1) {
-      const rnd = mulberry32(hash(`${base}:${key}:${counter++}`));
-      i = Math.floor(rnd() * vs.length);
-      if (i === last.get(key)) i = (i + 1) % vs.length;
-    }
-    last.set(key, i);
+    const spoken = speaking && `voice.${key}` in book ? `voice.${key}` : key;
+    const vs = variants(spoken, detail);
+    const i = vs.length > 1 ? (hash(`${spoken}:${moment.question}`) + moment.turn) % vs.length : 0;
     return render(vs[i].text, scope, { detail });
   }
+
+  const nameRules = names
+    .filter(([shown, said]) => shown && said && shown !== said)
+    .sort((a, b) => b[0].length - a[0].length)
+    .map(([shown, said]) => [
+      new RegExp(
+        `(?<![\\w.-])${shown.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`,
+        'g',
+      ),
+      said,
+    ]);
+  const speech = [
+    ...nameRules,
+    ...(book['speech.replace'] ?? []).map(([p, r]) => [new RegExp(p, 'g'), r]),
+  ];
 
   return {
     say,
     render,
     list: andList,
     has: (key) => key in book,
-    /** [pattern, replacement] pairs that turn screen text into speakable text. */
-    speech: book['speech.replace'] ?? [],
-    /** New seed per turn: replaying a session with the same seeds gives the same words. */
-    reseed(s) {
-      base = s;
-      counter = 0;
+    /**
+     * Screen text made speakable (units in words, names spelled out, numbers round: "about
+     * $2,000" for $1,999); what the voice says. The screen keeps the exact figures (D-10).
+     */
+    speakable(text) {
+      let out = text;
+      for (const [pattern, replacement] of speech) out = out.replace(pattern, replacement);
+      return roundForEar(out);
+    },
+    /** The turn the words are for from now on: { question, turn }. */
+    at(next) {
+      moment = next;
+    },
+    /** `fn`'s result, worked out with the words of the turn `at`; the current turn is kept. */
+    within(at, fn) {
+      const kept = moment;
+      moment = at;
+      try {
+        return fn();
+      } finally {
+        moment = kept;
+      }
+    },
+    /** `fn`'s result in spoken words: every phrase with a "voice.<key>" variant says that. */
+    voiced(fn) {
+      const kept = speaking;
+      speaking = true;
+      try {
+        return fn();
+      } finally {
+        speaking = kept;
+      }
     },
   };
 }

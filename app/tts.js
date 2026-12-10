@@ -12,7 +12,11 @@ import { levelOf } from './stt.js';
 const ECHO_TAIL_MS = 500; // a segment that starts this soon after playback ended may still be echo
 const LATENCY_WORDS = 8; // the recognizer reports words some time after they were played
 const MP3_BYTES_PER_SECOND = 64000 / 8; // server.mjs asks ElevenLabs for mp3_44100_64
-const STREAMING = Boolean(globalThis.MediaSource?.isTypeSupported?.('audio/mpeg'));
+// Whether MediaSource takes mp3. Asked once audio has arrived, never while the page loads: the
+// first media query of a fresh tab starts the browser's media stack, a long task of 50-500 ms.
+let streams = null;
+const streaming = () =>
+  (streams ??= Boolean(globalThis.MediaSource?.isTypeSupported?.('audio/mpeg')));
 const STREAM_START_MS = 2500; // no sound by then: fall back to the downloaded file
 const AudioCtx = globalThis.AudioContext ?? globalThis.webkitAudioContext;
 
@@ -62,7 +66,7 @@ export function createVoice({ onState, onError = () => {} }) {
   // element can be captured (Chrome, Edge) the analyser listens to a copy and the sound itself is
   // untouched; elsewhere (Safari, Firefox) the element is routed through the analyser, but only
   // once the context runs, so a context the browser keeps suspended never silences the voice.
-  // The context is made on the first say() and resumed on the next user gesture.
+  // The context is made when the first reply's audio arrives and resumed on the next user gesture.
   let meter = null; // false: no analyser in this browser
   const capture = typeof audio.captureStream === 'function';
 
@@ -82,11 +86,6 @@ export function createVoice({ onState, onError = () => {} }) {
     }
     return meter;
   }
-
-  const afterPaint = (fn) =>
-    globalThis.requestAnimationFrame
-      ? globalThis.requestAnimationFrame(() => setTimeout(fn))
-      : setTimeout(fn);
 
   function wakeMeter() {
     if (meter && meter.ctx.state !== 'running') meter.ctx.resume().catch(() => {});
@@ -252,13 +251,6 @@ export function createVoice({ onState, onError = () => {} }) {
   }
 
   async function speakPart(text) {
-    // Making the analyser's AudioContext is a long task the first time (about 150 ms): made once
-    // this frame is painted, still inside the gesture's activation, so the next question shows
-    // first. Every use of the meter waits for it (`!meter` reads as no level yet).
-    afterPaint(() => {
-      meterContext();
-      wakeMeter();
-    });
     const ctl = new AbortController();
     controller = ctl;
     speaking = text;
@@ -284,11 +276,18 @@ export function createVoice({ onState, onError = () => {} }) {
       if (res.type === 'opaqueredirect' || res.status === 401)
         throw new Error('Session expired — reload the page to sign in again.');
       if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error ?? `Text to speech failed (${res.status})`);
+        // A proxy or a stub may answer in plain text: the status still says what failed.
+        const why = await res.json().catch(() => ({}));
+        throw new Error(why.error ?? `Text to speech failed (${res.status})`);
       }
+      // Making the analyser's AudioContext is a long task the first time (about 150 ms): made
+      // once there is audio to play, not on the click that asked for it (the page has had the
+      // user's gesture, so it may run; wakeMeter resumes it where a browser holds it suspended).
+      // Every use of the meter waits for it (`!meter` reads as no level yet).
+      meterContext();
+      wakeMeter();
       let body = res.body;
-      if (STREAMING && body) {
+      if (body && streaming()) {
         const [live, spare] = body.tee(); // `spare` keeps every byte for the fallback
         try {
           await playStreaming(live);
@@ -336,5 +335,5 @@ export function createVoice({ onState, onError = () => {} }) {
     return out;
   }
 
-  return { say, stop, echoSources, level, unplayed: () => unplayed, streaming: STREAMING };
+  return { say, stop, echoSources, level, unplayed: () => unplayed };
 }

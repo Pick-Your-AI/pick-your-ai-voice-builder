@@ -177,7 +177,8 @@ await check(
       cachedShare: 0.9,
     };
     const all = deriveContext({ ...v, endpoint: 'coreweave:q36:hf' }).candidate;
-    assert.equal(all.monthlyCost.amount, 258);
+    // $8.60 a day at these rates (CoreWeave q36), a month being 365/12 days.
+    assert.ok(Math.abs(all.monthlyCost.amount - (258 / 30) * (365 / 12)) < 0.01);
     assert.ok(all.monthlyCost.partial);
     assert.equal(
       deriveContext({ ...v, inputTokens: 1000000, endpoint: 'coreweave:q36:hf' }).candidate,

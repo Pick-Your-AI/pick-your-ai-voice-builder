@@ -17,6 +17,8 @@ import {
   UC,
   UC_GPU,
   WATT_RACK,
+  azureRecheck,
+  azureRetailUrls,
   coloFromSources,
   mergeRentals,
   ucQueryUrl,
@@ -76,6 +78,19 @@ async function fetchUcOffers() {
       }
   }
   return { offers, updatedAt };
+}
+
+// Every retail meter of the hand-checked Azure machines, following NextPageLink.
+async function fetchAzureItems(rows) {
+  const items = [];
+  for (let url of azureRetailUrls(rows)) {
+    while (url) {
+      const page = await getJson(url);
+      items.push(...(page.Items ?? []));
+      url = page.NextPageLink;
+    }
+  }
+  return items;
 }
 
 const usd = (v) => `$${v.toFixed(2)}`;
@@ -139,20 +154,32 @@ let failed = 0;
 // ---------------------------------------------------------------- rentals
 const rentalsBefore = readJson('rentals.json');
 try {
-  const [{ offers, updatedAt }, tracked] = await Promise.all([
+  const [{ offers, updatedAt }, tracked, azureItems] = await Promise.all([
     fetchUcOffers(),
     getJson(UC.providersApi),
+    fetchAzureItems(rentalsBefore.rentals),
   ]);
+  const today = new Date().toISOString().slice(0, 10);
+  const azure = azureRecheck(rentalsBefore.rentals, azureItems, today);
   const uc = ucRows(offers, { now: updatedAt });
-  const rentals = mergeRentals(rentalsBefore, {
-    rows: uc.rows,
-    providers: uc.providers,
-    meta: {
-      updatedAt,
-      dropped: uc.dropped,
-      providersTracked: (tracked.providers ?? []).map((p) => p.id),
+  const rentals = mergeRentals(
+    {
+      ...rentalsBefore,
+      providers: rentalsBefore.providers.map((p) =>
+        p.id === 'azure' && p.via !== 'unitedcompute' ? { ...p, checked: today } : p,
+      ),
+      rentals: azure.rows,
     },
-  });
+    {
+      rows: uc.rows,
+      providers: uc.providers,
+      meta: {
+        updatedAt,
+        dropped: uc.dropped,
+        providersTracked: (tracked.providers ?? []).map((p) => p.id),
+      },
+    },
+  );
   const status = await write('rentals.json', rentals, rentalsBefore);
   console.log(
     `United Compute: ${offers.length} offers read (updated ${updatedAt}); dropped ${Object.entries(
@@ -160,6 +187,9 @@ try {
     )
       .map(([k, v]) => `${v} ${k}`)
       .join(', ')}`,
+  );
+  console.log(
+    `Azure retail prices: ${azureItems.length} meters read; ${azure.gone.length ? `gone: ${azure.gone.join(', ')}` : 'every hand-checked Azure row still listed'}`,
   );
   for (const line of rentalDiff(rentalsBefore, rentals)) console.log(line);
   console.log(`  → ${status}`);

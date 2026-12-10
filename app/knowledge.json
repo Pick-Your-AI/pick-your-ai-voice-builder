@@ -801,6 +801,7 @@
       "category": "speed",
       "aliases": [
         "why is it slower at 256K",
+        "why is this slower at 256K",
         "slower at long context",
         "speed drops as the conversation grows",
         "full context speed",
@@ -1526,21 +1527,103 @@
     },
     {
       "id": "gdpr_processor",
-      "title": "GDPR and processors (DPA)",
+      "title": "GDPR and processors",
       "category": "privacy",
-      "aliases": [
-        "GDPR",
-        "DPA",
-        "data processing agreement",
-        "processor",
-        "European data protection"
-      ],
+      "aliases": ["GDPR", "processor", "European data protection"],
       "short": "Under the EU's GDPR, a company that processes personal data for you is a 'processor' and must be bound by a contract, often called a DPA.",
       "detail": "The contract sets what data, why, for how long, and the processor's duties. Sending people's data to a cloud AI usually makes the provider your processor.",
       "technical": "GDPR Art. 4(8): a processor processes personal data on behalf of the controller. Art. 28(3): processing by a processor shall be governed by a binding contract setting subject-matter, duration, nature, purpose, data types and obligations.",
-      "related": ["baa", "data_residency", "zero_data_retention"],
+      "related": ["dpa", "baa", "data_residency", "zero_data_retention"],
       "sources": [
         { "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng", "checked": "2026-12-03" }
+      ]
+    },
+    {
+      "id": "dpa",
+      "title": "DPA (data processing agreement)",
+      "category": "privacy",
+      "aliases": ["DPA", "data processing agreement", "data processing addendum"],
+      "short": "A DPA is the contract that binds a provider handling personal data for you to only use it as you instruct, as the EU's GDPR requires.",
+      "detail": "It says what data the provider processes, why and for how long, how it is kept safe and what happens to it at the end. Team and API plans often offer one; free consumer plans usually do not.",
+      "technical": "GDPR Art. 28(3): processing by a processor shall be governed by a contract that sets out the subject-matter and duration, nature and purpose, type of personal data and categories of data subjects, and the obligations and rights of the controller.",
+      "related": ["gdpr_processor", "data_residency", "retention_controls"],
+      "sources": [
+        { "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng", "checked": "2026-12-09" }
+      ]
+    },
+    {
+      "id": "sso",
+      "title": "SSO (single sign-on)",
+      "category": "privacy",
+      "aliases": ["SSO", "single sign-on", "single sign on", "SAML"],
+      "short": "Single sign-on lets people log in with the organisation's own account instead of a separate password for each app.",
+      "detail": "IT keeps one place to switch access on and off: someone who leaves loses every app at once. Business plans offer it, often through SAML or OpenID Connect.",
+      "technical": "NIST SP 800-63-4: an authentication process by which one account and its authenticators are used to access multiple applications in a seamless manner, generally implemented with a federation protocol.",
+      "related": ["scim", "audit_logs", "seat"],
+      "sources": [
+        { "url": "https://csrc.nist.gov/glossary/term/single_sign_on", "checked": "2026-12-09" }
+      ]
+    },
+    {
+      "id": "scim",
+      "title": "SCIM user provisioning",
+      "category": "privacy",
+      "aliases": ["SCIM", "user provisioning", "SCIM provisioning", "automatic provisioning"],
+      "short": "SCIM provisioning adds and removes people's accounts in an app automatically from the organisation's own user directory.",
+      "detail": "Without it, someone adds every new colleague by hand and has to remember to remove those who leave. It usually comes with single sign-on on business plans.",
+      "technical": "RFC 7644: the System for Cross-domain Identity Management (SCIM) is an HTTP-based protocol for managing identities across domains, for example from an enterprise to a cloud service provider, with a common user schema.",
+      "related": ["sso", "audit_logs", "seat"],
+      "sources": [
+        { "url": "https://datatracker.ietf.org/doc/html/rfc7644", "checked": "2026-12-09" }
+      ]
+    },
+    {
+      "id": "audit_logs",
+      "title": "Audit logs",
+      "category": "privacy",
+      "aliases": ["audit logs", "audit log", "audit trail"],
+      "short": "An audit log is a dated record of who did what in an app: who signed in, and what they shared or changed.",
+      "detail": "Admins and auditors use it to check access after the fact. Which events are logged, and for how long the log is kept, differ from plan to plan.",
+      "technical": "NIST glossary: a chronological record of system activities, including records of system accesses and operations performed in a given period.",
+      "related": ["sso", "retention_controls", "soc2"],
+      "sources": [
+        { "url": "https://csrc.nist.gov/glossary/term/audit_log", "checked": "2026-12-09" }
+      ]
+    },
+    {
+      "id": "retention_controls",
+      "title": "Retention controls",
+      "category": "privacy",
+      "aliases": [
+        "retention controls",
+        "retention policy",
+        "retention policies",
+        "deletion controls"
+      ],
+      "short": "Retention controls let an admin decide how long chats and files are kept, and delete them for good once that time is up.",
+      "detail": "Some rules require keeping records for a minimum time; others favour deleting what is no longer needed. Without these controls the provider's own defaults apply.",
+      "technical": "Microsoft Purview retention settings: retain-only (keep content forever or for a set period), delete-only (permanently delete after a set period), or retain and then delete.",
+      "related": ["zero_data_retention", "audit_logs", "dpa"],
+      "sources": [
+        { "url": "https://learn.microsoft.com/en-us/purview/retention", "checked": "2026-12-09" }
+      ]
+    },
+    {
+      "id": "fedramp",
+      "title": "FedRAMP",
+      "category": "privacy",
+      "aliases": ["FedRAMP", "FedRAMP Moderate", "fed ramp"],
+      "short": "FedRAMP is the US government's standard security assessment for cloud services sold to federal agencies.",
+      "detail": "Moderate is the middle of its three levels (Low, Moderate, High), for data whose loss would seriously harm an agency. The FedRAMP Marketplace lists the services that hold it.",
+      "technical": "GSA: a governmentwide program that provides a standardized approach to security and risk assessment for cloud products and services. Impact levels follow FIPS 199 (low, moderate, high potential impact).",
+      "related": ["soc2", "data_residency"],
+      "sources": [
+        {
+          "url": "https://www.gsa.gov/technology/government-it-initiatives/fedramp",
+          "checked": "2026-12-09"
+        },
+        { "url": "https://csrc.nist.gov/pubs/fips/199/final", "checked": "2026-12-09" },
+        { "url": "https://www.fedramp.gov/", "checked": "2026-12-09" }
       ]
     },
     {

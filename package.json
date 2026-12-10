@@ -16,6 +16,7 @@
     "prices:models-dev": "node app/offers/models-dev.mjs",
     "prices:diff": "node app/offers/models-dev.mjs --diff",
     "prices:history": "node app/offers/price-history.mjs",
+    "offers:refresh": "node app/offers/router-refresh.mjs",
     "catalog:refresh": "node app/catalog-refresh.mjs",
     "hardware:epoch": "node app/epoch-import.mjs",
     "timings": "node app/timings.mjs",
@@ -28,7 +29,16 @@
     "format:check": "prettier --check .",
     "contracts:verify": "node scripts/contracts.mjs verify",
     "contracts:update": "node scripts/contracts.mjs update",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "rail:counts": "node scripts/rail-counts.mjs",
+    "check:scenes": "node app/scenes.check.mjs",
+    "ui:walk": "node scripts/ui-walk.mjs",
+    "ui:contrast": "node scripts/ui-walk.mjs --only contrast",
+    "ui:clip": "node scripts/ui-walk.mjs --only clip,cover,scroll",
+    "tour:check": "node scripts/tour-check.mjs",
+    "flow:check": "node scripts/flow-check.mjs",
+    "ui:refs": "node scripts/refs-check.mjs",
+    "consistency": "node scripts/consistency.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

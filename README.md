@@ -20,6 +20,8 @@ cp .env.example .env   # then fill in ELEVENLABS_API_KEY and TYPESAFE_API_KEY; .
 npm start              # http://127.0.0.1:5180 (VOICE_DEMO_PORT to change)
 ```
 
+Recording is opt-in, as on the hosted demo: the first time you talk or type, the page asks whether it may save the conversation for training (text only, 12 months), and only after Yes are scrubbed turns written to `app/sessions/<session>.jsonl` (gitignored) for evals and timings. **More › Recording and privacy** changes the answer and deletes what was saved; `VOICE_RECORD_WITHOUT_CONSENT=1` is the local-dev override that records without asking ([docs/PRIVACY.md](docs/PRIVACY.md)).
+
 Open the page in Chrome or Edge and allow the microphone, or click and type. **Take the tour** (or `?tour=1`) runs the scripted demo; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/CONCEPT.md §13](docs/CONCEPT.md#13-local-live-demo).
 
 | Script                      | What it does                                                                                                                                                                                                         |
@@ -30,6 +32,7 @@ Open the page in Chrome or Edge and allow the microphone, or click and type. **T
 | `npm run prices:models-dev` | Rebuilds `app/offers/models-dev.json`, the labelled models.dev community data (MIT) the vendor files lack.                                                                                                           |
 | `npm run prices:diff`       | Writes `app/offers/models-dev-diff.md`: our prices vs models.dev and AICostBudget; edits no vendor price.                                                                                                            |
 | `npm run prices:history`    | Rebuilds `app/offers/price-history.json` from LiteLLM's git history (MIT); see DATA_SOURCES §9.                                                                                                                      |
+| `npm run offers:refresh`    | Re-reads the Hugging Face router's speeds and prices into `app/offers/endpoints.json`.                                                                                                                               |
 | `npm run catalog:refresh`   | Hub metadata for catalog repos from hub-stats (Apache-2.0), Hub API fallback; changes no catalog value.                                                                                                              |
 | `npm run hardware:epoch`    | Fills catalog GPU gaps from Epoch AI hardware data (CC BY 4.0), labelled; never overwrites vendor values.                                                                                                            |
 | `npm run timings`           | p50/p90/max per stage of spoken turns from local recordings.                                                                                                                                                         |

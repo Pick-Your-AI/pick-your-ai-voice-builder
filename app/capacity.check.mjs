@@ -356,11 +356,18 @@ check('rentalPlacement: the offer’s recorded GPU memory counts, not its card c
   assert.ok(rentalPlacement(entry, artifact, { gpusPerUnit: { value: 1 } }, 288, 1));
 });
 
+// Refreshed rentals (United Compute API, updated 2026-12-08T02:18Z,
+// https://unitedcompute.ai/api/v1/offers?gpu=b300-sxm-288gb and ?gpu=mi350x-288gb): B300 offers
+// now record 268 GB per GPU (the card class says 288), MI350X offers (Cloudrift, Fluence,
+// Runcrate) record 294 GB. The MI350X is now the largest rented GPU with offers, so models that
+// need several cards size on it.
 check('rentals: the scene draws every billed GPU at its real memory', () => {
+  // 40 sessions need 283.2 GB: the 288 GB B300 class holds it, the offer's recorded 268 GB does
+  // not, so EverxCloud's 1-GPU B300 bills two copies of 20 sessions, each on a 268 GB card.
   const c = deriveContext({
     model: 'gptoss120',
     route: 'rented_gpu',
-    peakConcurrency: 64,
+    peakConcurrency: 40,
     hoursPerMonth: 100,
   });
   const cand = COLLECTIONS.rentals(c).find(
@@ -369,15 +376,15 @@ check('rentals: the scene draws every billed GPU at its real memory', () => {
   assert.ok(cand);
   const scene = sceneOf({ route: 'rented_gpu', shortlist: [cand], candidate: cand, values: {} });
   assert.equal(scene.rental.gpus, 2);
-  assert.equal(scene.rental.vram, 288);
+  assert.equal(scene.rental.vram, 268);
 });
 
 check('rentals: replica counts beyond the first guess are enumerated', () => {
-  // 87 sessions: one copy is 234.66 GB + 1.2127 GB per session, so a 288 GB card holds
-  // 43 sessions; three 1-GPU units (29 each) work, two (44 each) do not.
-  const list = rentalsOf('gptoss120', 87);
-  const three = list.find((x) => x.id === 'uc:b300|everxcloud|datacenter|on_demand|1');
-  assert.ok(three, 'EverxCloud B300 must not be dropped');
+  // 97 sessions: one copy is 234.66 GB + 1.2127 GB per session, so a 294 GB MI350X holds
+  // 48 sessions; three 1-GPU units (33 each) work, two (49 each) do not.
+  const list = rentalsOf('gptoss120', 97);
+  const three = list.find((x) => x.id === 'uc:mi350x-288gb|cloudrift|datacenter|on_demand|1');
+  assert.ok(three, 'Cloudrift MI350X must not be dropped');
   assert.equal(factOf(three, 'replicas').value, 3);
   assert.equal(factOf(three, 'gpus').value, 3);
   assert.ok(factOf(three, 'need').freeGb >= 0);
@@ -440,12 +447,12 @@ const factOf = (x, key) => x.facts.find((f) => f.key === key);
 check('rentals: a billed unit holds the whole model; separate units are never one machine', () => {
   const list = rentalsOf('glm53f');
   const ids = list.map((x) => x.id);
-  // Two 1-GPU 288 GB units cannot hold the 328 GB file; one 2-GPU instance can.
-  assert.ok(!ids.includes('uc:b300|everxcloud|datacenter|on_demand|1'));
-  const two = list.find((x) => x.id === 'uc:b300|lium|community|on_demand|2');
+  // Two 1-GPU 294 GB MI350X units cannot hold the 328 GB file; one 2-GPU instance can.
+  assert.ok(!ids.includes('uc:mi350x-288gb|cloudrift|datacenter|on_demand|1'));
+  const two = list.find((x) => x.id === 'uc:mi350x-288gb|cloudrift|datacenter|on_demand|2');
   assert.ok(two);
   assert.equal(factOf(two, 'gpus').value, 2);
-  assert.equal(factOf(two, 'vram').value, 576);
+  assert.equal(factOf(two, 'vram').value, 588);
   assert.equal(factOf(two, 'replicas').value, 1);
   assert.ok(factOf(two, 'need').value <= factOf(two, 'vram').value);
   assert.ok(list.length > 0);
@@ -454,11 +461,11 @@ check('rentals: a billed unit holds the whole model; separate units are never on
 
 check('rentals: independent replicas each hold a full model and share the sessions', () => {
   const list = rentalsOf('gptoss120', 64);
-  const two = list.find((x) => x.id === 'uc:b300|everxcloud|datacenter|on_demand|1');
+  const two = list.find((x) => x.id === 'uc:mi350x-288gb|cloudrift|datacenter|on_demand|1');
   assert.ok(two);
   assert.equal(factOf(two, 'gpus').value, 2);
   assert.equal(factOf(two, 'replicas').value, 2);
-  assert.equal(factOf(two, 'vram').value, 288);
+  assert.equal(factOf(two, 'vram').value, 294);
   assert.match(factOf(two, 'replicas').note, /serving 32 sessions/);
   assert.ok(factOf(two, 'need').freeGb >= 0);
 });
@@ -969,11 +976,10 @@ check('a speed that rounds the same at the start and full is not said to drop', 
 check(
   'engines far slower than another are not suggested; unfittable splits are not offered',
   () => {
+    // Only vLLM runs the FP8 safetensors version (catalog runtimes, D-1: Ollama's import page
+    // documents no pre-quantized safetensors scheme), so it is the one suggested for it.
     const c = deriveContext({ ...SERVER, recipe: 'FP8', users: 64, concurrency: 64 });
     const engines = COLLECTIONS.engines(c);
-    const tps = (id) => engines.find((e) => e.id === id).engineTps;
-    assert.ok(tps('ollama') < tps('vllm') * 0.8);
-    assert.deepEqual(engines.find((e) => e.id === 'ollama').bestFor, []);
     assert.ok(engines.find((e) => e.id === 'vllm').bestFor.length > 0);
     // A whole 130 GB copy cannot sit on one 96 GB GPU (llama.cpp); vLLM spreads the experts.
     const splits = (engine, recipe) =>

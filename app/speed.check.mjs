@@ -3,6 +3,7 @@
 // the finished build's summary), with the audit's own reproductions.
 import assert from 'node:assert/strict';
 import { initialState, applyTurn, narrate } from './engine.js';
+import { fmtGb, fmtTps } from './units.js';
 
 // Browser-free stub: gauge.js reads matchMedia at load.
 globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {}, addListener() {} });
@@ -31,14 +32,28 @@ const BOX = {
   concurrency: 64,
 };
 
-check('one server shows one headline speed whether users are set or unset', () => {
+check('one server shows per-session speed at its sessions, one chat alone said as that', () => {
   const unset = built(BOX);
   const set = built({ ...BOX, users: 50 });
+  // The dial, the comparison and the sheet read the build's figures (providers.js figuresOf).
   const dial = measure(unset).r.perStreamTps;
-  assert.ok(close(dial, unset.headline.tps), `dial ${dial} vs headline ${unset.headline.tps}`);
-  assert.ok(close(measure(set).r.perStreamTps, set.headline.tps));
+  assert.ok(
+    close(dial, unset.figures.perStreamTps),
+    `dial ${dial} vs ${unset.figures.perStreamTps}`,
+  );
+  assert.equal(unset.figures.speedKey, 'many');
+  // One chat alone is the "at the start" figure every row and the reply quote.
+  assert.ok(close(unset.figures.aloneTps, unset.headline.tps));
+  assert.ok(dial < unset.figures.aloneTps, 'all sessions busy is slower than one alone');
+  // Users stated: the load model's per-user speed is the headline, one chat alone beside it.
+  const mixed = measure(set).r;
+  assert.equal(mixed.speedKey, 'busy');
+  // The plan's speed line reads the context's figures: the mix's, as the dial does.
+  assert.equal(set.figures.speedKey, 'busy');
+  assert.ok(close(set.figures.perStreamTps, mixed.perStreamTps));
+  assert.ok(close(mixed.perStreamTps, set.headline.busyTps));
+  assert.ok(close(mixed.aloneTps, set.headline.tps));
   assert.ok(close(unset.headline.tps, set.headline.tps), 'users do not change the solo speed');
-  // Every "at the start" surface quotes it: the version rows, the engine rows, the reply.
   assert.ok(close(unset.chosen.start.tps, unset.headline.tps));
   const c = makeContext(BOX);
   const row = (slot, value) =>
@@ -47,12 +62,12 @@ check('one server shows one headline speed whether users are set or unset', () =
       .find((o) => o.value === value);
   assert.ok(close(row('recipe', 'FP8').item.tps, unset.headline.tps));
   assert.ok(close(row('engine', 'vllm').item.engineTps, unset.headline.tps));
-  // The sized (all sessions active) speed stays its own, lower, labelled figure.
-  assert.ok(measure(unset).r.loadedTps < unset.headline.tps);
 });
 
 check('dropping the slower engines still recommends the fastest compatible one', () => {
-  for (const usage of [undefined, 'chat', 'api']) {
+  // A chat app refuses this FP8 version outright (no engine with a chat window runs it): the
+  // chat-app case is the check "asked for a chat app, nothing without a chat window is offered".
+  for (const usage of [undefined, 'api']) {
     const c = makeContext({ ...BOX, engine: undefined, ...(usage ? { usage } : {}) });
     const options = SLOT('engine').options(c);
     const picked = options.filter((o) => o.recommended);
@@ -130,14 +145,17 @@ const sheetOf = async (values) => {
 };
 const rowOf = (d, key) => d.rows.find((r) => r.key === key)?.value ?? '';
 
-check('the print sheet quotes the dial start speed, not the all-sessions-active one', async () => {
-  const { d } = await sheetOf(BOX);
-  const dial = measure(built(BOX)).r.perStreamTps;
-  assert.ok(Math.abs(dial - 175.92) < 0.1, 'the audit reproduction');
-  const shown = rowOf(d, 'per_stream');
-  assert.match(shown, new RegExp(`~${Math.round(dial)} tok/s at the start`));
-  assert.doesNotMatch(shown, /56\.4/);
-});
+check(
+  'the print sheet quotes per-session speed at the sessions asked, one alone beside it',
+  async () => {
+    const { d } = await sheetOf(BOX);
+    const f = built(BOX).figures;
+    assert.ok(Math.abs(measure(built(BOX)).r.perStreamTps - f.perStreamTps) < 1e-9);
+    const shown = rowOf(d, 'per_stream');
+    assert.match(shown, new RegExp(`^~${fmtTps(f.perStreamTps)} tok/s`));
+    assert.match(shown, new RegExp(`one chat alone ~${Math.round(f.aloneTps)} tok/s`));
+  },
+);
 
 check('an invalid workload is unknown in the sheet rows and the exported SVG', async () => {
   const { d, svg } = await sheetOf({ ...BOX, users: 50, profile: 'agent' });
@@ -165,7 +183,7 @@ check('a target the engine cannot serve is a miss on every surface, never a fit'
     initialState(),
   );
   const turn = applyTurn(prev, [{ type: 'set', slot: 'concurrency', value: 4 }]);
-  const said = narrate(prev, turn.state, turn.events, { seed: 'verdict' });
+  const said = narrate(prev, turn.state, turn.events).text;
   assert.doesNotMatch(said, /should (fit|work)/);
   assert.match(said, /one session at a time/);
   const values = { ...MAC, concurrency: 4 };
@@ -186,8 +204,7 @@ check('a target the engine cannot serve is a miss on every surface, never a fit'
   assert.match(rowOf(d, 'per_stream'), /one conversation alone would run at about 81 tok\/s/);
   assert.doesNotMatch(rowOf(d, 'per_stream'), /at the start/);
   assert.doesNotMatch(rowOf(d, 'aggregate'), /81/);
-  const { withStartSpeed } = await import('./gauge.js');
-  const { capacityOf } = await import('./capacity.js');
+  const { figuresOf } = await import('./providers.js');
   const input = {
     modelId: 'qnext',
     recipe: '6bit',
@@ -197,7 +214,7 @@ check('a target the engine cannot serve is a miss on every surface, never a fit'
     contextTokens: 32768,
     concurrency: 4,
   };
-  const dial = withStartSpeed(capacityOf(input), input);
+  const dial = figuresOf(input);
   assert.equal(dial.fits, false, 'the dial keeps the failed verdict');
   assert.equal(dial.perStreamTps, null);
   assert.ok(Math.abs(dial.aloneTps - 81.0153) < 0.01);
@@ -269,7 +286,9 @@ check('every member is checked at its own leg share, whichever member is in view
     const c = makeContext(hybrid, 2, focus);
     assert.equal(c.mixFit, 'yes', `focus ${focus}: one local session fits both members`);
     const per = sheetData(c).rows.find((r) => r.key === 'per_stream').value;
-    tps.push(Number(/~([\d.]+) tok\/s at the start/.exec(per)?.[1]));
+    // Each member's own one-chat-alone figure, beside the per-user one (gauge.js mixGauge).
+    const alone = /one chat alone ~([\d.]+)/.exec(per) ?? /~([\d.]+) tok\/s at the start/.exec(per);
+    tps.push(Number(alone?.[1]));
   }
   assert.ok(Math.abs(tps[0] - 81.0) < 0.1, `member 0 speed ${tps[0]}`);
   assert.ok(Math.abs(tps[1] - 68.6) < 0.1, `member 1 speed ${tps[1]}`);
@@ -315,27 +334,17 @@ check(
   },
 );
 
-check('the chat-window preference is a disclosed assumption, said in the reason', () => {
-  const A = CATALOG.assumptions;
-  assert.equal(typeof A.chatWindowWorth, 'number');
-  assert.match(A.chatWindowWorthNote, /^\[assumption\]/);
-  const c = makeContext({
-    model: 'q122',
-    hw: 'rtxproserver',
-    ctx: 32768,
-    recipe: 'FP8',
-    usage: 'chat',
-    concurrency: 1,
-  });
-  const noChat = SLOT('engine')
-    .options(c)
-    .find((o) => (o.item.because ?? o.because)?.includes('no chat window of its own'));
-  assert.ok(noChat, 'the reproduction keeps the no-chat-window warning');
-  assert.match(
-    noChat.item.because ?? noChat.because,
-    new RegExp(`${Math.round(A.chatWindowWorth * 100)}% as fast`),
-  );
-  assert.match(noChat.item.because ?? noChat.because, /assumption/);
+check('asked for a chat app, nothing without a chat window is offered, however fast', () => {
+  const values = { model: 'q122', hw: 'rtxproserver', ctx: 32768, usage: 'chat', concurrency: 1 };
+  const versions = SLOT('recipe').options(makeContext(values));
+  const fp8 = versions.find((o) => o.value === 'FP8');
+  assert.match(fp8.disabled ?? '', /chat window/, 'a version only engines without one run');
+  const pick = versions.find((o) => o.recommended);
+  assert.ok(pick && !pick.disabled, 'a version a chat engine runs is suggested');
+  const engines = SLOT('engine').options(makeContext({ ...values, recipe: pick.value }));
+  assert.match(engines.find((o) => o.value === 'vllm').disabled ?? '', /not for a chat app/);
+  const engine = engines.find((o) => o.recommended);
+  assert.equal(engine?.item.chatHere, true, `${engine?.value} has no chat window`);
 });
 
 check('memory is quoted against the usable pool on the sheet and in the comparison', async () => {
@@ -353,8 +362,9 @@ check('memory is quoted against the usable pool on the sheet and in the comparis
   assert.ok(poolGb < capacityGb, 'unified memory: the usable pool is less than the whole');
   const r = measure(c).r;
   const cell = cellOf('memory', { r }, { r }, { capacity: capacityGb });
-  assert.match(cell, new RegExp(`of ${poolGb.toFixed(1)} GB usable`));
-  assert.doesNotMatch(cell, new RegExp(`of ${capacityGb.toFixed(1)} GB`));
+  // Sizes as every screen prints them (units.js fmtGb): one decimal under 100, no trailing ".0".
+  assert.match(cell, new RegExp(`of ${fmtGb(poolGb)} GB usable`));
+  assert.doesNotMatch(cell, new RegExp(`of ${fmtGb(capacityGb)} GB`));
   const row = sheetData(c).rows.find((x) => x.key === 'memory_use').value;
   assert.match(row, new RegExp(`of ${poolGb} GB usable`));
 });
@@ -379,7 +389,7 @@ check(
 );
 
 check(
-  'a hybrid with an own server lists servers first and keeps its share on the sheet',
+  'a hybrid with an own server leads with a priced setup, else a server, and keeps its share',
   async () => {
     const { sheetData } = await import('./datasheet.js');
     const legs = 'own_server.restricted.30+model_api.public.70';
@@ -391,15 +401,25 @@ check(
       ctx: 32768,
       concurrency: 16,
     };
-    const top = SLOT('solutions').options(makeContext(values))[0].item;
-    assert.equal(CATALOG.hardware.find((h) => h.id === top.hwId).word, 'server');
+    const options = SLOT('solutions').options(makeContext(values));
+    const top = options[0].item;
+    const desk = (o) => {
+      const h = CATALOG.hardware.find((x) => x.id === o.item.hwId);
+      return h.drawing !== 'laptop' && h.class !== 'phone';
+    };
+    // The setup the step leads with is priced whenever a priced one on a desk machine serves it
+    // (never an unpriced flagship ahead of it, D4); with none priced, a server.
+    if (options.some((o) => o.item.hardwareUsd != null && desk(o))) {
+      assert.ok(top.hardwareUsd != null && desk(options[0]), top.id);
+      // The most speed per dollar among them (price per token a second, all sessions together).
+      const per = (o) => o.item.hardwareUsd / o.item.aggregateTps;
+      const prices = options.filter((o) => o.item.hardwareUsd != null && desk(o));
+      assert.equal(per(options[0]), Math.min(...prices.map(per)));
+    } else assert.equal(CATALOG.hardware.find((h) => h.id === top.hwId).word, 'server');
     const schema = JSON.stringify(
       (await import('./schema.json', { with: { type: 'json' } })).default,
     );
-    assert.match(
-      schema,
-      /"route":"\{values\.route\}","legs":"\{values\.legs\}","hw":"\{item\.hwId\}"/,
-    );
+    assert.match(schema, /"route":"\{values\.route\}","legs":"\{values\.legs\}"/);
     const c = deriveContext({
       ...values,
       hw: top.hwId,
@@ -415,22 +435,36 @@ check(
   },
 );
 
-check('the fallback machine for a server role says it is not a server', () => {
-  const c = makeContext({
-    org: 'company',
-    route: 'own_server',
-    model: 'q35b',
-    ctx: 32768,
-    concurrency: 1,
-    engine: 'mlx',
-    recipe: 'UD-Q4_K_M',
-  });
-  const flagged = SLOT('hw')
-    .options(c)
-    .filter((o) => o.item.suggestedNotServer);
-  assert.ok(flagged.length, 'the reproduction has no server that runs it');
-  for (const o of flagged)
-    assert.match(o.item.because ?? o.because ?? '', /no server-class machine/);
+check('a server role is given a laptop only when only laptops run the model, and says so', () => {
+  const min = CATALOG.assumptions.minUsableTps;
+  let walked = 0;
+  // Every model with every engine fixed (an engine picked first, then the machine crumb tapped).
+  for (const m of CATALOG.models)
+    for (const engine of [undefined, ...CATALOG.engines.map((e) => e.id)]) {
+      const options = SLOT('hw').options(
+        makeContext({ org: 'company', route: 'own_server', model: m.id, ctx: 32768, engine }),
+      );
+      const pick = options.find((o) => o.recommended);
+      if (!pick) continue;
+      walked++;
+      const where = `${m.id} × ${engine ?? 'any engine'}: ${pick.value}`;
+      const stays = options.filter(
+        (o) =>
+          o.item.drawing !== 'laptop' &&
+          o.item.modelFits &&
+          (o.item.modelTps ?? 0) >= min &&
+          CATALOG.hardware.find((h) => h.id === o.value)?.class !== 'phone',
+      );
+      if (pick.item.drawing === 'laptop') {
+        assert.equal(pick.item.suggestedWhy, 'not_server', where);
+        assert.equal(stays.length, 0, where);
+      } else assert.notEqual(pick.item.suggestedWhy, 'not_server', where);
+      if (pick.item.suggestedWhy === 'not_server') assert.match(pick.because, /only laptops/);
+      // No suggestion is made on a speed nobody estimated.
+      assert.ok(pick.item.modelTps != null, `${where}: suggested without a speed`);
+      assert.doesNotMatch(pick.because, /about\s+tokens/, where);
+    }
+  assert.ok(walked > 100, `only ${walked} suggestions were walked`);
 });
 
 check(
