@@ -2180,6 +2180,9 @@ function commit(input, actions, jev, before = state, ahead = null) {
   if (!lateIn()) return void afterLate.add(() => commit(input, actions, jev));
   flushClick();
   flushTurn();
+  // The question the turn was taken at, kept before the new one is applied: spoken and typed turns
+  // can render the next question before the turn is finished (the deferred trace).
+  const step = vm.displayed[0] ?? null;
   // Worked out ahead for this state and turn (speculation), else now.
   ahead ??= speculated(input, actions);
   // The words of this turn (template.js): the question it answers and its number.
@@ -2233,7 +2236,7 @@ function commit(input, actions, jev, before = state, ahead = null) {
   const shown = state;
   const picks = needsPick;
   pendingTurn = () =>
-    finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, ahead?.reply);
+    finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, ahead?.reply, step);
   if (ahead) {
     // Finished in the click itself: the voice starting and the recording wait for its frame.
     painting = true;
@@ -2272,7 +2275,18 @@ function flushAfter() {
   for (const fn of run) fn();
 }
 
-function finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, aheadReply) {
+function finishTurn(
+  input,
+  actions,
+  jev,
+  before,
+  shown,
+  picks,
+  events,
+  replayOnly,
+  aheadReply,
+  step,
+) {
   // A confirmed mishearing ("chatter up" → "Chat app"): pre-fill the dictionary form, the user decides.
   const learned = events.find((e) => e.type === 'learn');
   if (learned) {
@@ -2329,7 +2343,6 @@ function finishTurn(input, actions, jev, before, shown, picks, events, replayOnl
   turnNo += 1;
   const after = snap(shown);
   const turn = turnNo;
-  const step = vm.displayed[0] ?? null; // the question on screen when the turn was taken
   const corrected = correcting?.turn ?? null;
   // Sent once the frame that shows the reply is on screen, so it carries what the UI did.
   afterFrame(() =>

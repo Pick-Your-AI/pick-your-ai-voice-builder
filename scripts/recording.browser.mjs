@@ -24,7 +24,20 @@ const URL_ = `http://127.0.0.1:${PORT}/`;
 const SHOTS = process.argv.includes('--shots')
   ? process.argv[process.argv.indexOf('--shots') + 1]
   : null;
-const OPTION = '.rg .rt[data-action^="set:"]';
+// An option in the live rail: rows on their way out are inert and detached a frame later.
+const OPTION = '.rg:not(.leaving) .rt[data-action^="set:"]';
+// The first option that can be used (visible, enabled, not hidden, leaving or inert), clicked in
+// the page so a row that goes while the check looks for it is skipped, not waited on.
+function pickFirst(sel) {
+  const live = (el) =>
+    el.isConnected &&
+    !el.closest('[hidden], .leaving, [inert]') &&
+    !el.matches(':disabled') &&
+    el.getClientRects().length > 0;
+  const pick = [...document.querySelectorAll(sel)].find(live);
+  pick?.click();
+  return Boolean(pick);
+}
 const CONFIG = {
   mode: 'hosted',
   recording: 'opt-in',
@@ -85,8 +98,8 @@ async function visitor(browser, viewport) {
   await page.goto(URL_, { waitUntil: 'load' });
   await page.locator(OPTION).first().waitFor({ state: 'visible', timeout: 30_000 });
   const traces = () => calls.filter((c) => c.path === '/api/trace');
-  const clickOption = async (n = 0) => {
-    await page.locator(OPTION).nth(n).click();
+  const clickOption = async () => {
+    assert.ok(await page.evaluate(pickFirst, OPTION), 'an option to click is in the rail');
     await page.waitForTimeout(600);
   };
   const type = async (text) => {
@@ -166,7 +179,7 @@ try {
     assert.equal(await v.page.evaluate(() => document.activeElement.dataset.choice), 'no');
     await v.page.keyboard.press('Enter');
     assert.equal(await dialogOpen(v.page), false);
-    await v.clickOption(1);
+    await v.clickOption();
     assert.equal(v.traces().length, 0, 'No: no trace');
     assert.equal(v.calls.filter((c) => c.path === '/api/consent').length, 0);
     await v.page.reload({ waitUntil: 'load' });
@@ -225,7 +238,7 @@ try {
     assert.equal(del.path, `/api/session/${consent.body.session}`);
     await v.page.click('#recording [data-act="close"]');
     const before = v.traces().length;
-    await v.clickOption(1);
+    await v.clickOption();
     assert.equal(v.traces().length, before, 'withdrawn: no more traces');
     await v.context.close();
   }
