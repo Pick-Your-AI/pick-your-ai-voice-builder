@@ -9,7 +9,8 @@
 import catalog from './catalog.json' with { type: 'json' };
 import { artifactKey, capacityOf, capacityGrid } from './capacity.js';
 import { enginesFor } from './providers.js';
-import { BAND_LABEL, BOUND_LABEL, bandOf, fmtGb, fmtTokens, fmtTps, fmtUsd } from './gauge.js';
+import { BAND_LABEL, BOUND_LABEL, bandOf, fmtTokens } from './gauge.js';
+import { fmtGb, fmtTps, usd } from './units.js';
 
 const A = catalog.assumptions;
 const MIN_CONTEXT = 4096;
@@ -108,11 +109,15 @@ function tipHtml(r) {
   if (r.maxConcurrency != null && r.maxConcurrency !== r.usableConcurrency)
     out += row('Most that fit', `${r.maxConcurrency}${r.limitedBy ? ` · ${r.limitedBy}` : ''}`);
   if (r.powerW != null) {
-    const usd = fmtUsd(r.electricityUsdPerHour);
-    out += row('Power', `${Math.round(r.powerW)} W${usd ? ` · ${usd}/h` : ''}`);
+    const rate = usd(r.electricityUsdPerHour);
+    out += row(
+      'Power',
+      `${Math.round(r.powerW)} W${rate ? ` · ${rate}/h at ${r.electricityBasis ?? 'home rate'}` : ''}`,
+    );
   }
-  const per = fmtUsd(r.usdPerMillionTokens);
-  if (per && band !== 'none') out += row('Electricity', `${per} / 1M tokens`);
+  const per = usd(r.usdPerMillionTokens);
+  if (per && band !== 'none')
+    out += row('Electricity', `${per} / 1M tokens at ${r.electricityBasis ?? 'home rate'}`);
   return `${out}</dl><p class="cmap-tip-est">estimate</p>`;
 }
 
@@ -538,6 +543,10 @@ export function createCapacityMap(host, { onPick } = {}) {
     you.dataset.on = String(Number.isInteger(px) && Number.isInteger(py));
     you.style.setProperty('--x', `${(((px + 0.5) / contexts.length) * 100).toFixed(2)}%`);
     you.style.setProperty('--y', `${((1 - (py + 0.5) / concs.length) * 100).toFixed(2)}%`);
+    // The "you" tag sits on the cell's top border at its left (gauges.css), clear of the number
+    // centred in it and of the one above (V-4).
+    you.style.setProperty('--cx', `${((px / contexts.length) * 100).toFixed(2)}%`);
+    you.style.setProperty('--cy', `${((1 - (py + 1) / concs.length) * 100).toFixed(2)}%`);
   }
 
   function markCurrent() {

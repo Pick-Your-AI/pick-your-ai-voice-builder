@@ -18,6 +18,23 @@ export const normQuant = (q) =>
     .toUpperCase()
     .replace(/-GGUF$/, '')
     .trim();
+const hostOf = (u) => {
+  try {
+    return new URL(u).host.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+};
+/**
+ * A row's source as the visitor meets it: the source's name when its link goes to the source's
+ * own site, else the site the link opens, with the collection that gathered it second
+ * ("llm-speed.com via RigBase"), so the label and the link always name the same place.
+ */
+export function sourceNameOf(r, source) {
+  const link = hostOf(r.u);
+  if (!source || !link || link === hostOf(source.home)) return source?.name ?? link ?? r.src;
+  return `${link} via ${source.name}`;
+}
 
 /** CC BY and Apache-2.0 datasets whose rows may be shown with credit (DATA_SOURCES.md §5b). */
 const SHOWN_DATASETS = new Set([
@@ -86,7 +103,8 @@ export function measuredFor({
   const format = artifact.format ?? 'gguf';
   const bucket = bucketOf(kvTokens);
   let best = null;
-  for (const r of data.rows) {
+  // None until measured.json is in (late-data.js: after the first question in the page).
+  for (const r of data.rows ?? []) {
     if (r.h !== hwId || r.m !== modelId || r.f !== format || r.g !== gpus || r.s !== sessions)
       continue;
     // A row measured with a quantized cache only corroborates that same cache; default-cache
@@ -136,7 +154,7 @@ export function measuredFor({
     date: r.d ?? null,
     dated: r.d != null,
     sourceId: r.src,
-    sourceName: source?.name ?? r.src,
+    sourceName: sourceNameOf(r, source),
     licence: source?.licence ?? null,
     by: r.by ?? null,
     url: r.u,

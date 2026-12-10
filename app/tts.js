@@ -13,7 +13,11 @@ import { createLevelControl, DEFAULT_VOLUME, volumeSettings } from './loudness.j
 
 const ECHO_TAIL_MS = 500; // a segment that starts this soon after playback ended may still be echo
 const LATENCY_WORDS = 8; // the recognizer reports words some time after they were played
-const STREAMING = Boolean(globalThis.MediaSource?.isTypeSupported?.('audio/mpeg'));
+// Whether MediaSource takes mp3. Asked once audio has arrived, never while the page loads: the
+// first media query of a fresh tab starts the browser's media stack, a long task of 50-500 ms.
+let streams = null;
+const streaming = () =>
+  (streams ??= Boolean(globalThis.MediaSource?.isTypeSupported?.('audio/mpeg')));
 const STREAM_START_MS = 2500; // no sound by then: fall back to the downloaded file
 const AudioCtx = globalThis.AudioContext ?? globalThis.webkitAudioContext;
 const SMOOTH_S = 0.03; // volume changes glide over about this long (no zipper noise)
@@ -379,11 +383,15 @@ export function createVoice({ onState, onError = () => {} }) {
       if (res.type === 'opaqueredirect' || res.status === 401)
         throw new Error('Session expired — reload the page to sign in again.');
       if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        throw new Error(detail.error ?? `Text to speech failed (${res.status})`);
+        // A proxy or a stub may answer in plain text: the status still says what failed.
+        const why = await res.json().catch(() => ({}));
+        throw new Error(why.error ?? `Text to speech failed (${res.status})`);
       }
+      // The chain's AudioContext is made after the first gesture's frame is painted (speakPart,
+      // above). There is audio now, so it may run: resume it where a browser holds it suspended.
+      wake();
       let body = res.body;
-      if (STREAMING && body) {
+      if (body && streaming()) {
         const [live, spare] = body.tee(); // `spare` keeps every byte for the fallback
         try {
           await playStreaming(live);
@@ -429,13 +437,5 @@ export function createVoice({ onState, onError = () => {} }) {
     return out;
   }
 
-  return {
-    say,
-    stop,
-    echoSources,
-    level,
-    setVolume,
-    unplayed: () => unplayed,
-    streaming: STREAMING,
-  };
+  return { say, stop, echoSources, level, setVolume, unplayed: () => unplayed };
 }

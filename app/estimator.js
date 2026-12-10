@@ -9,6 +9,7 @@
 import catalog from './catalog.json' with { type: 'json' };
 import { engineRulesPass } from './canonical.js';
 import { measuredFor } from './measured.js';
+import { onLateData } from './late-data.js';
 
 const A = catalog.assumptions;
 const HOSTS = new Map((catalog.hosts ?? []).map((h) => [h.id, h]));
@@ -20,6 +21,66 @@ const RANK = { gpu: 2, unified: 2, offload: 1, unknown: 0.5, none: 0 };
 /** Fits the estimator can state (as estimates); 'unknown' and 'none' are not fits. */
 export const FITS = new Set(['gpu', 'unified', 'offload']);
 export const fitsKnown = (p) => FITS.has(p.fit);
+/**
+ * The one fit vocabulary: every surface (rail badge, gauge, popover, compare, phrasebook
+ * `status.fit.*`) says a fit in these words, shape first and words always (never colour alone).
+ * Every fit this estimator states is an estimate, so a fit is "likely" and marked est.; only a
+ * published run of this very file on the machine (`fitBasis: 'measured'`) says it ran there.
+ * `beside`: the same verdict next to the models already on the machine.
+ */
+export const FIT_WORDS = {
+  gpu: {
+    tone: 'ok',
+    icon: '✓',
+    text: 'Likely fits on GPU (est.)',
+    beside: 'Likely fits next to the other model (est.)',
+  },
+  unified: {
+    tone: 'ok',
+    icon: '✓',
+    text: 'Likely fits (est.)',
+    beside: 'Likely fits next to the other model (est.)',
+  },
+  offload: {
+    tone: 'warn',
+    icon: '◐',
+    text: 'Likely fits, part in RAM (est.)',
+    beside: 'Next to the other model: part in RAM (est.)',
+  },
+  none: {
+    tone: 'bad',
+    icon: '✗',
+    text: "Doesn't fit (est.)",
+    beside: 'No room next to the other model (est.)',
+  },
+  beside_none: {
+    tone: 'bad',
+    icon: '✗',
+    text: 'No room next to the other model (est.)',
+    beside: 'No room next to the other model (est.)',
+  },
+  depends_ram: {
+    tone: 'm',
+    icon: '?',
+    text: 'Depends on your RAM',
+    beside: 'Depends on your RAM',
+  },
+  unknown: {
+    tone: 'm',
+    icon: '?',
+    text: 'Fit unknown',
+    beside: 'Fit next to the other model unknown',
+  },
+  measured: {
+    tone: 'ok',
+    icon: '✓',
+    text: 'Ran here (measured)',
+    beside: 'Ran here alone (measured); next to the other model unknown',
+  },
+};
+/** The words for a fit, the measured ones when a published run on this machine shows it. */
+export const fitWords = (fit, basis = null) =>
+  FIT_WORDS[basis === 'measured' && FITS.has(fit) ? 'measured' : fit] ?? FIT_WORDS.unknown;
 
 /**
  * Where a placement would live next to `othersGb` that other models on the same machine already
@@ -83,18 +144,35 @@ export const sessionLimit = (e, format) =>
     ? (e.concurrency?.max ?? Infinity)
     : 1;
 
+// The engines that run an artifact on a machine's backends (`runs` and the engine's own model
+// list) depend only on the artifact and the backends, but are asked for thousands of times per
+// turn: worked out once per artifact and backends.
+const RUNNERS = new WeakMap(); // artifact → backends key → engines
+function runnersOf(hw, artifact) {
+  let byBackends = RUNNERS.get(artifact);
+  if (!byBackends) RUNNERS.set(artifact, (byBackends = new Map()));
+  const key = hw.backends ? `${hw.backends.join(',')}|` : `~${hw.backend}`;
+  let list = byBackends.get(key);
+  if (!list)
+    byBackends.set(
+      key,
+      (list = ENGINES.filter(
+        (e) =>
+          runs(e, artifact, hw) &&
+          (!e.models?.only || e.models.only.includes(MODEL_OF.get(artifact))),
+      )),
+    );
+  return list;
+}
+
 /**
  * Engines that run this artifact on this machine, can spill to RAM if the placement needs it, and
  * serve the placement's sessions at once.
  */
 export function enginesFor(hw, artifact, p) {
   const format = formatOf(artifact);
-  return ENGINES.filter(
-    (e) =>
-      runs(e, artifact, hw) &&
-      (!e.models?.only || e.models.only.includes(MODEL_OF.get(artifact))) &&
-      !(p?.ramGb > 0 && e.offload === false) &&
-      (p?.sessions ?? 1) <= sessionLimit(e, format),
+  return runnersOf(hw, artifact).filter(
+    (e) => !(p?.ramGb > 0 && e.offload === false) && (p?.sessions ?? 1) <= sessionLimit(e, format),
   );
 }
 
@@ -733,6 +811,8 @@ function rateFor(model, p, hw, engine, sessions, kvBytes) {
         placement: 'gpu',
         plan: { tensorParallel: 1, replicas: N, pipeline: 1 },
         peakSeconds: peak,
+        gpuWeightsGb: W,
+        gpuKvGb: kv,
         gpuSeconds: peak / c.efficiency,
         computeSeconds: computeOf(b),
         linkSeconds:
@@ -750,6 +830,8 @@ function rateFor(model, p, hw, engine, sessions, kvBytes) {
       placement: 'gpu',
       plan: { tensorParallel: 1, replicas: N, pipeline: 1 },
       peakSeconds: peak,
+      gpuWeightsGb: W,
+      gpuKvGb: kv,
       gpuSeconds: peak / c.efficiency,
       computeSeconds: computeOf(b),
       weightsGb: W,
@@ -792,6 +874,12 @@ function rateFor(model, p, hw, engine, sessions, kvBytes) {
           placement: off.mode,
           plan: { tensorParallel: 1, replicas: 1, pipeline: N, ramShare: off.share },
           peakSeconds: gpuGb / bw,
+          // What each part reads per token: the GPU's share ÷ its bandwidth (peakSeconds), the
+          // system RAM's ÷ the host's (hostSeconds), never one division over both.
+          gpuWeightsGb: experts ? off.ex.sharedGb + (1 - off.share) * touched : (1 - off.share) * W,
+          gpuKvGb: experts ? kvGb : (1 - off.share) * kvGb,
+          hostReadGb: hostGb,
+          cpuLayers,
           gpuSeconds: gpuGb / bw / c.efficiency,
           computeSeconds: compute == null ? null : (compute * gpuGb) / (gpuGb + hostGb),
           hostSeconds:
@@ -828,6 +916,8 @@ function rateFor(model, p, hw, engine, sessions, kvBytes) {
       placement: N > 1 ? 'pipeline' : p.fit === 'unified' ? 'unified' : 'gpu',
       plan: { tensorParallel: 1, replicas: 1, pipeline: N, ...(batches > 1 ? { batches } : {}) },
       peakSeconds: peak,
+      gpuWeightsGb: W,
+      gpuKvGb: kv,
       gpuSeconds: peak / c.efficiency,
       computeSeconds: computeOf(b),
       linkSeconds: handOver(b),
@@ -855,6 +945,8 @@ function rateFor(model, p, hw, engine, sessions, kvBytes) {
     placement: 'tensor',
     plan: { tensorParallel: N, replicas: 1, pipeline: 1 },
     peakSeconds: peak,
+    gpuWeightsGb: W / N,
+    gpuKvGb: kvMain ? kvGb : kvGb / N,
     gpuSeconds: peak / c.efficiency,
     computeSeconds: computeOf(sessions, N),
     linkSeconds:
@@ -919,11 +1011,14 @@ export function decodeRate(model, p, hw, { kvReadGb = null, kvTokens = null } = 
   if (!options.length) return null;
   const best = options.reduce((a, b) => (b.step < a.step ? b : a));
   const perStream = 1 / best.step;
+  // What limits a token: the largest term of the step, the engine's fixed per-layer costs included
+  // (on a small model they can take most of the step).
   const parts = {
     bandwidth: best.gpuSeconds,
     compute: best.computeSeconds ?? 0,
     host: best.hostSeconds ?? 0,
     link: best.linkSeconds ?? 0,
+    layers: best.c.stepSeconds ?? 0,
   };
   const offloaded = best.placement === 'layers' || best.placement === 'experts';
   return {
@@ -969,6 +1064,12 @@ export function decodeRate(model, p, hw, { kvReadGb = null, kvTokens = null } = 
     linkGBs: best.linkGBs ?? null,
     weightsReadGb: best.weightsGb,
     kvReadGb: best.kvGb / best.c.kvFactor,
+    // The bytes peakSeconds divides by the GPU bandwidth (per GPU under a tensor split; the KV
+    // part at its measured read cost, kvFactor), and those read from system RAM instead.
+    gpuWeightsGb: best.gpuWeightsGb,
+    gpuKvGb: best.gpuKvGb,
+    hostReadGb: best.hostReadGb ?? 0,
+    cpuLayers: best.cpuLayers ?? 0,
     kvTokens: kvReadGb == null ? held : null,
     assumptions: [...new Set(best.keys)],
     notes: [...new Set(best.notes)],
@@ -1003,10 +1104,24 @@ export function depthRates(model, p, hw) {
 const PLACED = new Map(); // model JSON → machine and options JSON → WeakMap(artifact → placement)
 const PLACED_MAX = 50_000; // past this many machine-and-options keys, start again
 let placedKeys = 0;
+// Placed before the measured speeds were in (late-data.js): placed again.
+onLateData(() => {
+  PLACED.clear();
+  placedKeys = 0;
+});
 const modelKeys = new WeakMap();
 const modelKeyOf = (model) => {
   let key = modelKeys.get(model);
   if (key === undefined) modelKeys.set(model, (key = JSON.stringify(model)));
+  return key;
+};
+// A machine object's key, worked out once: one build places every version of many models on it.
+// A machine is not changed after it is first placed (providers.js hardwareFor; `suggestedCount`,
+// set later, is not read here).
+const hwKeys = new WeakMap();
+const hwKeyOf = (hw) => {
+  let key = hwKeys.get(hw);
+  if (key === undefined) hwKeys.set(hw, (key = JSON.stringify(hw)));
   return key;
 };
 
@@ -1024,7 +1139,7 @@ export function placeArtifact(model, artifact, hw, opts) {
   const modelKey = modelKeyOf(model);
   let byMachine = PLACED.get(modelKey);
   if (!byMachine) PLACED.set(modelKey, (byMachine = new Map()));
-  const key = JSON.stringify([Boolean(reserve), contextTokens, sessions, Boolean(speed), kv, hw]);
+  const key = `${JSON.stringify([Boolean(reserve), contextTokens, sessions, Boolean(speed), kv])}${hwKeyOf(hw)}`;
   let byArtifact = byMachine.get(key);
   if (!byArtifact) {
     if (++placedKeys > PLACED_MAX) {
@@ -1274,10 +1389,9 @@ export function recipeTags(model, hw, opts, usable = () => true) {
   return Object.assign(tags, { pick: pick.artifact, because });
 }
 
-/** Lower bounds for running a model that does not fit (weights only). */
+/** A model that does not fit: its smallest file against the machine's memory, and a model that fits. */
 export function waysOut(model, hw, opts, models, usable = () => true) {
   const smallestGb = Math.min(...model.artifacts.map((a) => a.gb));
-  const fourBit = model.artifacts.filter((a) => a.bits === 4).sort((a, b) => b.gb - a.gb)[0];
   // Suggest the newest model that fits, preferring the same family.
   const alternatives = models
     .filter((m) => m !== model)
@@ -1291,10 +1405,5 @@ export function waysOut(model, hw, opts, models, usable = () => true) {
     capacityGb: totalMemoryGb(hw),
     alternative:
       alternatives.find((m) => FITS.has(modelFit(m, hw, opts, (p) => usable(m, p)))) ?? null,
-    scaleOutGpus: Math.ceil(smallestGb / A.scaleOutGpu.gb),
-    scaleOutGpuName: A.scaleOutGpu.name,
-    ramServerGb: 2 ** Math.ceil(Math.log2(smallestGb)),
-    rackGpus: fourBit ? Math.ceil(fourBit.gb / A.rackGpu.gb) : null,
-    rackGpuName: A.rackGpu.name,
   };
 }

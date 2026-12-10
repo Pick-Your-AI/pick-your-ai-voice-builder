@@ -26,6 +26,7 @@ import {
   runs,
 } from './estimator.js';
 import { measuredForPlacement } from './measured.js';
+import { fmtGb as gb } from './units.js';
 
 const A = catalog.assumptions;
 const MODELS = new Map(catalog.models.map((m) => [m.id, m]));
@@ -167,6 +168,10 @@ function termsOf(rate) {
     confidence: rate.confidence,
     weightsReadGb: rate.weightsReadGb,
     kvReadGb: rate.kvReadGb,
+    gpuWeightsGb: rate.gpuWeightsGb,
+    gpuKvGb: rate.gpuKvGb,
+    hostReadGb: rate.hostReadGb,
+    cpuLayers: rate.cpuLayers,
     kvTokens: rate.kvTokens,
     served: rate.served,
     waiting: rate.waiting,
@@ -184,8 +189,6 @@ function termsOf(rate) {
 
 const fail = (input, reasonCode, reason, fields = {}) =>
   result(input, { ...fields, fits: false, reasonCode, reason });
-
-const gb = (x) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10);
 
 /**
  * Largest number of sessions per machine (1..max) whose per-stream speed stays at or above
@@ -210,6 +213,22 @@ function usablePerMachine(model, artifact, hw, opts, max, minTps) {
   }
   return lo;
 }
+
+/**
+ * A machine price in words, the same everywhere: its basis, what it covers, its date, and for a
+ * price the maker set (launch or recommended price, catalog `kind: "maker"`) that it is not
+ * what shops ask today: no street price is tracked here.
+ */
+export function priceNote(price) {
+  if (!price) return null;
+  const gpu =
+    price.scope === 'gpu' && !/graphics card/.test(price.basis ?? '')
+      ? ' (graphics cards only)'
+      : '';
+  return `${price.basis}${gpu}, ${price.date}${price.kind === 'maker' ? `; ${STREET_NOTE}` : ''}`;
+}
+/** What a maker's price is not (catalog `kind: "maker"`): one wording for every card. */
+export const STREET_NOTE = 'current street prices vary, not tracked';
 
 /**
  * Capacity of one build. `count`: GPUs in the machine for hardware whose catalog `scaleOut.unit`
@@ -383,21 +402,23 @@ function capacityCore(input) {
     );
   }
 
-  // Price and power belong to the build whether or not the model fits.
+  // Price and power belong to the build whether or not the model fits. Electricity at the
+  // audience's basis (`input.energy`, offers.js energyRate), else the catalog's US home rate.
   const powerW = powerOf(hw);
-  if (powerW != null) used.push('powerNote', 'electricityUsdPerKwh');
+  const energy = input.energy?.usdPerKwh != null ? input.energy : null;
+  if (powerW != null) used.push('powerNote', ...(energy ? [] : ['electricityUsdPerKwh']));
   if (hw.power?.platform) used.push(hw.power.platform);
   const money = {
     powerW,
-    electricityUsdPerHour: powerW != null ? (powerW / 1000) * A.electricityUsdPerKwh : null,
+    electricityUsdPerHour:
+      powerW != null ? (powerW / 1000) * (energy?.usdPerKwh ?? A.electricityUsdPerKwh) : null,
+    electricityBasis: powerW != null ? (energy?.short ?? 'home rate') : null,
     hardwareUsd: priceOf(hw),
     hardwareUsdSource: hw.price?.source ?? null,
     // Why there is no price: 'not_public' (publication established), 'not_verified' (the source
     // was not read), 'not_applicable', or 'unknown' (catalog says nothing); null when priced.
     hardwareUsdStatus: hw.price?.usd != null ? null : (hw.price?.status ?? 'unknown'),
-    hardwareUsdNote: hw.price
-      ? `${hw.price.basis}${hw.price.scope === 'gpu' && !/graphics card/.test(hw.price.basis) ? ' (graphics cards only)' : ''}, ${hw.price.date}`
-      : null,
+    hardwareUsdNote: hw.price ? priceNote(hw.price) : null,
   };
 
   // Memory: one machine holds the weights, overhead and the cache of its share of the sessions.
@@ -817,8 +838,9 @@ export function rentalSpeedOf({
       ]
         .filter(Boolean)
         .join('; ') || null,
-    source: card?.source ?? null,
-    checked: card?.checked ?? null,
+    // The card's own row, else the catalog machine's sourced bandwidth figure.
+    source: card?.source ?? base?.gpuBandwidthSource ?? null,
+    checked: card ? (card.checked ?? null) : (base?.gpuBandwidthChecked ?? null),
     fromHardware: base?.id ?? null,
     terms: termsOf(rate),
     estimate: true,
@@ -874,7 +896,19 @@ const byCost = (a, b) =>
  * When nothing meets it, the empty array carries `reasonCode`, `reason` and `closest` (the build
  * serving the most sessions at that speed).
  */
-export function solve({
+export function solve(params) {
+  const steps = solveSteps(params);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * solve() a machine version at a time: each step yields how many builds meet the requirement so
+ * far, and the last returns solve()'s answer. A caller can stop at the first build that does
+ * (whether any does), or spread the search over idle time (providers.js solutionsFor).
+ */
+export function* solveSteps({
   modelId,
   concurrency,
   contextTokens,
@@ -963,6 +997,7 @@ export function solve({
           }
         }
       }
+      yield out.length;
     }
   }
   if (out.length) return out.sort(byCost).slice(0, limit);

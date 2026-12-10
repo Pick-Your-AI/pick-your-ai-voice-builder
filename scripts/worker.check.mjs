@@ -176,6 +176,68 @@ console.log('ok   GET /api/dictionary serves seed and write endpoints stay disab
 }
 console.log('ok   cross-origin POST refused');
 
+// 3b. Public demo (REQUIRE_ACCESS 'false', what production deploys): every /api/* route answers
+// without an Access JWT or Access configuration, writes stay disabled, and cross-origin POSTs are
+// refused before any upstream call. An unset REQUIRE_ACCESS still fails closed.
+{
+  const publicEnv = { ...env, REQUIRE_ACCESS: 'false', ACCESS_TEAM_DOMAIN: '', ACCESS_AUD: '' };
+  const site = 'https://voicedemo.pickyour.ai';
+  const post = (path, origin, body) =>
+    worker.fetch(
+      new Request(`${site}${path}`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+      publicEnv,
+    );
+  const before = calls.length;
+
+  for (const path of ['/api/health', '/api/config', '/api/dictionary']) {
+    const res = await worker.fetch(new Request(`${site}${path}`), publicEnv);
+    assert.equal(res.status, 200, `GET ${path}`);
+  }
+
+  const stt = await post('/api/stt-token', site);
+  assert.equal(stt.status, 200);
+  assert.equal((await stt.json()).token, 'single-use-tok-xyz');
+  const dec = await post('/api/decide', site, { state: {}, questions: { route: ['local'] } });
+  assert.equal(dec.status, 200);
+  const tts = await post('/api/tts', site, { text: 'Hello from Pick Your AI.' });
+  assert.equal(tts.status, 200);
+  assert.equal(tts.headers.get('content-type'), 'audio/mpeg');
+  await tts.arrayBuffer();
+  assert.ok(
+    calls.slice(before).every((c) => !c.url.includes('cloudflareaccess.com')),
+    'public mode must not fetch Access certs',
+  );
+
+  for (const path of ['/api/trace', '/api/dictionary']) {
+    assert.equal((await post(path, site, {})).status, 405, `${path} POST must stay disabled`);
+  }
+  assert.equal((await post('/api/unknown', site, {})).status, 404);
+
+  const upstreamCalls = calls.length;
+  for (const origin of [
+    'https://evil.example',
+    'https://voicedemo.pickyour.ai.evil.example',
+    'null',
+  ]) {
+    for (const path of ['/api/stt-token', '/api/decide', '/api/tts']) {
+      const res = await post(path, origin, { text: 'hi', state: {}, questions: {} });
+      assert.equal(res.status, 403, `${origin} → ${path} must be refused`);
+    }
+  }
+  assert.equal(calls.length, upstreamCalls, 'refused cross-origin POSTs never reach upstream');
+
+  const unset = await worker.fetch(
+    new Request(`${site}/api/stt-token`, { method: 'POST', headers: { origin: site } }),
+    { ...publicEnv, REQUIRE_ACCESS: undefined },
+  );
+  assert.equal(unset.status, 503, 'unset REQUIRE_ACCESS without Access config fails closed');
+}
+console.log('ok   public mode serves /api/* without Access; cross-origin POSTs still refused');
+
 // 4. Missing, expired, and wrong-audience Access JWTs are refused before any upstream call.
 {
   const before = calls.length;

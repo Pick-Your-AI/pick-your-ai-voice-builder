@@ -2097,6 +2097,14 @@
       "vendor": "Google",
       "tier": "mid",
       "tierNote": "mid (has free tier)",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "current",
       "rates": {
         "input": {
@@ -2261,6 +2269,14 @@
       "vendor": "Google",
       "tier": "small",
       "tierNote": "fast/cheap (intro price)",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "current",
       "rates": {
         "input": {
@@ -2313,6 +2329,8 @@
       "offPeak": null,
       "priceChange": {
         "effective": "2027-01-01",
+        "kind": "intro_end",
+        "introUntil": "2026-12-31",
         "input": {
           "value": 1.5,
           "unit": "USD per 1M tokens",
@@ -2372,6 +2390,14 @@
       "vendor": "Google",
       "tier": "small",
       "tierNote": "fast/cheap (intro price)",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "previous",
       "rates": {
         "input": {
@@ -2425,6 +2451,8 @@
       "offPeak": null,
       "priceChange": {
         "effective": "2027-01-01",
+        "kind": "intro_end",
+        "introUntil": "2026-12-31",
         "input": {
           "value": 1.5,
           "unit": "USD per 1M tokens",
@@ -2484,6 +2512,14 @@
       "vendor": "Google",
       "tier": "small",
       "tierNote": "cheapest current-gen",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "current",
       "rates": {
         "input": {
@@ -2572,6 +2608,14 @@
       "vendor": "Google",
       "tier": "small",
       "tierNote": "cheap (text/image/video; audio input $0.50)",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "previous",
       "rates": {
         "input": {
@@ -2761,6 +2805,14 @@
       "vendor": "Google",
       "tier": "small",
       "tierNote": "cheapest (legacy; audio input $0.30)",
+      "freeTier": {
+        "value": true,
+        "trainsOnPrompts": true,
+        "note": "Free Tier column: input and output free of charge; used to improve Google's products: yes (paid tier: no); rate limits are shown per project in AI Studio",
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "checked": "2026-12-09",
+        "status": "sourced"
+      },
       "status": "legacy",
       "rates": {
         "input": {

@@ -158,6 +158,113 @@ export function makePoints(count, seed = 7) {
   return out;
 }
 
+// ---------- pure: what the points stand for ----------
+
+/** How far a dimmed point (one that no longer fits the answers) still shows, of its alpha. */
+export const DIM = 0.12;
+
+/**
+ * Which point is what, given the census ({ counts, kindOf, subOf }: entries per kind, then each
+ * entry's kind and sub-group, see cloud-census.js) and `total` points. The first points are the
+ * entries themselves, one each, in a fixed shuffled order (so any prefix the renderer draws is a
+ * fair sample); the rest is the flock's dust, shared among the kinds by count^0.6 (a small kind
+ * stays visible) and taking the sub-group of an entry of its kind. Null census: null (one body).
+ */
+export function layoutPoints(census, total, seed = 5) {
+  if (!census?.kindOf?.length) return null;
+  const rand = rng(seed);
+  const n = census.kindOf.length;
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const byKind = census.counts.map(() => []);
+  for (let e = 0; e < n; e += 1) byKind[census.kindOf[e]].push(e);
+  const weights = census.counts.map((c) => Math.pow(c, 0.6));
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  // The census lists each kind's entries together, in order: an entry's place in its kind.
+  const first = census.counts.map((_, k) => census.counts.slice(0, k).reduce((a, b) => a + b, 0));
+  const kind = new Uint8Array(total);
+  const sub = new Uint8Array(total);
+  const entry = new Uint8Array(total);
+  const nth = new Uint16Array(total);
+  for (let i = 0; i < total; i += 1) {
+    let e;
+    if (i < n) {
+      e = order[i];
+      entry[i] = 1;
+    } else {
+      let pick = rand() * sum;
+      let k = 0;
+      while (k < weights.length - 1 && pick >= weights[k]) pick -= weights[k++];
+      const pool = byKind[k].length ? byKind[k] : order;
+      e = pool[Math.floor(rand() * pool.length)];
+    }
+    kind[i] = census.kindOf[e];
+    sub[i] = census.subOf[e];
+    nth[i] = e - first[kind[i]];
+  }
+  return { kind, sub, entry, nth, entries: n };
+}
+
+/**
+ * Where each kind's cluster sits in the body (metres) and how big it is: round a tilted ring, its
+ * size growing with the cube root of the kind's count (volume with count).
+ */
+export function lobesOf(counts) {
+  const max = Math.max(1, ...counts);
+  return counts.map((c, k) => {
+    const a = (k / counts.length) * Math.PI * 2 + 0.4;
+    return {
+      c: [Math.cos(a) * 1.35, Math.sin(a * 2) * 0.45, Math.sin(a) * 1.15],
+      s: 0.26 + 0.3 * Math.cbrt(c / max),
+    };
+  });
+}
+
+/** Points `from`..`from + count` of `points` moved into their kind's cluster (in place). */
+export function clusterPoints(points, from, count, layout, lobes) {
+  for (let j = 0; j < count; j += 1) {
+    const i = from + j;
+    const lobe = lobes[layout.kind[i]];
+    const o = i * POINT_FLOATS;
+    // A sub-group (a family, team plans) gathers to one side of its cluster.
+    const sub = layout.sub[i];
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    if (sub > 0) {
+      const t = sub * 2.39996;
+      const y = 1 - 2 * fract(sub * 0.618034);
+      const r = Math.sqrt(1 - y * y);
+      [dx, dy, dz] = [Math.cos(t) * r, y, Math.sin(t) * r].map((v) => v * lobe.s * 0.9);
+    }
+    points[o] = lobe.c[0] + dx + points[o] * lobe.s;
+    points[o + 1] = lobe.c[1] + dy + points[o + 1] * lobe.s;
+    points[o + 2] = lobe.c[2] + dz + points[o + 2] * lobe.s;
+  }
+}
+
+/**
+ * Each point's lit value for a focus ({ lit: kinds lit, sub: the sub-group a kind must be in, or
+ * -1, one: the places in its kind a kind is narrowed to, or null }): 1 when it still fits, DIM
+ * when not. Written into `out` at stride 3, offset 2 (the renderer's per-point [entry, lit from,
+ * lit to]).
+ */
+export function litPoints(layout, focus, out) {
+  const one = (focus?.one ?? []).map((o) => (o ? new Set(o) : null));
+  for (let i = 0; i < layout.kind.length; i += 1) {
+    const k = layout.kind[i];
+    const need = focus?.sub?.[k] ?? -1;
+    const on =
+      (focus?.lit?.[k] ?? true) &&
+      (need < 0 || layout.sub[i] === need) &&
+      (!one[k] || one[k].has(layout.nth[i]));
+    out[i * 3 + 2] = on ? 1 : DIM;
+  }
+}
+
 // ---------- pure: palettes and budgets ----------
 
 /**
@@ -167,19 +274,20 @@ export function makePoints(count, seed = 7) {
  * light. Light paper: a darker mint ramp drawn over the paper, every stop at least 3:1 on it.
  */
 export const PALETTES = {
+  // Brand kit palette: the page backgrounds and the teal/mint scale (kit decision 0001).
   dark: {
-    bg: '#0d0d0f',
-    ramp: ['#0f5a4f', '#1f9e7d', '#69e5bd', '#a2f5da'],
-    spark: '#e6fff6',
-    ink: '#8fe9c8',
+    bg: '#080e16',
+    ramp: ['#115e59', '#28b899', '#69e5bd', '#5eead4'],
+    spark: '#f0fdfa',
+    ink: '#69e5bd',
     cover: 0.75, // mostly over, a little added: glowing points add light
     halo: 0.03,
   },
   light: {
-    bg: '#f5f2eb',
-    ramp: ['#1a8a68', '#137a5b', '#0f6a50', '#0c5a48'],
-    spark: '#0a3d35',
-    ink: '#1b7350',
+    bg: '#f4f8f7',
+    ramp: ['#0e846a', '#13775e', '#0f766e', '#115e59'],
+    spark: '#042f2e',
+    ink: '#13775e',
     cover: 1, // plain ink over paper
     halo: 0.035,
   },
@@ -201,6 +309,245 @@ export function budgetFor({ width = 1920, dpr = 1, software = false, webgl = tru
   if (software) return { points: 4000, dpr: 1, fps: 30 };
   if (width < 700) return { points: 6000, dpr: Math.min(dpr, 1.5), fps: 60 };
   return { points: 16000, dpr: Math.min(dpr, 2), fps: 60 };
+}
+
+// ---------- pure: the opening's poster ----------
+
+/** Points the poster draws: the first of the cloud's own, so it is a fair sample of the body. */
+export const POSTER_POINTS = 4000;
+/** The poster's reach round the body's centre, in body radii: its box is twice this wide. */
+export const POSTER_REACH = 1.3;
+const POSTER_UNIT = 400; // poster units per body radius
+
+// The shaders' value noise in single precision, as the GPU runs it: its hash multiplies values in
+// the hundreds of thousands, where float32 and float64 part, and the drift follows the hash.
+const f32 = Math.fround;
+function hash32(x, y, z) {
+  x = f32(fract(f32(f32(x * f32(0.3183099)) + f32(0.1))) * 17);
+  y = f32(fract(f32(f32(y * f32(0.3183099)) + f32(0.1))) * 17);
+  z = f32(fract(f32(f32(z * f32(0.3183099)) + f32(0.1))) * 17);
+  return fract(f32(f32(f32(x * y) * z) * f32(f32(x + y) + z)));
+}
+function noise32(x, y, z) {
+  const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const s = (t) => t * t * (3 - 2 * t);
+  const [fx, fy, fz] = [s(x - ix), s(y - iy), s(z - iz)];
+  const l = (a, b, t) => a + (b - a) * t;
+  const h = (dx, dy, dz) => hash32(ix + dx, iy + dy, iz + dz);
+  return l(
+    l(l(h(0, 0, 0), h(1, 0, 0), fx), l(h(0, 1, 0), h(1, 1, 0), fx), fy),
+    l(l(h(0, 0, 1), h(1, 0, 1), fx), l(h(0, 1, 1), h(1, 1, 1), fx), fy),
+    fz,
+  );
+}
+const noise3 = (x, y, z) => [
+  noise32(x, y, z),
+  noise32(x + 17, y + 17, z + 17),
+  noise32(x + 31, y + 31, z + 31),
+];
+const rotY = ([x, y, z], a) => [
+  Math.cos(a) * x + Math.sin(a) * z,
+  y,
+  -Math.sin(a) * x + Math.cos(a) * z,
+];
+const unit = (v) => {
+  const l = Math.hypot(...v);
+  return v.map((c) => c / l);
+};
+
+/**
+ * The cloud's first frame, as the vertex shader places it at the flock clock's start (idle, nothing
+ * focused, no level, no spin or drift yet; reduced motion holds this frame): for each of the first
+ * `count` points of `points` (`entry[i]` 1 for an entry, 0 for dust), [x, y] round the body's
+ * centre and the point's size, in body radii (y down), its brightness g (0..1) and whether it is a
+ * spark.
+ */
+export function stillFrame(points, entry, count) {
+  const T = STILL_T;
+  const ax = unit([Math.cos(T * 0.53), 0.35 * Math.sin(T * 0.71), Math.sin(T * 0.53)]);
+  const stretch = 0.42 * Math.sin(T * 0.9) + 0.15;
+  const fold = 0.85 * Math.sin(T * 0.62 + 1.3);
+  const wd = unit([Math.sin(T * 0.31 + 0.4), 0.45, Math.cos(T * 0.31 + 0.4)]);
+  const sway = [
+    0.35 * Math.sin(T * 0.47),
+    0.25 * Math.sin(T * 0.61 + 0.8),
+    0.3 * Math.sin(T * 0.39 + 2),
+  ];
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    const o = i * POINT_FLOATS;
+    const a = [points[o], points[o + 1], points[o + 2]];
+    let q = [...a];
+    const along = q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2];
+    q = q.map((c, k) => c + ax[k] * along * stretch);
+    q = rotY(q, q[1] * fold);
+    const ph = (q[0] * wd[0] + q[1] * wd[1] + q[2] * wd[2]) * 2.4 - T * 2.4;
+    q = q.map((c, k) => c + wd[k] * 0.28 * Math.sin(ph));
+    const jitter = noise3(a[0] * 2.1 + T * 0.8, a[1] * 2.1 + T * 0.8, a[2] * 2.1 + T * 0.8);
+    q = q.map((c, k) => c + (jitter[k] - 0.5) * 0.2);
+    const h = Math.min(1, Math.max(0, a[1] / 4 + 0.5));
+    let c = rotY(q, 1.1 * (0.55 + 0.45 * h)).map((v, k) => v + sway[k]);
+    // The flow field's fBm (flowWarp in the shader), three octaves.
+    const p = c.map((v) => v * 0.6 * 0.7);
+    const w = [
+      noise3(...p),
+      noise3(...p.map((v) => v * 2.03 + 0.37)),
+      noise3(...p.map((v) => v * 4.11 + 0.71)),
+    ];
+    c = c.map(
+      (v, k) => v + ((w[0][k] * 0.5 + w[1][k] * 0.25 + w[2][k] * 0.125) / 0.875 - 0.5) * 0.36,
+    );
+    const v = rotY(c, YAW);
+    const persp = CAMERA / (CAMERA - v[2]);
+    const seed = points[o + 4];
+    const shimmer = 0.5 + 0.5 * Math.cos(ph);
+    const g = Math.min(
+      1,
+      Math.max(0, 0.5 * smooth(0.05, 0.6, points[o + 3]) + 0.7 * shimmer - 0.1 + 0.16 * entry[i]),
+    );
+    out.push({
+      x: (v[0] * persp) / RADIUS_M,
+      y: (-v[1] * persp) / RADIUS_M,
+      size: ((0.024 + 0.026 * fract(seed * 13.7)) * persp * (1 + 0.4 * entry[i])) / RADIUS_M,
+      g,
+      spark: seed > 0.97,
+    });
+  }
+  return out;
+}
+
+/**
+ * Where the vertex shader puts body point `a` ([x, y, z], m) on the page at uniforms `u` ({ t,
+ * spin, flow, body, cx, cy, radius }), before any morph: [x, y] css px and its depth (larger is
+ * nearer). The cluster labels follow their clusters with it (createCloud).
+ */
+export function pointOnPage(a, u) {
+  const T = u.t;
+  let q = a.map((v) => v * u.body);
+  const ax = unit([Math.cos(T * 0.53), 0.35 * Math.sin(T * 0.71), Math.sin(T * 0.53)]);
+  const along = q[0] * ax[0] + q[1] * ax[1] + q[2] * ax[2];
+  q = q.map((c, k) => c + ax[k] * along * (0.42 * Math.sin(T * 0.9) + 0.15));
+  q = rotY(q, q[1] * 0.85 * Math.sin(T * 0.62 + 1.3));
+  const wd = unit([Math.sin(T * 0.31 + 0.4), 0.45, Math.cos(T * 0.31 + 0.4)]);
+  const ph = (q[0] * wd[0] + q[1] * wd[1] + q[2] * wd[2]) * 2.4 - T * 2.4;
+  q = q.map((c, k) => c + wd[k] * 0.28 * Math.sin(ph));
+  const jitter = noise3(a[0] * 2.1 + T * 0.8, a[1] * 2.1 + T * 0.8, a[2] * 2.1 + T * 0.8);
+  q = q.map((c, k) => c + (jitter[k] - 0.5) * 0.2);
+  const h = Math.min(1, Math.max(0, a[1] / 4 + 0.5));
+  const sway = [
+    0.35 * Math.sin(T * 0.47),
+    0.25 * Math.sin(T * 0.61 + 0.8),
+    0.3 * Math.sin(T * 0.39 + 2),
+  ];
+  let c = rotY(q, 1.1 * (0.55 + 0.45 * h) + u.spin).map((v, k) => v + sway[k]);
+  // flowWarp(c * 0.6 + (0, flow * 3, 0)), three octaves.
+  const p = [c[0] * 0.6, c[1] * 0.6 + u.flow * 3, c[2] * 0.6].map(
+    (v, k) => v * 0.7 + [0.6, 1, -0.4][k] * u.flow,
+  );
+  const w = [
+    noise3(...p),
+    noise3(...p.map((v) => v * 2.03 + 0.37)),
+    noise3(...p.map((v) => v * 4.11 + 0.71)),
+  ];
+  c = c.map(
+    (v, k) => v + ((w[0][k] * 0.5 + w[1][k] * 0.25 + w[2][k] * 0.125) / 0.875 - 0.5) * 0.36,
+  );
+  const v = rotY(c, YAW);
+  const persp = CAMERA / (CAMERA - v[2]);
+  const pxm = u.radius / RADIUS_M;
+  return [u.cx + v[0] * pxm * persp, u.cy - v[1] * pxm * persp, v[2]];
+}
+
+/**
+ * The opening's poster for a census (cloud-census.js): the cloud's first frame (stillFrame) as an
+ * SVG the server paints with the page (bundle.mjs), before any script runs, and the cloud fades in
+ * over (createCloud). Its viewBox spans POSTER_REACH body radii round the body's centre; points
+ * are round dots in four brightness steps and the sparks, sized as the shader's (a Gaussian dot
+ * shows about half its sprite), over a faint glow of every point's halo; the colours are both
+ * themes' (PALETTES), chosen by <html data-theme>.
+ */
+export function posterSvg(census, count = POSTER_POINTS) {
+  const n = Math.max(count, census?.kindOf?.length ?? 0);
+  const points = new Float32Array(n * POINT_FLOATS);
+  for (let made = 0; made < n; made += 2000) {
+    const slice = Math.min(2000, n - made);
+    points.set(makePoints(slice, 7 + made), made * POINT_FLOATS);
+  }
+  const layout = layoutPoints(census, n);
+  if (layout) clusterPoints(points, 0, n, layout, lobesOf(census.counts));
+  const entry = layout?.entry ?? new Uint8Array(n);
+  const frame = stillFrame(points, entry, n);
+  const sizes = frame.map((p) => p.size).sort((a, b) => a - b);
+  const mid = sizes[sizes.length >> 1];
+  // Brightness steps (the ramp's four stops) and two sizes: one path each, drawn dim to bright.
+  const LEVELS = [0.15, 0.45, 0.7, 0.92];
+  const groups = new Map();
+  const add = (key, p) => {
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push([Math.round(p.x * POSTER_UNIT), Math.round(p.y * POSTER_UNIT)]);
+  };
+  frame.forEach((p) => {
+    const level = p.spark ? 4 : Math.min(3, Math.floor(p.g * 4));
+    add(`${level}${p.size > mid ? 'l' : 's'}`, p);
+  });
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+  const dot = {
+    s: avg(sizes.slice(0, sizes.length >> 1)) * 0.6 * POSTER_UNIT,
+    l: avg(sizes.slice(sizes.length >> 1)) * 0.6 * POSTER_UNIT,
+  };
+  // Dots in rows, each from the last: short relative moves pack well.
+  const pathOf = (pts) => {
+    pts.sort((a, b) => Math.floor(a[1] / 24) - Math.floor(b[1] / 24) || a[0] - b[0]);
+    let [x, y] = [0, 0];
+    return pts
+      .map(([px, py]) => {
+        const d = `m${px - x} ${py - y}h0`;
+        [x, y] = [px, py];
+        return d;
+      })
+      .join('')
+      .replace(/^m/, 'M')
+      .replace(/ -/g, '-');
+  };
+  const colour = (pal, level) => {
+    if (level === 4) return [pal.spark, 0.75];
+    const g = LEVELS[level];
+    const [r0, r1, r2, r3] = pal.ramp.map(rgbOf);
+    const mix = (a, b, t) => a.map((c, k) => c + (b[k] - c) * t);
+    let c = mix(r0, r1, smooth(0, 0.4, g));
+    c = mix(c, r2, smooth(0.35, 0.7, g));
+    c = mix(c, r3, smooth(0.65, 1, g));
+    const hex = `#${c
+      .map((v) =>
+        Math.round(v * 255)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`;
+    // A little stronger than a point's own alpha: the poster has a quarter of the points or fewer.
+    return [hex, Math.min(1, 0.4 + 0.65 * g)];
+  };
+  const rules = [];
+  for (const theme of ['dark', 'light']) {
+    const pal = PALETTES[theme];
+    const at = theme === 'light' ? "[data-theme='light'] " : '';
+    for (let level = 0; level < 5; level += 1) {
+      const [hex, alpha] = colour(pal, level);
+      rules.push(
+        `${at}.cloud-poster .cp${level}{stroke:${hex};stroke-opacity:${alpha.toFixed(2)}}`,
+      );
+    }
+  }
+  const paths = [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([key, pts]) =>
+        `<path class="cp${key[0]}" stroke-width="${dot[key[1]].toFixed(1)}" d="${pathOf(pts)}"/>`,
+    );
+  const r = Math.round(POSTER_REACH * POSTER_UNIT);
+  // The glow under the points: the same dots blurred (the cloud's halos and its dense core).
+  const glow = `<filter id="vb-poster-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${(dot.l * 2).toFixed(1)}"/><feComponentTransfer><feFuncA type="linear" slope="1.6"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  return `<svg class="cloud-poster" viewBox="${-r} ${-r} ${2 * r} ${2 * r}" aria-hidden="true" focusable="false"><style>.cloud-poster path{fill:none;stroke-linecap:round}${rules.join('')}</style>${glow}<g filter="url(#vb-poster-glow)">${paths.join('')}</g></svg>`;
 }
 
 // ---------- pure: the morph's targets ----------
@@ -321,14 +668,37 @@ const PARAMS = {
 const KEYS = Object.keys(PARAMS.idle);
 const MODE_TAU = 0.6; // s, mode cross-fade
 const MORPH_S = 1.7; // gather, then flow onto the bench's outline
+// The knot the flock gathers into before it flows onto the outline, in body radii: it stays near
+// the stage's size (a small knot left most of the stage empty while the next list was open).
+const KNOT = 0.8;
+const LIT_S = 0.6; // what no longer fits the answers fades back over this
 const AIM_AT = 0.2; // of the morph: aim again, before the points leave the knot (at 0.3)
-const REVEAL_AT = 0.8; // of the morph: the drawing starts to fade in under the points
 const HOLD_S = 0.2; // the points hold the outline a moment once landed
 const FADE_S = 0.7; // then fade (cloud.css matches it)
 const STILL_T = 3.1; // the flock clock of the reduced-motion frame
 const YAW = 0.62; // the landing camera's angle round the block
 const CAMERA = 13.4; // and its distance (m)
 const RADIUS_M = 2.7; // the cloud's reach (m), mapped onto the anchor's radius
+const CAPTION_DROP = 0.62; // the caption's top under the body's centre, in body radii
+const CAPTION_LEAST = 340; // px: the caption's narrowest measure (cloud.css .is-opening matches)
+const TAG_SAMPLE = 24; // entries of a kind whose points place its label
+const TAG_LEAST_R = 120; // px: the smallest body whose clusters are labelled (else the caption)
+const BODY_FIT = 0.9; // the most body radius per px of the anchor's height: the body stays inside
+
+/**
+ * Where the cloud's body sits for the anchor rect `r` (css px) on a `vw` × `vh` page: centred on
+ * the anchor, filling most of it, as { cx, cy, radius }. Horizontally it centres on the page's own
+ * axis when one is given (the line the reply is centred on), so the cloud and the reply below it
+ * share one centre; on a narrow screen it may reach past the anchor's sides a little, never past
+ * its top or bottom (a phone's short strip scales the cloud down to fit it, whole on screen).
+ */
+export function bodyOf(r, vw, vh, axis = null) {
+  const radius = Math.max(
+    Math.min(r.width * 0.42, r.height * 0.6),
+    Math.min(vw * 0.4, vh * 0.24, r.width * 0.6, r.height * BODY_FIT),
+  );
+  return { cx: axis ?? r.left + r.width / 2, cy: r.top + r.height / 2, radius };
+}
 
 function follow(value, target, dt, attack, decay) {
   const tau = target > value ? attack : decay;
@@ -346,10 +716,11 @@ precision highp float;
 in vec4 aQ;      // body position (m), vein
 in float aSeed;
 in vec2 aTarget; // where it lands on the bench (css px, viewport)
+in vec3 aMeta;   // an entry (1) or dust (0); lit from, lit to (1 fits the answers, DIM not)
 uniform vec2 uView;
 uniform float uDpr;
 uniform vec3 uFrame; // centre (css px), radius (css px)
-uniform float uT, uSpin, uFlow, uBody, uBright, uTwinkle, uPhase, uMorph, uHalo, uMinSize;
+uniform float uT, uSpin, uFlow, uBody, uBright, uTwinkle, uPhase, uMorph, uHalo, uMinSize, uLitT;
 uniform vec2 uShift, uGoal;
 uniform float uDot;
 uniform vec4 uKeep[4];
@@ -393,14 +764,16 @@ void main() {
   // The landing's camera: turned round the block, in perspective.
   vec3 v = rotY(c, ${YAW.toFixed(3)});
   float persp = ${CAMERA.toFixed(1)} / (${CAMERA.toFixed(1)} - v.z);
-  // The morph's first part: the flock gathers into a tight, bright knot over the bench's middle.
+  // The morph's first part: the flock gathers into a bright knot (KNOT) over the bench's middle,
+  // its points keeping their size.
   float gather = smoothstep(0.0, 0.45, uMorph);
-  float pxm = uFrame.z / ${RADIUS_M.toFixed(2)} * mix(1.0, 0.2, gather);
+  float pxm = uFrame.z / ${RADIUS_M.toFixed(2)} * mix(1.0, ${KNOT.toFixed(2)}, gather);
   vec2 s = mix(uFrame.xy, uGoal + uShift, gather) + vec2(v.x, -v.y) * pxm * persp;
 
   // Colour: deep teal veils in the troughs and veins, mint to aqua on the crests.
   float shimmer = 0.5 + 0.5 * cos(ph);
-  float g = clamp(0.5 * smoothstep(0.05, 0.6, aQ.w) + 0.7 * shimmer - 0.1 + uBright, 0.0, 1.0);
+  // An entry (a real model, machine or offer) shines a little brighter and larger than the dust.
+  float g = clamp(0.5 * smoothstep(0.05, 0.6, aQ.w) + 0.7 * shimmer - 0.1 + uBright + 0.16 * aMeta.x, 0.0, 1.0);
   vec3 col = mix(uRamp[0], uRamp[1], smoothstep(0.0, 0.4, g));
   col = mix(col, uRamp[2], smoothstep(0.35, 0.7, g));
   col = mix(col, uRamp[3], smoothstep(0.65, 1.0, g));
@@ -411,11 +784,13 @@ void main() {
     alpha = 0.75 + 0.25 * uTwinkle * sin(uPhase * (2.0 + 3.0 * fract(aSeed * 31.0)) + aSeed * 40.0);
   }
   float size = max(mix(0.024, 0.05, fract(aSeed * 13.7)) * pxm * persp, uMinSize)
-    * mix(1.0, 2.2, gather);
+    * mix(1.0, ${(1 / KNOT).toFixed(3)}, gather) * mix(1.0, 1.4, aMeta.x);
   if (uHalo > 0.5) {
     size *= 6.0;
     alpha = uHaloAlpha;
   }
+  // What no longer fits the answers fades back.
+  alpha *= mix(aMeta.y, aMeta.z, uLitT);
   // Text keeps its contrast: the cloud thins out behind the question and the voice band.
   for (int k = 0; k < 4; k++) {
     vec4 r = uKeep[k];
@@ -482,6 +857,7 @@ function glRenderer(canvas) {
   gl.bindAttribLocation(prog, 0, 'aQ');
   gl.bindAttribLocation(prog, 1, 'aSeed');
   gl.bindAttribLocation(prog, 2, 'aTarget');
+  gl.bindAttribLocation(prog, 3, 'aMeta');
   gl.linkProgram(prog);
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
@@ -489,6 +865,7 @@ function glRenderer(canvas) {
   const vao = gl.createVertexArray();
   const pointBuf = gl.createBuffer();
   const targetBuf = gl.createBuffer();
+  const metaBuf = gl.createBuffer();
   gl.bindVertexArray(vao);
   const attr = (loc, size, stride, offset, buf) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -498,6 +875,7 @@ function glRenderer(canvas) {
   attr(0, 4, POINT_FLOATS * 4, 0, pointBuf);
   attr(1, 1, POINT_FLOATS * 4, 16, pointBuf);
   attr(2, 2, 8, 0, targetBuf);
+  attr(3, 3, 12, 0, metaBuf);
   gl.bindVertexArray(null);
   let status = 'compiling'; // compiling | ready | failed
   let count = 0;
@@ -528,6 +906,11 @@ function glRenderer(canvas) {
       gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, targets);
     },
+    /** Per point [entry, lit from, lit to] (see litPoints). */
+    setMeta(meta) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, metaBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, meta, gl.DYNAMIC_DRAW);
+    },
     draw(f, drawn) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
@@ -557,6 +940,7 @@ function glRenderer(canvas) {
       gl.uniform3fv(u.uInk, f.ink);
       gl.uniform1f(u.uCover, f.cover);
       gl.uniform1f(u.uHaloAlpha, f.halo);
+      gl.uniform1f(u.uLitT, f.litT);
       const n = Math.min(count, drawn);
       // Soft halos of light first (one point in eight, six times the size), then the points.
       gl.uniform1f(u.uHalo, 1);
@@ -575,6 +959,7 @@ function canvasRenderer(canvas) {
   if (!ctx) return null;
   let points = new Float32Array(0);
   let targets = new Float32Array(0);
+  let meta = null;
   const hex = (c) =>
     `rgb(${Math.round(c[0] * 255)} ${Math.round(c[1] * 255)} ${Math.round(c[2] * 255)})`;
   return {
@@ -588,6 +973,9 @@ function canvasRenderer(canvas) {
     },
     setTargets(t) {
       targets = t;
+    },
+    setMeta(m) {
+      meta = m;
     },
     draw(f, drawn) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -604,7 +992,7 @@ function canvasRenderer(canvas) {
       const wd = [Math.sin(T * 0.31 + 0.4), 0.45, Math.cos(T * 0.31 + 0.4)];
       const wl = Math.hypot(...wd);
       const gather = smooth(0, 0.45, f.morph);
-      const pxm = (f.radius / RADIUS_M) * (1 - 0.8 * gather);
+      const pxm = (f.radius / RADIUS_M) * (1 - (1 - KNOT) * gather);
       const ox = f.cx + (f.goal[0] + f.shift[0] - f.cx) * gather;
       const oy = f.cy + (f.goal[1] + f.shift[1] - f.cy) * gather;
       const cy = Math.cos(YAW);
@@ -646,8 +1034,12 @@ function canvasRenderer(canvas) {
           1,
           Math.max(0, 0.5 * smooth(0.05, 0.6, points[o + 3]) + 0.35 + 0.35 * Math.cos(ph) - 0.1),
         );
-        let alpha = 0.3 + 0.65 * g;
-        let size = Math.max(f.minSize, (0.024 + 0.026 * fract(seed * 13.7)) * pxm * persp * 1.2);
+        const entry = meta ? meta[i * 3] : 0;
+        const lit = meta ? meta[i * 3 + 1] + (meta[i * 3 + 2] - meta[i * 3 + 1]) * f.litT : 1;
+        let alpha = (0.3 + 0.65 * Math.min(1, g + 0.16 * entry)) * lit;
+        let size =
+          Math.max(f.minSize, (0.024 + 0.026 * fract(seed * 13.7)) * pxm * persp * 1.2) *
+          (1 + 0.4 * entry);
         let color = ramp[Math.min(3, Math.floor(g * 4))];
         if (f.morph > 0) {
           let m = Math.min(1, Math.max(0, ((f.morph - 0.3) / 0.7) * 1.4 - fract(seed * 3.3) * 0.4));
@@ -690,7 +1082,6 @@ const caf = (id) =>
  * messages (see createCloud) and reports back through `emit`:
  *   ready { renderer, points, dpr }  drawing can start; degraded { points, dpr } when slow
  *   aim      the morph wants fresh targets (the bench may have re-fitted meanwhile)
- *   reveal   the drawing should start to appear under the points
  *   fade     the points are on the outline: fade the canvas out
  *   done     the hand-over is over; nothing is drawn until the next open
  *   failed   nothing can draw on this canvas
@@ -724,17 +1115,40 @@ export function cloudEngine(canvas, init, emit) {
   });
   let dprCap = budget.dpr;
   let drawn = budget.points;
-  const points = new Float32Array(budget.points * POINT_FLOATS);
+  // What the points stand for (layoutPoints): pending until the page sends its census when it
+  // said one is coming (init.census), else none (one body, every point alike).
+  let census = init.census ? undefined : null;
+  let layout = null;
+  let lobes = null;
+  let points = null;
+  let meta = null; // per point [entry, lit from, lit to]
+  let focus = null;
+  let litT = 1; // from → to of the lit values
   let made = 0;
   let ready = false;
   // Points are made in slices (each with its own seed, so the cloud is the same on every load)
   // and handed over once the shaders are compiled: nothing here blocks for long.
   function prepare() {
     if (ready) return true;
-    if (!gfx) return false;
+    if (!gfx || census === undefined) return false;
+    if (!points) {
+      // Every entry gets its own point, whatever the budget.
+      budget.points = Math.max(budget.points, census?.kindOf?.length ?? 0);
+      drawn = budget.points;
+      points = new Float32Array(budget.points * POINT_FLOATS);
+      layout = layoutPoints(census, budget.points);
+      lobes = layout && lobesOf(census.counts);
+      meta = new Float32Array(budget.points * 3).fill(1);
+      if (layout) {
+        for (let i = 0; i < budget.points; i += 1) meta[i * 3] = layout.entry[i];
+        litPoints(layout, focus, meta);
+        for (let i = 0; i < budget.points; i += 1) meta[i * 3 + 1] = meta[i * 3 + 2];
+      } else for (let i = 0; i < budget.points; i += 1) meta[i * 3] = 0;
+    }
     const slice = Math.min(2000, budget.points - made);
     if (slice > 0) {
       points.set(makePoints(slice, 7 + made), made * POINT_FLOATS);
+      if (layout) clusterPoints(points, made, slice, layout, lobes);
       made += slice;
     }
     if (made < budget.points) return false;
@@ -746,10 +1160,22 @@ export function cloudEngine(canvas, init, emit) {
     }
     if (status !== 'ready') return false;
     gfx.setPoints(points);
+    gfx.setMeta(meta);
     ready = true;
     resize();
     emit({ type: 'ready', renderer: gfx.renderer, points: drawn, dpr: canvas.width / page.width });
     return true;
+  }
+  /** What still fits the answers: points that do not fade back over LIT_S (at once when still). */
+  function setFocus(next) {
+    focus = next;
+    if (!layout || !meta) return; // applied when the points are made
+    for (let o = 0; o < meta.length; o += 3) meta[o + 1] += (meta[o + 2] - meta[o + 1]) * litT;
+    litPoints(layout, focus, meta);
+    if (!ready) return;
+    gfx.setMeta(meta);
+    litT = running() ? 0 : 1;
+    if (!running() && state !== 'closed') still();
   }
   const warm = () => prepare() || !gfx || setTimeout(warm, 16);
   warm();
@@ -798,21 +1224,11 @@ export function cloudEngine(canvas, init, emit) {
     if (canvas.height !== h) canvas.height = h;
   }
 
-  /** Where the body sits: centred on the anchor, filling most of it. */
+  /** Where the body sits (bodyOf), or where it was held while the page re-lays out. */
   function place() {
     if (held) return held;
-    const vw = page.width;
-    const vh = page.height;
-    const r = page.rect ?? { left: 0, top: 0, width: vw, height: vh };
-    // On a narrow screen it may reach past the anchor a little.
-    const radius = Math.max(
-      Math.min(r.width * 0.42, r.height * 0.6),
-      Math.min(vw * 0.4, vh * 0.24, r.width * 0.6),
-    );
-    // Horizontally it centres on the page's own axis when one is given (the line the reply is
-    // centred on), so the cloud and the reply below it share one centre.
-    const cx = page.axis ?? r.left + r.width / 2;
-    return { cx, cy: r.top + r.height / 2, radius };
+    const r = page.rect ?? { left: 0, top: 0, width: page.width, height: page.height };
+    return bodyOf(r, page.width, page.height, page.axis);
   }
   function uniforms() {
     const vw = page.width;
@@ -831,6 +1247,7 @@ export function cloudEngine(canvas, init, emit) {
       bright: p.bright + 0.35 * level,
       twinkle: p.twinkle,
       morph,
+      litT,
       shift: r ? [r.left - shiftFrom[0], r.top - shiftFrom[1]] : [0, 0],
       goal,
       keep: page.keep,
@@ -862,7 +1279,8 @@ export function cloudEngine(canvas, init, emit) {
     deltas.length = 0;
     if (sorted[45] > 1.5 / budget.fps && degraded < 2) {
       degraded += 1;
-      drawn = Math.round(drawn * 0.55);
+      // Every entry keeps its point: only the dust thins out.
+      drawn = Math.max(layout?.entries ?? 0, Math.round(drawn * 0.55));
       dprCap = 1;
       resize();
       emit({ type: 'degraded', points: drawn, dpr: canvas.width / page.width });
@@ -898,8 +1316,9 @@ export function cloudEngine(canvas, init, emit) {
       if (!gfx) sync();
       return;
     }
-    // A software renderer draws at its own lower rate.
-    if (budget.fps < 60 && now - lastDraw < 1000 / budget.fps - 2) return;
+    // At most the budget's rate, whatever the display's: a faster screen (or a headless one) gets
+    // no extra draws, and a software renderer draws at its own lower rate.
+    if (now - lastDraw < 1000 / budget.fps - 2) return;
     const fdt = lastDraw ? Math.min(0.1, (now - lastDraw) / 1000) : dt;
     lastDraw = now;
     for (const m of MODES)
@@ -911,12 +1330,12 @@ export function cloudEngine(canvas, init, emit) {
     spin += fdt * p.spin * Math.PI * 2;
     flow += fdt * 0.05;
     phase += fdt;
+    if (litT < 1) litT = Math.min(1, litT + fdt / LIT_S);
     if (state === 'condensing') {
       morphAt += fdt;
       morph = Math.min(1, morphAt / MORPH_S);
       const once = (type, when) => when && !sent[type] && (sent[type] = true) && emit({ type });
       once('aim', morph >= AIM_AT);
-      once('reveal', morph >= REVEAL_AT);
       if (morph >= 1) fading += fdt;
       once('fade', fading >= HOLD_S);
       if (fading >= HOLD_S + FADE_S) {
@@ -926,6 +1345,33 @@ export function cloudEngine(canvas, init, emit) {
       }
     } else watchdog(fdt);
     draw();
+    // The labels follow their clusters frame by frame: moved by the page with no transition of
+    // their own, so no compositor animation is restarted several times a second (each restart
+    // holds the page's next frame for the commit that starts it).
+    if (state === 'open') anchors();
+  }
+
+  /**
+   * Where each kind's cluster stands on the page now (the mean of a few of its entries' points as
+   * the shader places them, pointOnPage), for its label: [x, y, depth] per kind, in census order.
+   */
+  function anchors() {
+    if (!layout || !ready || !points) return;
+    const u = uniforms();
+    const at = [];
+    const seen = lobes.map(() => 0);
+    const sum = lobes.map(() => [0, 0, 0]);
+    for (let i = 0; i < layout.entries; i += 1) {
+      const k = layout.kind[i];
+      if (seen[k] >= TAG_SAMPLE) continue;
+      seen[k] += 1;
+      const o = i * POINT_FLOATS;
+      const s = pointOnPage([points[o], points[o + 1], points[o + 2]], u);
+      for (let j = 0; j < 3; j += 1) sum[k][j] += s[j];
+    }
+    for (const [k, s] of sum.entries())
+      at.push(...(seen[k] ? s.map((x) => x / seen[k]) : [0, 0, 0]));
+    emit({ type: 'anchors', at });
   }
 
   function running() {
@@ -960,6 +1406,7 @@ export function cloudEngine(canvas, init, emit) {
       phase = 0;
     }
     draw();
+    if (state === 'open') anchors();
   }
 
   return function handle(m) {
@@ -991,6 +1438,12 @@ export function cloudEngine(canvas, init, emit) {
       case 'aim':
         if (state === 'condensing') aim(m.targets, m.from);
         break;
+      case 'census':
+        if (census === undefined) census = m.census ?? null;
+        break;
+      case 'focus':
+        setFocus(m.focus);
+        break;
       case 'hold':
         // The answer is about to re-lay the page out: the body stays where it is meanwhile.
         if (state !== 'closed') held = place();
@@ -1006,11 +1459,17 @@ export function cloudEngine(canvas, init, emit) {
 // ---------- the cloud on the page ----------
 
 /**
- * createCloud(canvas, opts) → { setMode, open, condense, setPaused, relayout, destroy }.
+ * createCloud(canvas, opts) → { setMode, open, condense, setPaused, relayout, refocus, destroy }.
  *   anchor()    the viewport rect the cloud's body fills (where the bench will stand)
  *   keepOut()   viewport rects of text to keep clear (up to four): the cloud thins out behind them
  *   micLevel(), voiceLevel()   0..1, read each frame while listening or speaking
  *   onFail()    nothing could draw the cloud after all: show what it stood in for
+ *   census()    what the points stand for (cloud-census.js), asked once after the first paint
+ *   focus(action)   what still fits the answers, or what pointing at an option's action would
+ *               leave: { lit, sub } (cloudFocus). `refocus()` asks again after an answer.
+ *   describe()  the cloud in words (cloudWords): the canvas's text alternative
+ *   caption(action, label)   the caption under the cloud, { head, parts } (cloudCaption): what
+ *               the points are and how many still fit, or what the option pointed at would leave
  * The engine runs in a worker on an OffscreenCanvas where the browser allows it (no shader
  * compile, GPU call or point generation on the page's thread), else on the page: WebGL2, then
  * Canvas2D. The canvas carries what draws it as data-renderer, data-points and data-dpr.
@@ -1024,6 +1483,10 @@ export function createCloud(
     micLevel = () => 0,
     voiceLevel = () => 0,
     onFail = () => {},
+    census = null,
+    focus = null,
+    describe = null,
+    caption = null,
   } = {},
 ) {
   const reducedQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -1033,13 +1496,40 @@ export function createCloud(
     height: innerHeight,
     dpr: globalThis.devicePixelRatio || 1,
   });
+  // The caption: drawn text under the cloud while it is the opening. Assistive technology reads
+  // the same through the canvas's text alternative (describe), so the caption is hidden from it.
+  // The page may come with the opening painted (bundle.mjs openingOf): its caption is kept, and
+  // its poster of the first frame stays until the cloud has drawn over it.
+  const served = canvas.parentNode?.querySelector(':scope > .cloud-caption.is-opening') ?? null;
+  const cap = caption ? (served ?? document.createElement('p')) : null;
+  if (cap && !served) {
+    cap.className = 'cloud-caption';
+    cap.setAttribute('aria-hidden', 'true');
+    cap.hidden = true;
+    canvas.after(cap);
+  }
+  // The clusters' labels: each kind's name and count on its cluster, following it as the flock
+  // moves (the engine sends where each cluster stands: 'anchors'). Only kinds still lit are named;
+  // a label that would cover a nearer one, the caption or text the cloud keeps clear of waits.
+  const tags = cap ? document.createElement('div') : null;
+  if (tags) {
+    tags.className = 'cloud-tags';
+    tags.setAttribute('aria-hidden', 'true');
+    tags.hidden = true;
+    cap.after(tags);
+  }
+  let tagKinds = [];
+  let tagSizes = [];
+  let keepRects = [];
+  let capRect = null;
+  let bodyRadius = 0;
+  let poster = canvas.parentNode?.querySelector(':scope > .cloud-poster') ?? null;
   let state = 'closed'; // closed | open | condensing
   let mode = 'idle';
   let paused = false;
   let ready = false;
   let count = 0; // points the engine draws from (targets: one per point)
   let shape = null;
-  let reveal = null;
   let worker = null;
   let attempt = 0; // 0 worker, 1 WebGL2 on the page, 2 Canvas2D on the page, 3 none
   let send = () => {};
@@ -1055,16 +1545,18 @@ export function createCloud(
         canvas.dataset.renderer = m.renderer;
         canvas.dataset.points = String(m.points);
         canvas.dataset.dpr = String(Math.round(m.dpr * 100) / 100);
+        // Opened while the engine was getting ready: the cloud fades in now, over the poster.
+        if (state === 'open') fadeIn();
         break;
       case 'degraded':
         canvas.dataset.points = String(m.points);
         canvas.dataset.dpr = String(Math.round(m.dpr * 100) / 100);
         break;
+      case 'anchors':
+        placeTags(m.at);
+        break;
       case 'aim':
         sendTargets('aim');
-        break;
-      case 'reveal':
-        revealNow();
         break;
       case 'fade':
         canvas.classList.remove('cloud-on');
@@ -1079,7 +1571,12 @@ export function createCloud(
   }
 
   function start() {
-    const init = { ...viewport(), theme: themeOf(), reduced: Boolean(reducedQuery?.matches) };
+    const init = {
+      ...viewport(),
+      theme: themeOf(),
+      reduced: Boolean(reducedQuery?.matches),
+      census: Boolean(census),
+    };
     if (attempt === 0 && canvas.transferControlToOffscreen && globalThis.Worker) {
       try {
         const off = canvas.transferControlToOffscreen();
@@ -1088,13 +1585,303 @@ export function createCloud(
         worker.onerror = () => fallback();
         worker.postMessage({ type: 'init', canvas: off, ...init }, [off]);
         send = (msg, transfer = []) => worker.postMessage(msg, transfer);
+        teach();
         return;
       } catch {
         attempt = 1;
       }
     }
     send = cloudEngine(canvas, { ...init, gl: attempt < 2 }, onEvent) ?? (() => {});
+    teach();
   }
+
+  // ---------- what the points stand for ----------
+  // Counted after the first paint (never on the way to it), then sent with what still fits; sent
+  // again to a fresh engine after a fallback. Pointing at an option previews what it would leave.
+  let counted = null;
+  let focusKey = '';
+  let hover = null;
+  let hoverLabel = '';
+  function teach() {
+    if (!census) return;
+    const engine = send;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (send !== engine) return; // a fallback started another engine, which is taught anew
+        counted ??= census();
+        send({ type: 'census', census: counted });
+        focusKey = '';
+        refocus();
+      }, 0),
+    );
+  }
+  function refocus() {
+    if (!counted) return;
+    if (focus) {
+      const f = focus(state === 'open' ? hover : null);
+      const key = JSON.stringify(f);
+      if (key !== focusKey) {
+        focusKey = key;
+        send({ type: 'focus', focus: f });
+      }
+    }
+    const words = describe?.();
+    if (words && canvas.getAttribute('aria-label') !== words) {
+      canvas.removeAttribute('aria-hidden');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', words);
+    }
+    showCaption();
+  }
+  // The served caption says what this page's caption would (cloudCaption of nothing decided).
+  let captionKey = served
+    ? `${served.firstChild?.textContent}|${served.lastChild?.textContent}`
+    : '';
+  /**
+   * The caption while the cloud is the opening: what pointing at an option would leave, else all.
+   * A count its cluster's label says on the cloud (placeTags) is not said again under it.
+   */
+  function showCaption() {
+    if (!cap) return;
+    cap.hidden = !(state === 'open' && (counted || served));
+    if (tags) tags.hidden = cap.hidden || !counted;
+    if (cap.hidden || !counted) return;
+    const { head, parts, kinds = [] } = caption(hover, hoverLabel);
+    showTags(kinds);
+    // parts[j] is the j-th lit kind's count, the words its label shows.
+    const lit = kinds.flatMap((k, i) => (k.lit ? [i] : []));
+    const rest = tags?.hidden ? parts : parts.filter((_, j) => !tagsOn.has(lit[j]));
+    const key = `${head}|${rest.join(' · ')}`;
+    if (key === captionKey) return;
+    captionKey = key;
+    const b = document.createElement('b');
+    b.textContent = head;
+    const line = document.createElement('span');
+    line.textContent = rest.join(' · ');
+    cap.replaceChildren(b, line);
+    // Its height may have changed: place it again where the body last stood.
+    placeCaption(...placedAt);
+  }
+  /** The clusters' labels say `kinds` ({ name, n, lit } each, in census order); sizes measured. */
+  let tagKey = '';
+  function showTags(kinds) {
+    if (!tags) return;
+    const key = kinds.map((k) => `${k.n} ${k.name} ${k.lit}`).join('|');
+    if (key === tagKey) return;
+    tagKey = key;
+    while (tags.children.length < kinds.length) {
+      const el = document.createElement('span');
+      el.className = 'cloud-tag';
+      el.append(document.createElement('b'), document.createTextNode(''));
+      tags.append(el);
+    }
+    kinds.forEach((k, i) => {
+      const el = tags.children[i];
+      el.firstChild.textContent = k.n.toLocaleString('en-US');
+      el.lastChild.textContent = ` ${k.name}`;
+    });
+    tagKinds = kinds;
+    tagSizes = [...tags.children].map((el) => [el.offsetWidth, el.offsetHeight]);
+  }
+  // A label measured before the page's fonts came in draws wider than measured (r9 V-4): measured
+  // again once they are in (hidden, at its next showing).
+  const remeasure = () => {
+    if (!tags) return;
+    if (tags.hidden) tagKey = '';
+    else tagSizes = [...tags.children].map((el) => [el.offsetWidth, el.offsetHeight]);
+  };
+  document.fonts?.addEventListener?.('loadingdone', remeasure);
+  document.fonts?.ready.then(remeasure);
+  /**
+   * Each lit kind's label on its cluster (`at`: [x, y, depth] per kind, the engine's 'anchors'),
+   * nearest first; one that would cover a placed label, the caption, text the cloud keeps clear
+   * of or the page's edge moves just beside its cluster (where it stood last, first), else waits.
+   * A body too small to carry them (a phone's) is named by its caption alone.
+   * No two ever overlap on screen, on the way either (r9 V-4): a label slides (cloud.css) from
+   * where it stood to where it goes, so the whole of that path is kept clear, 4 px across and 2 px
+   * up and down; one that waits goes at once, and one that comes back jumps into its place.
+   */
+  let tagSide = [];
+  let tagAt = []; // where each label stands now, null when it waits
+  let tagsOn = new Set(); // the kinds whose label stands on the cloud
+  function placeTags(at) {
+    if (!tags || tags.hidden || !tagSizes.length) return;
+    const n = Math.min(tagKinds.length, at.length / 3);
+    const order = [...Array(n).keys()].sort((a, b) => at[b * 3 + 2] - at[a * 3 + 2]);
+    const taken = [...keepRects, ...(capRect ? [capRect] : [])];
+    const inside = (r) =>
+      r.left >= 4 && r.top >= 4 && r.right <= innerWidth - 4 && r.bottom <= innerHeight - 4;
+    const clear = (r) =>
+      !taken.some(
+        (q) =>
+          r.left < q.right + 4 &&
+          r.right + 4 > q.left &&
+          r.top < q.bottom + 2 &&
+          r.bottom + 2 > q.top,
+      );
+    for (const k of order) {
+      const el = tags.children[k];
+      const [w, h] = tagSizes[k];
+      const sides = [
+        [0, 0],
+        [0, -(h + 4)],
+        [0, h + 4],
+        [-(w / 2 + 8), 0],
+        [w / 2 + 8, 0],
+      ];
+      const last = tagSide[k] ?? 0;
+      const from = tagAt[k] ?? null;
+      let r = null;
+      let path = null;
+      if (tagKinds[k].lit && w > 0 && bodyRadius >= TAG_LEAST_R)
+        for (const s of [last, ...sides.keys()]) {
+          const x = at[k * 3] - w / 2 + sides[s][0];
+          const y = at[k * 3 + 1] - h / 2 + sides[s][1];
+          const c = { left: x, top: y, right: x + w, bottom: y + h };
+          const p = from
+            ? {
+                left: Math.min(c.left, from.left),
+                top: Math.min(c.top, from.top),
+                right: Math.max(c.right, from.right),
+                bottom: Math.max(c.bottom, from.bottom),
+              }
+            : c;
+          if (inside(c) && clear(p)) {
+            r = c;
+            path = p;
+            tagSide[k] = s;
+            break;
+          }
+        }
+      // Gone at once; back in place at once, fading in (cloud.css fades one in, never slides it).
+      el.style.transition = r ? (from ? '' : 'opacity 0.3s ease') : 'none';
+      el.dataset.on = r ? '1' : '0';
+      tagAt[k] = r;
+      if (!r) continue;
+      taken.push(path);
+      el.style.transform = `translate(${Math.round(r.left)}px, ${Math.round(r.top)}px)`;
+    }
+    // The counts on the cloud changed: the caption says the rest.
+    const on = new Set([...tags.children].flatMap((el, i) => (el.dataset.on === '1' ? [i] : [])));
+    if (on.size !== tagsOn.size || [...on].some((i) => !tagsOn.has(i))) {
+      tagsOn = on;
+      showCaption();
+    }
+  }
+  /**
+   * Under the body (bodyOf), centred on it, as wide as it; lifted over text the cloud keeps clear
+   * of (keepOut: the question on a phone stands right under the cloud).
+   */
+  let placedAt = [null, null];
+  function placeCaption(rect, axis) {
+    if (!cap) return;
+    placedAt = [rect, axis];
+    // Placed from here on (the served caption stood where CSS guessed: cloud.css .is-opening).
+    cap.classList.remove('is-opening');
+    const r = rect ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const { cx, cy, radius } = bodyOf(r, innerWidth, innerHeight, axis);
+    bodyRadius = radius;
+    // As wide as the body, and never so narrow that its line of counts takes more than two lines.
+    const width = Math.min(Math.max(radius * 2.4, CAPTION_LEAST), innerWidth - 32);
+    const left = Math.min(Math.max(cx, 16 + width / 2), innerWidth - 16 - width / 2);
+    cap.style.maxWidth = `${Math.round(width)}px`;
+    cap.style.left = `${Math.round(left)}px`;
+    let top = cy + radius * CAPTION_DROP;
+    const h = cap.hidden ? 48 : cap.getBoundingClientRect().height;
+    for (const k of keepOut())
+      if (k && k.width > 0 && k.top > cy - radius && k.top < top + h)
+        if (k.left < left + width / 2 && k.right > left - width / 2)
+          top = Math.min(top, k.top - h - 8);
+    cap.style.top = `${Math.round(Math.max(8, top))}px`;
+    // Where the caption stands, for the clusters' labels to keep clear of (as wide as it may be).
+    const y = Math.max(8, top);
+    capRect = cap.hidden
+      ? null
+      : { left: left - width / 2, right: left + width / 2, top: y, bottom: y + h };
+  }
+  /**
+   * The poster where the body stands (bodyOf), as the canvas will draw it; points behind text the
+   * cloud keeps clear of (`keep`, the first under the body's top) fade back as the cloud's do.
+   */
+  function placePoster(rect, axis, keep) {
+    if (!poster) return;
+    const r = rect ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const { cx, cy, radius } = bodyOf(r, innerWidth, innerHeight, axis);
+    const top = cy - radius * POSTER_REACH;
+    const left = cx - radius * POSTER_REACH;
+    const right = cx + radius * POSTER_REACH;
+    const under = keep
+      .filter((k) => k && k.width > 0 && k.top > top && k.left < right && k.right > left)
+      .map((k) => k.top - top);
+    const set = (name, px) => poster.style.setProperty(name, `${Math.round(px)}px`);
+    set('--cloud-x', cx);
+    set('--cloud-y', cy);
+    set('--cloud-r', radius);
+    set('--cloud-keep', under.length ? Math.min(...under) : innerHeight * 2);
+  }
+  /** The poster goes: faded out under the cloud (`fade`), or at once. */
+  function dropPoster(fade = false) {
+    const p = poster;
+    if (!p) return;
+    poster = null;
+    if (!fade || reducedQuery?.matches) return p.remove();
+    p.classList.add('is-gone');
+    setTimeout(() => p.remove(), 1000);
+  }
+  /** The cloud in view (it has drawn, or draws this frame): it fades in and the poster out. */
+  function fadeIn() {
+    canvas.classList.add('cloud-on');
+    dropPoster(true);
+  }
+  // A touch has no hover: the tile under the finger is a tap, not a preview (V-3). Focus previews
+  // only when the keyboard moved it (a tap focuses too), and never while the tour drives the page.
+  // A pick moves the page under a still mouse: what lands under it is no preview until the mouse
+  // really moves (N-3), the rule the rail's tooltips keep.
+  const onPoint = (e) => {
+    if (state !== 'open' || !focus) return;
+    if (e.type === 'focusin' ? ignoreFocus(e.target) : e.pointerType === 'touch' || still) return;
+    const el = e.target?.closest?.('[data-action]');
+    const action = el?.dataset.action ?? null;
+    if (action === hover) return;
+    hover = action;
+    // The option's name: its label up to the first sentence break ("Desktop · RTX 4090. $1,599").
+    hoverLabel = el
+      ? (el.getAttribute('aria-label') ?? el.textContent)
+          .replace(/\s+/g, ' ')
+          .trim()
+          .split(/\.\s/)[0]
+      : '';
+    pointLater();
+  };
+  // Counted after the frame the input brings (a tap's next question paints first).
+  const pointLater = () =>
+    (pointTask ??= requestAnimationFrame(() =>
+      setTimeout(() => {
+        pointTask = null;
+        refocus();
+      }),
+    ));
+  const ignoreFocus = (el) =>
+    document.documentElement.classList.contains('touring') || !el?.matches?.(':focus-visible');
+  let pointTask = null;
+  let still = false;
+  const onPress = (e) => {
+    still = true;
+    if (e.type !== 'pointerdown' || hover === null) return;
+    hover = null;
+    hoverLabel = '';
+    pointLater();
+  };
+  const onMove = (e) => {
+    if (!still || e.pointerType !== 'mouse' || !(e.movementX || e.movementY)) return;
+    still = false;
+    onPoint(e);
+  };
+  document.addEventListener('pointerover', onPoint, { passive: true });
+  document.addEventListener('focusin', onPoint);
+  document.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+  document.addEventListener('keydown', onPress, { capture: true, passive: true });
+  document.addEventListener('pointermove', onMove, { passive: true });
   // What drew the cloud failed: the next way, on a fresh canvas (the old one went to the worker
   // or holds a WebGL context).
   function fallback() {
@@ -1118,10 +1905,8 @@ export function createCloud(
     if (at !== attempt) return;
     send({ type: 'set', page: { mode, paused, hidden: document.hidden } });
     dirty = true;
-    if (state === 'condensing') {
-      revealNow();
-      hide();
-    } else if (state === 'open') {
+    if (state === 'condensing') hide();
+    else if (state === 'open') {
       send({ type: 'open' });
       kick();
     }
@@ -1132,20 +1917,19 @@ export function createCloud(
     dirty = false;
     const a = anchor();
     const keep = new Float32Array(16);
-    keepOut()
-      .slice(0, 4)
-      .forEach((r, k) => {
-        if (r && r.width > 0 && r.height > 0) keep.set([r.left, r.top, r.right, r.bottom], k * 4);
-      });
+    const out = keepOut();
+    keepRects = out.filter((r) => r && r.width > 0 && r.height > 0);
+    out.slice(0, 4).forEach((r, k) => {
+      if (r && r.width > 0 && r.height > 0) keep.set([r.left, r.top, r.right, r.bottom], k * 4);
+    });
     const axis = centerX();
-    return {
-      rect:
-        a && a.width > 0 && a.height > 0
-          ? { left: a.left, top: a.top, width: a.width, height: a.height }
-          : null,
-      axis: Number.isFinite(axis) ? axis : null,
-      keep,
-    };
+    const rect =
+      a && a.width > 0 && a.height > 0
+        ? { left: a.left, top: a.top, width: a.width, height: a.height }
+        : null;
+    placeCaption(rect, Number.isFinite(axis) ? axis : null);
+    placePoster(rect, Number.isFinite(axis) ? axis : null, out);
+    return { rect, axis: Number.isFinite(axis) ? axis : null, keep };
   }
   const listening = () =>
     state !== 'closed' &&
@@ -1181,19 +1965,15 @@ export function createCloud(
     send({ type: 'set', page });
     send({ type, targets, from: page.rect && [page.rect.left, page.rect.top] }, [targets.buffer]);
   }
-  function revealNow() {
-    const r = reveal;
-    reveal = null;
-    r?.();
-  }
   function hide() {
     state = 'closed';
     shape = null;
     canvas.classList.remove('cloud-on', 'cloud-over');
     canvas.hidden = true;
-    revealNow();
+    dropPoster();
+    showCaption();
   }
-  /** No morph: the drawing appears at once and the cloud goes. */
+  /** No morph: the cloud goes at once. */
   function handOver() {
     hide();
     send({ type: 'close' });
@@ -1213,29 +1993,37 @@ export function createCloud(
     if (state === 'open') return true;
     state = 'open';
     shape = null;
-    reveal = null;
+    hover = null;
+    hoverLabel = '';
     canvas.hidden = false;
     canvas.classList.remove('cloud-over');
     send({ type: 'open' });
-    // Next frame, so the fade-in transition runs from the hidden state.
-    requestAnimationFrame(() => state === 'open' && canvas.classList.add('cloud-on'));
+    showCaption();
+    // Once the engine can draw (the next frame, so the transition runs from the hidden state):
+    // until then the poster stands in (onEvent 'ready').
+    if (ready) requestAnimationFrame(() => state === 'open' && fadeIn());
     dirty = true;
     kick();
     return true;
   }
   /**
    * Condense into the bench and hand over: points flow onto the outline `shapeOf()` returns (a
-   * list of { paths, matrix }, see footprintTargets); `onReveal` is called when the drawing should
-   * appear, then the cloud fades and stops. Reduced motion, paused, a hidden tab or a cloud not
-   * drawn yet: no morph, the drawing appears at once.
+   * list of { paths, matrix }, see footprintTargets), then the cloud fades and stops. The drawing
+   * is shown as this starts (app.js syncCloud): it fades in under the points as they gather and
+   * land. Reduced motion, paused, a hidden tab or a cloud not drawn yet: no morph, the cloud goes.
    */
-  function condense(shapeOf, onReveal) {
-    if (state !== 'open') return onReveal?.();
+  function condense(shapeOf) {
+    // Never opened (a shared build): the opening the page came with goes as the drawing comes.
+    if (state !== 'open') {
+      dropPoster();
+      showCaption();
+      return;
+    }
     shape = shapeOf;
-    reveal = onReveal;
     if (reducedQuery?.matches || paused || document.hidden || !ready) return handOver();
     send({ type: 'hold' });
     state = 'condensing';
+    showCaption();
     // Over the stage while it condenses: the landed points draw over the drawing fading in.
     canvas.classList.add('cloud-over');
     // Two frames on: the bench has drawn the answer and re-fitted to it.
@@ -1284,6 +2072,7 @@ export function createCloud(
     condense,
     setPaused,
     relayout,
+    refocus,
     destroy() {
       cancelAnimationFrame(hostFrame);
       send({ type: 'close' });
@@ -1293,6 +2082,14 @@ export function createCloud(
       document.removeEventListener('visibilitychange', onVisibility);
       reducedQuery?.removeEventListener?.('change', onReduced);
       themer.disconnect();
+      document.removeEventListener('pointerover', onPoint);
+      document.removeEventListener('focusin', onPoint);
+      document.removeEventListener('pointerdown', onPress, { capture: true });
+      document.removeEventListener('keydown', onPress, { capture: true });
+      document.removeEventListener('pointermove', onMove);
+      cap?.remove();
+      tags?.remove();
+      poster?.remove();
     },
   };
 }

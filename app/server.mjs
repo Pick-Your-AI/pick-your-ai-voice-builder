@@ -11,8 +11,10 @@ import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep }
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
-import { compressBest, createBundler, withPreloads } from './bundle.mjs';
+import { compressBest, createBundler, pageOf } from './bundle.mjs';
+import { encodingFor } from './encoding.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
+import { recordFlag } from './session-log.js';
 import { TTS_MAX_CHARS } from './tts.js';
 import { requestSpeech, ttsFormat } from './tts-upstream.mjs';
 
@@ -39,6 +41,8 @@ const TTS_FORMAT = ttsFormat(process.env.ELEVENLABS_TTS_FORMAT);
 if (process.env.ELEVENLABS_TTS_FORMAT && process.env.ELEVENLABS_TTS_FORMAT !== TTS_FORMAT)
   console.warn(`ELEVENLABS_TTS_FORMAT is not an mp3 format; using ${TTS_FORMAT}`);
 const SESSIONS_DIR = join(here, 'sessions');
+// Recording every turn to SESSIONS_DIR: on for the local demo; VOICE_DEMO_RECORD=0 turns it off.
+const RECORD = recordFlag(process.env.VOICE_DEMO_RECORD);
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
 // the seed is a reviewed edit of dictionary.json by hand.
@@ -52,8 +56,10 @@ const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  // The data files: bundled into app.js for the page (bundle.mjs), still served as they are.
+  // The data files: the page's as /data/… (bundle.mjs dataModules), the sources as they are.
   '.json': 'application/json; charset=utf-8',
+  // The first view's data, JSON texts back to back (bundle.mjs firstData).
+  '.txt': 'text/plain; charset=utf-8',
   // The bundles' source maps (only the browser's developer tools ask for them).
   '.map': 'application/json; charset=utf-8',
 };
@@ -193,8 +199,10 @@ async function addToDictionary(req, res) {
   send(res, 200, await readDictionary());
 }
 
-// One JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl).
+// One JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl), while
+// VOICE_DEMO_RECORD is on (the page also stops sending once the visitor turns recording off).
 async function saveTrace(req, res) {
+  if (!RECORD) throw httpError(403, 'Recording is off on this server (VOICE_DEMO_RECORD)');
   const record = await readJson(req);
   if (!/^[\w-]{1,64}$/.test(record.session ?? '')) throw httpError(400, 'Invalid session id');
   await mkdir(SESSIONS_DIR, { recursive: true });
@@ -223,17 +231,6 @@ const COMPRESS_NOW_MAX = 64 * 1024;
 const compressed = new Map(); // `${encoding} ${path}` → { etag, best, fast }
 
 const etagOf = (body) => `"${createHash('sha1').update(body).digest('base64url')}"`;
-
-function encodingFor(accept = '') {
-  const allowed = new Map(
-    accept.split(',').map((part) => {
-      const [name, ...params] = part.trim().toLowerCase().split(';');
-      const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
-      return [name, q ? Number(q.slice(2)) : 1];
-    }),
-  );
-  return ['br', 'gzip'].find((e) => allowed.get(e) > 0) ?? null;
-}
 
 /** The compressed body for `path` at `etag`, made once per version and encoding. */
 function compress(path, etag, body, encoding) {
@@ -279,9 +276,9 @@ const bundler = await createBundler(here, {
   },
 });
 
-// index.html names the chunks app.js imports, so they load beside it rather than after it.
-const pageWithPreloads = (html) =>
-  Buffer.from(withPreloads(html.toString('utf8'), bundler.preloads()));
+// index.html as bundle.mjs pageOf makes it from the latest build: its data and boot script first,
+// the chunks app.js imports named so they load beside it, and the cloud's opening painted.
+const servedPage = (html) => Buffer.from(pageOf(html.toString('utf8'), bundler.page()));
 
 async function serveStatic(req, res, pathname) {
   const built = bundler.get(pathname);
@@ -312,7 +309,7 @@ async function serveStatic(req, res, pathname) {
   } catch {
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   }
-  if (extname(file) === '.html') body = pageWithPreloads(body);
+  if (extname(file) === '.html') body = servedPage(body);
   return sendStatic(req, res, pathname, body, type);
 }
 
@@ -324,7 +321,7 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/config') {
       return send(res, 200, {
         mode: 'local',
-        recording: true,
+        recording: RECORD,
         dictionaryWritable: true,
         stt: Boolean(ELEVENLABS_API_KEY),
         tts: Boolean(ELEVENLABS_API_KEY),
@@ -350,6 +347,11 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, HOST, () => {
   console.log(`Voice builder demo: http://${HOST}:${PORT}`);
+  console.log(
+    RECORD
+      ? `  Recording turns to ${SESSIONS_DIR} (VOICE_DEMO_RECORD=0 turns it off)`
+      : '  Recording off (VOICE_DEMO_RECORD)',
+  );
   if (!ELEVENLABS_API_KEY)
     console.warn('  ELEVENLABS_API_KEY is empty in .env: live microphone disabled');
   if (!TYPESAFE_API_KEY)

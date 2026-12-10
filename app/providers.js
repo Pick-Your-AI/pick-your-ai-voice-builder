@@ -2,6 +2,8 @@
 // catalog's shape; it computes numbers (estimates, compatibility) and never produces user-facing text.
 import catalog from './catalog.json' with { type: 'json' };
 import * as OFFERS from './offers.js';
+import { DAYS_PER_MONTH, usd } from './units.js';
+import { estimated } from './candidate-view.js';
 import {
   artifactKey,
   capacityOf,
@@ -9,13 +11,17 @@ import {
   peakLoadOf,
   rentalRuns,
   rentalSpeedOf,
-  solve,
+  solveSteps,
   suggestedCountOf,
 } from './capacity.js';
 import { GROUP, MAX_MEMBERS, memberKey, membersOf, project } from './group.js';
+import { QUALITY_TASKS, qualityFor } from './quality.js';
 import { loadOf } from './load.js';
 import { measuredForPlacement } from './measured.js';
+import { onLateData } from './late-data.js';
+import { fitVerdict, mixFitOf } from './verdict.js';
 import {
+  bestOf,
   capacityGb,
   contextsFor,
   defaultContextOf,
@@ -50,6 +56,35 @@ const ENGINES = catalog.engines ?? [];
 const PHONES = catalog.hardware.filter(isPhone);
 
 const usable = (hw) => (p) => !ENGINES.length || enginesFor(hw, p.artifact, p).length > 0;
+
+/**
+ * Whether an engine gives what the build will be used through (the usage step): a chat window
+ * the people using it can open (catalog `chat`: a web chat or a phone app anywhere; a desktop
+ * app only where it ships, a server-class machine running Linux, an assumption, and never for
+ * people reaching a server, whose window serves only the person at the machine), or an API for
+ * code. Any engine while the use is unsaid.
+ */
+const servesUse = (usage, hw, shared) => (e) =>
+  usage === 'chat'
+    ? e.chat.kind === 'web' ||
+      e.chat.kind === 'app' ||
+      (e.chat.kind === 'desktop' &&
+        !shared &&
+        (e.chat.platforms.includes('Linux') || !isServerClass(hw)))
+    : usage === 'api'
+      ? Boolean(e.api)
+      : true;
+/** A version runs here with an engine that serves the stated use. */
+const usableFor = (hw, usage, shared) => (p) =>
+  !ENGINES.length || enginesFor(hw, p.artifact, p).some(servesUse(usage, hw, shared));
+/** Whether some version of the model that fits here serves each use: a chat window, an API. */
+function useReachOf(model, hw, opts, shared) {
+  const fitting = placements(model, hw, opts).filter((p) => FITS.has(p.fit));
+  return {
+    chat: fitting.some(usableFor(hw, 'chat', shared)),
+    api: fitting.some(usableFor(hw, 'api', shared)),
+  };
+}
 
 const paceOf = (tps) =>
   tps == null ? 'unknown' : tps >= A.fastTps ? 'fast' : tps >= A.minUsableTps ? 'steady' : 'slow';
@@ -134,6 +169,9 @@ const ENGINE_MUCH_SLOWER = 0.8;
 // A speed claim in a recommendation reason needs at least this ratio between the figures shown.
 const SPEEDUP_CLAIM = 1.1;
 
+// Versions below this many bits answer noticeably worse (D-9): said wherever one is suggested.
+const LOW_BITS = 4;
+
 /**
  * Why the suggested version is the pick (estimator bestOf's `because`), judged on the figures
  * the tiles show: a speed-up is claimed only when the pick is estimated that much faster than
@@ -172,16 +210,172 @@ const CANNOT_RUN = new Set([
 export const cannotRun = (r) => Boolean(r && !r.fits && CANNOT_RUN.has(r.reasonCode));
 
 /**
- * What one conversation alone would run at, from the capacityOf() input of a build that cannot
- * serve its asked sessions: a hypothetical, labelled "alone" wherever it is said, never the
- * speed of the build. null when the build does not run even alone (or asks for one session).
+ * A build as capacityOf() takes it, without the context and sessions: its machine, version,
+ * engine and choices. null without a model or a machine.
  */
-export function aloneSpeedOf(input) {
-  if (!(Number(input.concurrency) > 1)) return null;
-  const solo = capacityOf({ ...input, concurrency: 1, suggest: false });
-  return solo.fits && solo.perStreamTps != null
-    ? { tps: solo.perStreamTps, full: solo.speed?.full ?? null }
-    : null;
+export function capacityBaseOf(values) {
+  if (!values?.model || !values.hw) return null;
+  return {
+    modelId: values.model,
+    recipe: values.recipe ?? null,
+    hwId: values.hw,
+    ram: values.ram != null && values.ram !== '' ? Number(values.ram) : null,
+    count: Number(values.count ?? 1),
+    engineId: values.engine ?? null,
+    reserve: Boolean(values.reserve),
+    // The cache precision and GPU split the build chose.
+    kvCache: values.kv ?? null,
+    ...gpuChoiceOf(values),
+    // Electricity on the audience's one basis, named beside every running cost.
+    energy: energyOf(values),
+  };
+}
+
+/**
+ * The capacityOf() input for a build at the context and the sessions it is sized for (in a
+ * hybrid, its leg's share). One shape, so every screen asks the capacity model the same question.
+ */
+export function capacityInputOf(values, { contextTokens, concurrency }) {
+  const base = capacityBaseOf(values);
+  return base && { ...base, contextTokens, concurrency };
+}
+
+const figureMemo = new Map();
+const FIGURE_MEMO_MAX = 64;
+
+/**
+ * A build's figures: the one source for every screen that shows them (the setup cards, the plan,
+ * the speedometer, the data sheet, the comparison and the popovers). A capacityOf() result for
+ * `input` (capacityInputOf), so speed, total, fit (with its RAM spill), memory, power and running
+ * cost all answer the same question, plus:
+ * - `sessions`: the sessions asked (each figure is per session with all of them busy);
+ * - `perStreamTps` / `aggregateTps` / `speed`: per session and in total at those sessions, at a
+ *   conversation's start (`speed.full` when the window is full); none for a build that cannot
+ *   serve them (a failed verdict, `cannotRun`);
+ * - `aloneTps` / `aloneSpeed`: one conversation alone, with more than one session asked, said as
+ *   "one chat alone" wherever it is shown, never as the build's speed;
+ * - `speedKey`: 'one' (one session), 'many' (per session at several), 'alone' (cannot serve the
+ *   sessions, one alone runs), 'none'; a mix's figures (mixFiguresOf) also 'busy';
+ * Memoized per input (frozen: callers spread it to add their own fields).
+ */
+export function figuresOf(input) {
+  if (!input) return null;
+  const { energy, ...rest } = input;
+  const key = JSON.stringify([rest, energy?.label ?? null, energy?.usdPerKwh ?? null]);
+  const hit = figureMemo.get(key);
+  if (hit) return hit;
+  const r = capacityOf(input);
+  const sessions = Math.max(1, Number(input.concurrency ?? 1));
+  const solo = sessions > 1 ? capacityOf({ ...input, concurrency: 1, suggest: false }) : null;
+  const alone = solo?.fits && solo.perStreamTps != null ? solo : null;
+  const failed = cannotRun(r);
+  const perStreamTps = failed ? null : r.perStreamTps;
+  const out = Object.freeze({
+    ...r,
+    perStreamTps,
+    aggregateTps: failed ? null : r.aggregateTps,
+    speed: failed ? null : r.speed,
+    sessions,
+    aloneTps: alone?.perStreamTps ?? null,
+    aloneSpeed: alone
+      ? { full: alone.speed?.full ?? null, fullTokens: input.contextTokens ?? null }
+      : null,
+    speedKey:
+      r.fits && perStreamTps != null
+        ? sessions > 1
+          ? 'many'
+          : 'one'
+        : failed && alone
+          ? 'alone'
+          : 'none',
+  });
+  if (figureMemo.size >= FIGURE_MEMO_MAX) figureMemo.delete(figureMemo.keys().next().value);
+  figureMemo.set(key, out);
+  return out;
+}
+
+/**
+ * A derived context's figures (figuresOf): the build at its context and the sessions it is sized
+ * for; with several models or users, the mix's (mixFiguresOf). Before a version, an engine or the
+ * RAM is chosen, the same question with them open (an unknown verdict, the memory known so far).
+ */
+export function buildFiguresOf(c) {
+  if (!c?.values) return null;
+  if (c.figures) return c.figures;
+  return figuresOf(
+    capacityInputOf(c.values, {
+      contextTokens: Number(c.opts?.contextTokens ?? c.values.ctx ?? A.defaultContextTokens),
+      concurrency: Number(c.concurrency ?? c.values.concurrency ?? 1),
+    }),
+  );
+}
+
+/**
+ * With several models on the machine (or users stated), the model in view as the load model sees
+ * it (load.js), in the shape of the build's figures (figuresOf), so the plan, the speedometer, the
+ * comparison and the lab read a mix as they read one model: the headline is each user's speed
+ * with the workload's busy streams running (at the load model's percentile; `speedKey` 'busy'),
+ * one conversation alone on the machine is said beside it as "one chat alone" (`aloneTps`), and
+ * the whole machine's memory and what limits it come with it. null when the build has no mix or
+ * the model in view is not ready (mixFitOf).
+ */
+export function mixFiguresOf(c) {
+  const fit = mixFitOf(c);
+  if (!fit) return null;
+  const d = c.deployments.find((m) => m.focused);
+  const m = c.mix.machine;
+  const { fits } = fit;
+  const full = d.startTpsFull ?? null;
+  // Each user at busy times (load.js); without busy streams to share with (an idle percentile),
+  // the one conversation at its start.
+  const busy = fits ? (d.tps ?? null) : null;
+  const start = fits ? (d.startTps ?? null) : null;
+  const per = busy ?? start;
+  const failedAlone = d.capacityFailure?.aloneTps ?? null;
+  const startSpeed =
+    full != null && d.contextTokens != null ? { full, fullTokens: d.contextTokens } : null;
+  return Object.freeze({
+    fits,
+    reasonCode: fit.reasonCode,
+    // A failed requested-capacity verdict keeps its own code (mixFitOf) and the speed of one
+    // conversation alone, never the workload's; gauge.js mixGauge words an invalid mix.
+    reason: fits ? null : (c.mix.reason ?? null),
+    perStreamTps: per,
+    sessions: d.users ?? 1,
+    speedKey:
+      per != null ? (busy != null ? 'busy' : 'one') : failedAlone != null ? 'alone' : 'none',
+    // The member in view alone on the machine: its own figure, never another member's.
+    aloneTps: busy != null ? start : failedAlone,
+    aloneSpeed:
+      busy != null
+        ? startSpeed
+        : failedAlone != null
+          ? { full: d.capacityFailure.aloneTpsFull ?? null, fullTokens: d.contextTokens ?? null }
+          : null,
+    percentile: c.mix.percentile ?? null,
+    // Busy streams at that percentile and all of them together (load.js).
+    busyStreams: d.result?.streams?.pq ?? null,
+    users: d.users ?? null,
+    aggregateTps: fits ? (d.result?.aggregateTps ?? null) : null,
+    // The rate given at least one active stream: what an idle percentile's zero hides.
+    aggregateTpsBusy: fits ? (d.result?.aggregateTpsBusy ?? null) : null,
+    // The window filled: said for the one conversation at its start only.
+    speed: busy == null && start != null ? startSpeed : null,
+    // A public run measures one conversation: beside that headline only.
+    measured: busy == null && start != null ? (d.chosen?.measured ?? null) : null,
+    memory: fit.memory
+      ? {
+          ...fit.memory,
+          weightsGb: c.mixMemory?.weightsGb ?? null,
+          overheadGb: c.mixMemory?.overheadGb ?? null,
+        }
+      : null,
+    bound: ['bandwidth', 'compute'].includes(d.result?.binding) ? d.result.binding : null,
+    powerW: m?.powerW ?? null,
+    electricityUsdPerHour: m?.electricityUsdPerHour ?? null,
+    electricityBasis: m?.electricityBasis ?? null,
+    machines: m?.machines ?? 1,
+  });
 }
 
 /** Whether a full window is slower, by the rounded figures the words show (see `placed`). */
@@ -192,6 +386,36 @@ function dropKeyOf(p) {
       ? 'drops'
       : 'holds';
 }
+
+/**
+ * Who published a version, and the word for its format (D-3): a safetensors file is the
+ * "original" only when the model's maker published it (its repo is under the maker's own
+ * account, the model's repo); a re-quantization or copy by someone else (NVIDIA's NVFP4 of a
+ * Qwen model) is named by its publisher (phrasebook publisher.<account>).
+ */
+export function releaseOf(model, artifact) {
+  const format = formatOf(artifact);
+  const publisher = (artifact.repo ?? model.repo ?? '').split('/')[0];
+  const maker = (model.repo ?? '').split('/')[0];
+  const own = publisher !== '' && publisher === maker;
+  return {
+    publisher,
+    formatWord: format === 'safetensors' ? (own ? 'safetensors_maker' : 'safetensors_by') : format,
+  };
+}
+
+/**
+ * A version's own name beside its bits and format ("MXFP4-Q8"), only when another version of the
+ * model has the same bits and format; '' when its name only restates the bits ("4bit"), which the
+ * label already says (V-8).
+ */
+const variantOf = (model, artifact) =>
+  !/^\d+[-_ ]?bits?$/i.test(artifact.q) &&
+  model.artifacts.some(
+    (a) => a !== artifact && a.bits === artifact.bits && formatOf(a) === formatOf(artifact),
+  )
+    ? artifact.q
+    : '';
 
 /**
  * Placement enriched with what the view draws and the slots compare. `othersGb`: memory other
@@ -211,13 +435,11 @@ function placed(model, p, hw, othersGb = 0) {
     gb: p.artifact.gb,
     repo: p.artifact.repo,
     format: formatOf(p.artifact),
-    // Named only when another version of this model has the same bits and format.
-    variant: model.artifacts.some(
-      (a) => a !== p.artifact && a.bits === p.artifact.bits && formatOf(a) === formatOf(p.artifact),
-    )
-      ? p.artifact.q
-      : '',
+    ...releaseOf(model, p.artifact),
+    variant: variantOf(model, p.artifact),
     full: p.artifact.bits >= A.fullPrecisionBits,
+    // Below 4 bits: its answers are noticeably weaker, said with it (D-9).
+    lowBits: p.artifact.bits < LOW_BITS ? true : null,
     fit: p.fit,
     fits: FITS.has(p.fit),
     // The cache size is unknown, so whether it fits is unknown (never a fit).
@@ -287,8 +509,12 @@ function measuredOf(model, p, hw) {
   return { measured, measuredKey: measured?.match ?? 'none', measuredCardKey };
 }
 
-/** One solve() result as a flat option: the build's values plus its capacity numbers. */
-function solutionItem(s) {
+/**
+ * One solve() result as a flat option: the build's values plus its capacity numbers, its
+ * electricity on the audience's basis (`energy`, energyOf; the solver's own is the home rate), and
+ * its version against the list's shared one (`shared`, sharedBitsOf: `versionVs`, D-1).
+ */
+function solutionItem(s, energy = null, shared = null) {
   const base = catalog.hardware.find((h) => h.id === s.hwId);
   const model = catalog.models.find((m) => m.id === s.result.modelId);
   const artifact = model.artifacts.find((a) => artifactKey(model, a) === s.recipe);
@@ -309,13 +535,12 @@ function solutionItem(s) {
     recipe: s.recipe,
     q: artifact.q,
     bits: artifact.bits,
+    sharedBits: shared,
+    versionVs: versionVsOf(artifact.bits, shared),
     gb: artifact.gb,
     format: formatOf(artifact),
-    variant: model.artifacts.some(
-      (a) => a !== artifact && a.bits === artifact.bits && formatOf(a) === formatOf(artifact),
-    )
-      ? artifact.q
-      : '',
+    ...releaseOf(model, artifact),
+    variant: variantOf(model, artifact),
     engineId: s.engineId,
     engineName: engine.name,
     perStreamTps: r.perStreamTps,
@@ -330,12 +555,22 @@ function solutionItem(s) {
     kvPerSessionGb: r.memory.kvPerSessionGb,
     offloadedGb: r.memory.offloadedGb,
     powerW: r.powerW,
-    electricityUsdPerHour: r.electricityUsdPerHour,
-    usdPerMillionTokens: r.usdPerMillionTokens,
+    electricityUsdPerHour:
+      r.powerW != null && energy?.usdPerKwh != null
+        ? (r.powerW / 1000) * energy.usdPerKwh
+        : r.electricityUsdPerHour,
+    electricityBasis: r.powerW != null ? (energy?.short ?? r.electricityBasis ?? null) : null,
+    usdPerMillionTokens:
+      r.powerW != null && energy?.usdPerKwh != null && r.aggregateTps
+        ? ((r.powerW / 1000) * energy.usdPerKwh) / ((r.aggregateTps * 3600) / 1e6)
+        : r.usdPerMillionTokens,
     hardwareUsd: r.hardwareUsd,
     hardwareUsdSource: r.hardwareUsdSource,
     hardwareUsdStatus: r.hardwareUsdStatus,
     hardwareUsdNote: r.hardwareUsdNote,
+    // A dated price (a discontinued card's launch price) is shown as not current, never ranked.
+    priceCurrent: r.hardwareUsd != null ? isPriceCurrent(base.price) : null,
+    priceDate: base.price?.date ?? null,
     assumptions: r.assumptions,
   };
 }
@@ -389,10 +624,18 @@ function fitSaidOf(model, hw, opts, fit) {
   return { key: `${prefix}${inMemory?.where ?? top.where}` };
 }
 
+/**
+ * A model's size (D-11), the one rule every size class, "smaller model" and size sort uses: its
+ * parameters less any lookup-only embedding table its card names (catalog `lookupParamsB`: Qwen4
+ * 35B-A3B's 20B n-gram table, Gemma E2B/E4B's per-layer embeddings), read a few rows per token.
+ */
+export const sizeParamsOf = (m) =>
+  m?.paramsB == null ? null : Math.round((m.paramsB - (m.lookupParamsB ?? 0)) * 10) / 10;
+
 const withNames = (m) => ({
   ...m,
   name: `${m.l1} ${m.l2}`,
-  short: m.repo.split('/')[1],
+  sizeParamsB: sizeParamsOf(m),
   smallestGb: Math.min(...m.artifacts.map((a) => a.gb)),
   // The model card's own words, without the "From its model card:" lead-in, for a spoken reason.
   card: m.goodForNote?.replace(/^From its model card:\s*/, '') ?? null,
@@ -405,6 +648,8 @@ const withNames = (m) => ({
         : 'effective'
       : null,
 });
+/** Each model's name as screens show it and as the voice says it (catalog `spoken`; template.js). */
+export const SPOKEN_NAMES = catalog.models.map((m) => [withNames(m).name, m.spoken]);
 
 /**
  * Several GPUs in one machine: the split and link steps' answers as capacityOf/machineOf take
@@ -440,18 +685,95 @@ function hardwareFor(values) {
 /** Setups the solutions list shows (solve()'s default limit). */
 const SOLUTIONS_SHOWN = 50;
 
-/** solve() per (model, context, concurrency): slot options are read many times per turn. */
-const solved = new Map();
-function solutionsFor(modelId, contextTokens, concurrency, reserve, all = false) {
-  const key = `${modelId}|${contextTokens}|${concurrency}|${reserve}|${all}`;
-  if (!solved.has(key)) {
-    if (solved.size > 32) solved.clear();
-    solved.set(
-      key,
-      solve({ modelId, contextTokens, concurrency, reserve, ...(all ? { limit: Infinity } : {}) }),
-    );
+/**
+ * The bit width a setups list compares every machine at (D-1): one quality for all its rows, so a
+ * machine never ranks ahead for running a smaller, weaker file. `rows` are { hwId, bits }. Among
+ * the widths of `minDefaultBits` to `defaultMaxBits` (else any of `minDefaultBits` or more, else
+ * any), the one the most machines run; a tie goes to the higher quality. null for no rows.
+ */
+export function sharedBitsOf(rows) {
+  const machines = new Map();
+  for (const { hwId, bits } of rows) {
+    if (bits == null) continue;
+    if (!machines.has(bits)) machines.set(bits, new Set());
+    machines.get(bits).add(hwId);
   }
-  return solved.get(key);
+  const levels = [...machines].map(([bits, hw]) => ({ bits, n: hw.size }));
+  const atLeast = levels.filter((l) => l.bits >= A.minDefaultBits);
+  const capped = atLeast.filter((l) => l.bits <= A.defaultMaxBits);
+  const pool = capped.length ? capped : atLeast.length ? atLeast : levels;
+  return pool.sort((a, b) => b.n - a.n || b.bits - a.bits)[0]?.bits ?? null;
+}
+
+/**
+ * How a row's version stands against the list's shared one (sharedBitsOf), as the row says it:
+ * null at the shared width, else 'higher', 'lower', or 'weaker' below `minDefaultBits`.
+ */
+const versionVsOf = (bits, shared) =>
+  shared == null || bits === shared
+    ? null
+    : bits > shared
+      ? 'higher'
+      : bits < A.minDefaultBits
+        ? 'weaker'
+        : 'lower';
+
+/**
+ * solve() per (model, context, concurrency, reserve, all): slot options are read many times per
+ * turn. A search can be part done: whether any setup serves the load stops at the first that does
+ * (solveNoneFor), and the rest runs in idle time (solveAhead) or when the list is read.
+ */
+const solved = new Map();
+function solving(modelId, contextTokens, concurrency, reserve, all) {
+  const key = `${modelId}|${contextTokens}|${concurrency}|${reserve}|${all}`;
+  let s = solved.get(key);
+  if (!s) {
+    if (solved.size > 32) solved.clear();
+    const params = { modelId, contextTokens, concurrency, reserve };
+    s = {
+      steps: solveSteps(all ? { ...params, limit: Infinity } : params),
+      list: null,
+      any: false,
+    };
+    solved.set(key, s);
+  }
+  return s;
+}
+/** One step of a search; false once it has its answer. */
+function stepSolve(s) {
+  if (s.list) return false;
+  const step = s.steps.next();
+  if (step.done) s.list = step.value;
+  else if (step.value > 0) s.any = true;
+  return !s.list;
+}
+function solutionsFor(modelId, contextTokens, concurrency, reserve, all = false) {
+  const s = solving(modelId, contextTokens, concurrency, reserve, all);
+  while (stepSolve(s));
+  return s.list;
+}
+/** solve()'s empty answer (reasonCode, closest) when no setup serves the load, else null. */
+function solveNoneFor(modelId, contextTokens, concurrency, reserve) {
+  const s = solving(modelId, contextTokens, concurrency, reserve, false);
+  while (!s.any && stepSolve(s));
+  return s.list && !s.list.length ? s.list : null;
+}
+
+/**
+ * The setups list a context will show (COLLECTIONS.solutions), searched ahead a step at a time:
+ * a function that does one step and says whether more remain, or null when there is nothing to
+ * search. The app runs it in idle time, so the list is ready when its question comes.
+ */
+export function solveAhead(c) {
+  if (!c.model || c.concurrency == null || c.values.hw) return null;
+  const s = solving(
+    c.model.id,
+    c.opts.contextTokens,
+    c.concurrency,
+    c.opts.reserve,
+    serverRoleOf(c.values),
+  );
+  return s.list ? null : () => stepSolve(s);
 }
 
 /**
@@ -510,6 +832,7 @@ function ttftOf(model, p, hw, values, chosen) {
   const measured = measuredSeconds != null && m?.ttftPromptTokens != null;
   const said = measured ? measuredSeconds : est?.seconds;
   if (said == null) return null;
+  const ms = Math.round(said * 1000);
   return {
     seconds: est?.seconds ?? null,
     promptTokens,
@@ -517,9 +840,106 @@ function ttftOf(model, p, hw, values, chosen) {
     assumptions: est?.assumptions ?? [],
     measuredSeconds,
     measuredPromptTokens: m?.ttftPromptTokens ?? null,
-    key: `${measured ? 'measured' : 'est'}_${said < 1 ? 'ms' : 's'}`,
-    shown: said < 1 ? Math.round(said * 1000) : Math.round(said * 10) / 10,
+    // The unit follows the rounded figure: never "0 milliseconds" or "1,000 milliseconds".
+    key: `${measured ? 'measured' : 'est'}_${ms < 1 ? 'under_ms' : ms < 1000 ? 'ms' : 's'}`,
+    shown: ms < 1000 ? ms : Math.round(said * 10) / 10,
   };
+}
+
+/**
+ * The ways on from a model that does not fit, each a step or route this app builds (the way-out
+ * step): the fewest units of this machine whose memory holds a version of it, the least of the
+ * catalog's RAM sizes that holds one (partly in RAM: slow), the providers serving it as an API,
+ * the rented GPUs sized for it. A way with none is null (0 for the counts): no exit leads nowhere.
+ */
+function exitsOf(values, model, opts) {
+  const fitsOn = (v) => {
+    const hw = hardwareFor(v);
+    if (!hw) return false;
+    const o = {
+      ...opts,
+      contextTokens: v.ctx != null ? Number(v.ctx) : defaultContextOf(hw),
+      sessions: Math.ceil(Number(v.concurrency ?? 1) / (hw.machines ?? 1)),
+    };
+    return FITS.has(modelFit(model, hw, o, usable(hw)));
+  };
+  const hw = hardwareFor(values);
+  let units = null;
+  for (let n = Number(values.count ?? 1) + 1; units == null && n <= (hw?.countMax ?? 1); n++)
+    if (fitsOn({ ...values, count: n })) units = n;
+  const ram = hw?.ramConfigurable
+    ? (catalog.ram
+        .map((r) => r.gb)
+        .filter((gb) => gb > Number(values.ram ?? 0))
+        .find((gb) => fitsOn({ ...values, ram: gb })) ?? null)
+    : null;
+  return {
+    units,
+    ram,
+    hosted: OFFERS.endpointsFor({ openModelId: model.id }).length,
+    rented: rentalCandidates(values, marketOf(values)).length,
+  };
+}
+
+/**
+ * D-9: when the version this machine suggests for the model keeps fewer than 4 bits, a smaller
+ * model (fewer parameters) with a version of 4 bits or more that stays out of system RAM here:
+ * the same family first, then the newest. null when the suggestion keeps 4 bits or more.
+ */
+function smallerAt4Of(model, hw, opts, ok) {
+  const key = `at4:${model.id}:${hw.id}:${hw.ramGb}:${hw.count ?? ''}:${opts.contextTokens}:${opts.sessions}:${opts.othersGb}:${opts.kv?.bits ?? ''}`;
+  return cached(key, () => {
+    const pick = recipeTags(model, hw, opts, ok).pick;
+    if (!pick || pick.bits >= LOW_BITS) return null;
+    const other = catalog.models
+      .filter((m) => m !== model && m.paramsB != null && sizeParamsOf(m) < sizeParamsOf(model))
+      .sort(
+        (a, b) =>
+          Number(b.family === model.family) - Number(a.family === model.family) ||
+          String(b.created).localeCompare(String(a.created)),
+      )
+      .find((m) =>
+        placements(m, hw, opts).some(
+          (p) => p.artifact.bits >= LOW_BITS && FITS_IN_MEMORY.has(p.fit) && ok(p),
+        ),
+      );
+    return other
+      ? { id: other.id, name: withNames(other).name, action: `set:model:${other.id}` }
+      : null;
+  });
+}
+
+/**
+ * D-3: the same model's version with the fewest bits at or above 4 that fits this machine, runs
+ * with the chosen engine (any engine before one is chosen) and serves the stated use: its key,
+ * bits, format, size, speed at a conversation's start and what spills to system RAM, and the
+ * action that picks it. [entry] (the plan's one-tap switch), or null when none does.
+ */
+function atFourOf(model, hw, opts, engine, values) {
+  const forUse = usableFor(hw, values.usage, serverRoleOf(values));
+  const fitting = placements(model, hw, opts).filter(
+    (p) =>
+      p.artifact.bits >= LOW_BITS &&
+      FITS.has(p.fit) &&
+      forUse(p) &&
+      (!engine || enginesFor(hw, p.artifact, p).some((e) => e.id === engine.id)),
+  );
+  if (!fitting.length) return [];
+  const bits = Math.min(...fitting.map((p) => p.artifact.bits));
+  const p = fitting.filter((q) => q.artifact.bits === bits).at(-1);
+  const key = artifactKey(model, p.artifact);
+  return [
+    {
+      key,
+      bits,
+      format: formatOf(p.artifact),
+      gb: p.artifact.gb,
+      tps: startTpsOf(model, p, hw, opts),
+      ramGb: p.ramGb,
+      offloaded: p.ramGb > 0,
+      action: `set:recipe:${key}`,
+    },
+  ];
 }
 
 /** One member's context (one model on the machine), from its projected values. */
@@ -557,35 +977,31 @@ function deriveOne(values, detail, othersGb = 0) {
   const ready = Boolean(model && hw && (!hw.ramConfigurable || hw.ramGb != null));
   const fit = ready ? modelFit(model, hw, opts, usable(hw)) : null;
   const fitSaid = ready ? fitSaidOf(model, hw, opts, fit) : null;
+  // The uses a version that fits here serves (the usage step, asked before the version): a chat
+  // window, an API.
+  const useReach =
+    ready && fit !== 'none' ? useReachOf(model, hw, opts, serverRoleOf(values)) : null;
   const artifact = model?.artifacts.find((a) => artifactKey(model, a) === String(values.recipe));
   const placement = ready && artifact ? placeArtifact(model, artifact, hw, opts) : null;
-  // The verdict for the sessions asked (capacityOf): when the build cannot serve them (an engine
-  // that runs one session at a time asked for four, a cache that does not fit), every surface
-  // says so with its reason, and the speed of one conversation alone is only said as that.
-  const capacityInput =
+  // The build's figures for the sessions asked (figuresOf): every screen reads these. When the
+  // build cannot serve them (an engine that runs one session at a time asked for four, a cache
+  // that does not fit), every surface says so with its reason, and the speed of one conversation
+  // alone is only said as that.
+  const figures =
     placement && engine
-      ? {
-          modelId: model.id,
-          recipe: values.recipe,
-          hwId: hw.id,
-          ram: hw.ramGb ?? undefined,
-          count: Number(values.count ?? 1),
-          engineId: engine.id,
-          contextTokens: opts.contextTokens,
-          concurrency: concurrency ?? 1,
-          reserve: Boolean(values.reserve),
-          kvCache: values.kv ?? null,
-          ...gpuChoiceOf(values),
-        }
+      ? figuresOf(
+          capacityInputOf(values, {
+            contextTokens: opts.contextTokens,
+            concurrency: concurrency ?? 1,
+          }),
+        )
       : null;
-  const capacityResult = capacityInput ? capacityOf({ ...capacityInput, suggest: false }) : null;
-  const alone = cannotRun(capacityResult) ? aloneSpeedOf(capacityInput) : null;
-  const capacityFailure = cannotRun(capacityResult)
+  const capacityFailure = cannotRun(figures)
     ? {
-        code: capacityResult.reasonCode,
-        reason: capacityResult.reason,
-        aloneTps: alone?.tps ?? null,
-        aloneTpsFull: alone?.full ?? null,
+        code: figures.reasonCode,
+        reason: figures.reason,
+        aloneTps: figures.aloneTps,
+        aloneTpsFull: figures.aloneSpeed?.full ?? null,
       }
     : null;
   // The conversation's start (startPlacement) beside the sized figures, which every asked session
@@ -614,15 +1030,17 @@ function deriveOne(values, detail, othersGb = 0) {
     (gpuOnly && FITS_IN_MEMORY.has(gpuOnly.fit) && !(gpuOnly.ramGb > 0) ? gpuOnly : null);
   // One conversation at its start: the headline and every "at the start" figure, whatever number
   // of sessions the build is sized for (`chosen` speeds are per stream with all of them active).
-  const solutions =
+  const solveNone =
     model && concurrency != null && !values.hw
-      ? solutionsFor(model.id, opts.contextTokens, concurrency, opts.reserve)
+      ? solveNoneFor(model.id, opts.contextTokens, concurrency, opts.reserve)
       : null;
   return {
     values,
     engineSpread,
     detail,
     hw,
+    // What the machine as chosen costs, as its hardware row says it (machinePrice).
+    hwPrice: hw ? machinePrice(hw) : null,
     model,
     family: catalog.families.find((f) => f.id === (values.family ?? entry?.family)) ?? null,
     need: catalog.needs?.find((n) => n.id === values.needs) ?? null,
@@ -635,16 +1053,30 @@ function deriveOne(values, detail, othersGb = 0) {
     kvIncomplete: Boolean(model && kvIsLowerBound(model)),
     fit,
     fitSaid,
+    useReach,
     chosen,
     capacityFailure,
+    // The build's figures (figuresOf), which every screen reads, and its memory verdict as the
+    // dial says it (verdict.js): the summary names the same.
+    figures,
+    fitVerdict: figures ? fitVerdict(figures) : null,
     startTps: start?.tps ?? null,
     startTpsFull: start?.tpsFull ?? null,
     engine,
     kvTip: ready && model ? kvTipOf(model, values, opts, chosen, engine, concurrency) : null,
     waysOut:
       ready && fit === 'none'
-        ? waysOut(model, hw, opts, catalog.models, (m, p) => usable(hw)(p))
+        ? {
+            ...waysOut(model, hw, opts, catalog.models, (m, p) => usable(hw)(p)),
+            ...exitsOf(values, model, opts),
+          }
         : null,
+    // The best this machine gives the model is below 4 bits: a smaller model that fits at 4 (D-9).
+    smallerAt4: ready && fit !== 'none' ? smallerAt4Of(model, hw, opts, usable(hw)) : null,
+    // The plan keeps fewer than 4 bits: the 4-bit (or next above) version of the same model that
+    // fits here, runs with this engine and serves the use, with its size and speed, for the
+    // plan's trade-off line and its one-tap switch (D-3). One entry, or none.
+    atFour: chosen && chosen.bits < LOW_BITS ? atFourOf(model, hw, opts, engine, values) : [],
     contextLabel: contextsOf(model, hw).find((x) => x.tokens === opts.contextTokens)?.label,
     // "Compare with …" chips: a server is compared with other servers, a personal machine with
     // other personal machines.
@@ -652,8 +1084,8 @@ function deriveOne(values, detail, othersGb = 0) {
       (h) => h.id !== values.hw && isServerClass(hw) === isServerClass(h),
     ),
     hwReady: Boolean(hw && (!hw.ramConfigurable || hw.ramGb != null)),
-    solveNone: solutions && !solutions.length ? solutions.reasonCode : null,
-    solveClosest: solutions && !solutions.length ? solutions.closest : null,
+    solveNone: solveNone ? solveNone.reasonCode : null,
+    solveClosest: solveNone ? solveNone.closest : null,
     ttft: ttftPlacement ? ttftOf(model, ttftPlacement, hw, values, chosen) : null,
     gpuOptions: gpuOptionsOf(values, hw, model, chosen, engine, opts, concurrency),
     assumptions: A,
@@ -890,13 +1322,30 @@ const BINDING_ORDER = ['swap', 'memory', 'bandwidth', 'compute'];
  * fields (`model`, `chosen`, `engine`, …), as with a single model. `members` lists every model on
  * the machine; `deployments` and `mix` (the load model, load.js) only exist once a mix does: more
  * than one model, or users stated for one. `talk` is what the engine knows about the conversation
- * (`newcomer`, `stalled`), passed through for conditions.
+ * (`newcomer`, `stalled`), passed through for conditions. `wordTops(tops, ctx)` words the route
+ * tops (`routeTops`) once they are made.
  */
-export function deriveContext(values, detail = 2, focus = 0, view = focus, talk = {}) {
+export function deriveContext(
+  values,
+  detail = 2,
+  focus = 0,
+  view = focus,
+  talk = {},
+  wordTops = null,
+) {
   const own = deriveOne(project(ownLegSized(values), view), detail, othersGbOf(values, view));
+  // The build is sized by its leg's share (above), but the answers stay the visitor's own: every
+  // step, crumb and reply quotes the number said, with the leg's share beside it (`sizedFor`).
+  own.values = project(values, view);
   // A machine a bare name stood for ("a MacBook") is an example, not something the person stated.
   own.hwAssumed =
     talk.assumed?.hw != null && String(talk.assumed.hw) === String(project(values, view).hw);
+  // The version and engine simple mode suggested, not chosen (engine.js suggestedOf, D-7): the
+  // machine list rates every other machine with its own suggestion, as picking it would.
+  own.suggestedSteps = {
+    recipe: talk.suggested?.recipe != null,
+    engine: talk.suggested?.engine != null,
+  };
   // In a hybrid the own build serves only its leg's share: keep the share beside the total it is
   // part of, so every label can tell "5 of 16" from "16".
   const ownLeg =
@@ -913,17 +1362,24 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
           total: Number(values.concurrency),
         }
       : null;
+  const sessions = (n) => `${n} ${Number(n) === 1 ? 'session' : 'sessions'}`;
   own.sessionsWords =
     own.concurrency == null
       ? null
       : own.sizedFor
-        ? `${own.sizedFor.sessions} sessions (your ${own.sizedFor.share}% share of ${own.sizedFor.total})`
-        : `${own.concurrency} sessions`;
-  const routeContext = routesOf(
+        ? `${sessions(own.sizedFor.sessions)} (your ${own.sizedFor.share}% share of ${own.sizedFor.total})`
+        : sessions(own.concurrency);
+  let ctx = null;
+  let topsEarly = null; // route tops made before the context was (a candidate's economics)
+  const { topsOf, ...routeContext } = routesOf(
     values,
     own,
     (v) => deriveOne(project(v, view), detail, othersGbOf(values, view)),
     talk,
+    (tops) => {
+      if (ctx) wordTops?.(tops, ctx);
+      else topsEarly = tops;
+    },
   );
   const defaults = GROUP?.defaults ?? {};
   const ks = [...new Set([...membersOf(values), focus])].sort((a, b) => a - b);
@@ -978,6 +1434,7 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
       ram: values.ram != null ? Number(values.ram) : null,
       count: Number(values.count ?? 1),
       ...gpuChoiceOf(values),
+      energy: energyOf(values),
       reserve: Boolean(values.reserve),
       deployments: ready.map((m) => ({
         modelId: m.model.id,
@@ -1047,10 +1504,14 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
       ? (mix.requestedFailure?.code ?? 'memory')
       : (BINDING_ORDER.find((b) => results.some((r) => r.binding === b)) ?? null);
   const focusMember = members.find((m) => m.index === view) ?? null;
-  return {
+  ctx = {
     ...own,
     focus,
     focusDep: memberKey(focus),
+    // Every member's answers and the member in view: a sheet of the build made elsewhere (the
+    // data sheet's page) is this build, its other models beside it.
+    groupValues: values,
+    view,
     members,
     canAddMember: members.length < MAX_MEMBERS,
     canRemoveMember: members.length > 1,
@@ -1103,6 +1564,18 @@ export function deriveContext(values, detail = 2, focus = 0, view = focus, talk 
     phones: PHONES,
     ...routeContext,
   };
+  // The best candidate per route, made when first read (routesOf): not enumerable, so the copies
+  // made of a context (`{ ...c, item }`) leave it unmade.
+  // With several models on the machine, the figures and verdict of the model in view as the load
+  // model sees it (mixFiguresOf), as the dial reads them: the plan's speed line says the same.
+  const mixed = mixFiguresOf(ctx);
+  if (mixed) {
+    ctx.figures = mixed;
+    ctx.fitVerdict = fitVerdict(mixed);
+  }
+  Object.defineProperty(ctx, 'routeTops', { get: topsOf, configurable: true });
+  if (topsEarly) wordTops?.(topsEarly, ctx);
+  return ctx;
 }
 
 // ---------- routes: ways to get an AI other than the own machine (AUDIENCES.md §2) ----------
@@ -1254,7 +1727,7 @@ function priced(cost, market, basisCode) {
 const byCost = (a, b) =>
   Number(b.have) - Number(a.have) ||
   Number(a.eligibility === 'not_confirmed') - Number(b.eligibility === 'not_confirmed') ||
-  (a.monthlyCost.amount ?? Infinity) - (b.monthlyCost.amount ?? Infinity) ||
+  (OFFERS.rankCost(a.monthlyCost) ?? Infinity) - (OFFERS.rankCost(b.monthlyCost) ?? Infinity) ||
   a.title.localeCompare(b.title, 'en');
 
 /** One rate's LiteLLM history entries (offers.priceHistory) as fact extras, or none. */
@@ -1280,11 +1753,81 @@ const fact = (key, label, f, extra = {}) => {
   };
 };
 
+/** A marketplace offer's host kind (United Compute cloud_type: "Clouds' own data centers vs. marketplace hosts"). */
+const HOST_WORD = {
+  community: 'marketplace host (community cloud)',
+  datacenter: "the cloud's own data center",
+};
+
 // Where an app runs: a web app runs on any device with a browser; otherwise the plan must name
 // the device's own platform (Apple Intelligence on a Mac, not on "a phone" of unknown make).
 const PLATFORM = { mac: /^(mac|macos)\b/i, windows: /^windows\b/i, gaming: /^windows\b/i };
 const runsOn = (p, device) =>
   (p.platforms ?? []).some((x) => /^web\b/i.test(x) || Boolean(PLATFORM[device]?.test(x)));
+
+// What an app plan gives beside its price (D8): the model behind it, its usage limits and, for a
+// free plan, the product's cheapest paid tier. Every value keeps the plan record's source; a value
+// the vendor does not publish is null ("not published"), never a guess.
+const NOT_PUBLISHED = /^(no\b|none|not published|not available|n\/a)/i;
+const sourcedOf = (f) =>
+  f
+    ? {
+        value:
+          f.value == null || f.status === 'unknown' || NOT_PUBLISHED.test(String(f.value))
+            ? null
+            : String(f.value),
+        source: f.source ?? null,
+        checked: f.checked ?? null,
+        status: f.status ?? null,
+      }
+    : null;
+function planModelOf(p) {
+  const f = (p.entitlements ?? []).find((e) => e.key === 'models');
+  return (
+    sourcedOf(f) ?? {
+      value: null,
+      source: p.price?.source ?? null,
+      checked: p.price?.checked ?? null,
+      status: 'unknown',
+    }
+  );
+}
+function planLimitsOf(p) {
+  const rows = p.limits ?? [];
+  const said = rows.find((l) => /^published limits$/i.test(l.label));
+  const caps = rows.find((l) => /^numeric caps$/i.test(l.label));
+  const anyRow = said ?? caps ?? rows[0];
+  return {
+    said: sourcedOf(said),
+    caps: sourcedOf(caps) ?? {
+      value: null,
+      source: anyRow?.source ?? p.price?.source ?? null,
+      checked: anyRow?.checked ?? p.price?.checked ?? null,
+      status: 'unknown',
+    },
+  };
+}
+/** The cheapest paid plan of the same product and scope, or null when the data lists none. */
+function paidTierOf(p) {
+  const paid = cached('paid-tiers', () =>
+    OFFERS.plansFor({}).filter((x) => x.price?.value > 0 && !x.salesLed),
+  );
+  const tier = paid
+    .filter((x) => productId(x) === productId(p) && x.scope === p.scope)
+    .sort((a, b) => a.price.value - b.price.value)[0];
+  if (!tier) return null;
+  return {
+    id: tier.id,
+    title: tier.title,
+    amount: tier.price.value,
+    currency: tier.price.currency ?? 'USD',
+    period: tier.price.period ?? 'month',
+    perSeat: Boolean(tier.price.perSeat),
+    source: tier.price.source ?? null,
+    checked: tier.price.checked ?? null,
+    status: tier.price.status ?? null,
+  };
+}
 
 function planCandidate(p, market) {
   const price = p.price;
@@ -1319,23 +1862,37 @@ function planCandidate(p, market) {
     ],
     price: price ?? null,
     perSeat: Boolean(price?.perSeat),
+    // Priced by the vendor's sales team on request (plans.json `salesLed`): the plan card says how
+    // to get a quote (D-5).
+    salesLed: Boolean(p.salesLed),
     monthlyCost: priced(
       {
         ...p.monthlyCost,
-        sources: price
-          ? [{ label: 'price', url: price.source, checked: price.checked, status: price.status }]
-          : [],
+        // Each billing term (annual, monthly) with its own source and date; else the price's.
+        sources: p.monthlyCost?.terms?.length
+          ? p.monthlyCost.terms.map((t) => ({
+              label: `${t.label} price${t.promoText ? `, ${t.promoText}` : ''}`,
+              url: t.source,
+              checked: t.checked,
+              status: t.status,
+            }))
+          : price
+            ? [{ label: 'price', url: price.source, checked: price.checked, status: price.status }]
+            : [],
       },
       market,
       'plan',
     ),
     // An annual-only plan is paid up front: cash due now is the year for every billed seat (the
-    // same seats, people or minimum the monthly cost bills), not the monthly equivalent.
+    // same seats, people or minimum the monthly cost bills), not the monthly equivalent; with a
+    // promotion on its yearly billing, the first year as offers.js costs it (D1: the promotion's
+    // months at its price, the rest at list).
     upfront:
       price?.annualOnly && price.value != null && !market.unknown
         ? {
-            amount:
-              (price.period === 'year' ? price.value : price.value * 12) * (p.billedUnits ?? 1),
+            amount: p.monthlyCost?.terms?.some((t) => t.kind === 'annual' && t.promo)
+              ? p.monthlyCost.year.amount
+              : (price.period === 'year' ? price.value : price.value * 12) * (p.billedUnits ?? 1),
             currency: price.currency,
             basis: null,
             basisCode: 'annual',
@@ -1354,6 +1911,10 @@ function planCandidate(p, market) {
       : null,
     start: p.start ?? null,
     affiliate: null,
+    model: planModelOf(p),
+    limits: planLimitsOf(p),
+    // A free plan's next step up: the product's cheapest paid plan (the price beside "free").
+    paidTier: p.monthlyCost?.amount === 0 ? paidTierOf(p) : null,
     have: Boolean(p.have),
     free: p.monthlyCost?.amount === 0,
     eligibility: p.eligibility ?? (p.eligible === false ? 'excluded' : 'eligible'),
@@ -1373,6 +1934,12 @@ const cached = (key, fn) => {
   }
   return ROUTE_CACHE.get(key);
 };
+// What this module keeps may rest on data the page has only after the first question (quality
+// scores, measured speeds, the offers' side files: late-data.js): made again once it is in.
+onLateData(() => {
+  const memos = [figureMemo, solved, tips, gpuRuns, counts, loads, ROUTE_CACHE, qualityMemo, RATED];
+  for (const memo of memos) memo.clear();
+});
 
 // "Vibe (formerly Le Chat)" and "Vibe" are one product.
 const productName = (p) =>
@@ -1384,7 +1951,173 @@ const productId = (p) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-');
 
-/** Every plan for the stated situation that runs on the device (eligible, then not confirmed). */
+// How much one person uses an app (messages a day), in the bands the "How much use?" presets name.
+const USE_BANDS = [
+  { id: 'light', max: 5, words: 'light use' },
+  { id: 'regular', max: 50, words: 'regular use' },
+  { id: 'heavy', max: Infinity, words: 'heavy use' },
+];
+const NEED_WORDS = {
+  writing: 'writing',
+  everyday: 'everyday questions',
+  learning: 'learning help',
+  private: 'private notes',
+  documents: 'reading your files',
+  coding: 'coding help',
+};
+// A plan page that calls a feature (or the plan's use) "limited" publishes no numbers for it.
+const LIMITED = /\blimited\b|\bentry limits\b/i;
+// A plan's usage stated as the entry tier ("usage: basic (1x)", "Pro = 1x baseline").
+const ENTRY_TIER = /\blimited\b|\bbasic\b|\bbaseline\b|\b1x\b/i;
+// A plan's numeric cap a day ("Flash answers 150/day"): the one cap messages a day are held to.
+const DAILY_CAP = /(\d[\d,]*)\s*(?:\/|per |a )\s*day\b/i;
+// A plan's published cap that is no cap ("unlimited everyday text chats"): covers any use a day.
+const UNLIMITED_CAP = /^unlimited\b/i;
+const tierPrice = (t) =>
+  `$${Number.isInteger(t.amount) ? t.amount : t.amount.toFixed(2)}/${t.period}`;
+
+/**
+ * How a plan fits the stated use: what it is for (the need's line on the plan page) and how much
+ * (messages a day). Only a cap the plan publishes as a number a day decides the use: within it or
+ * past it. Without one the fit is unknown (limits not published), never a pass. `rank` 0: within a
+ * published cap, or nothing on the plan page flags a limit; 1: may reach limits the page names but
+ * does not number (a free tier at regular use; a feature marked "limited", or an entry usage tier,
+ * at heavy use); 2: past a published cap, or likely past a free tier's limits (heavy use); 3: the
+ * need is not confirmed on the plan's pages. null when neither is said.
+ */
+function planFit(cand, values) {
+  const need = values.needs && NEED_WORDS[values.needs] ? values.needs : null;
+  const n = numberOr(values.messagesPerDay);
+  if (!need && n == null) return null;
+  const band = n == null ? null : USE_BANDS.find((b) => n <= b.max);
+  const cover = need ? (cand.facts.find((f) => f.key === `need_${need}`) ?? null) : null;
+  const limitedNeed = cover?.value != null && LIMITED.test(String(cover.value));
+  const said = cand.limits?.said?.value ?? null;
+  const entryTier = said != null && ENTRY_TIER.test(String(said));
+  const caps = cand.limits?.caps?.value ?? null;
+  const capDay = caps == null ? null : DAILY_CAP.exec(String(caps));
+  // A published "unlimited" (ChatGPT's "Unlimited text chats") covers any number a day (D-2).
+  const unlimited = caps != null && UNLIMITED_CAP.test(String(caps));
+  const byCap = !band
+    ? null
+    : capDay
+      ? n <= Number(capDay[1].replace(/,/g, ''))
+        ? 'within'
+        : 'past'
+      : unlimited
+        ? 'within'
+        : null;
+  // An unlimited chat cap covers the messages a day, not a feature the plan page marks "limited"
+  // (ChatGPT Free's "limited Codex" for coding help): past light use that one may still run out.
+  const limitedUnderCap = unlimited && limitedNeed && band != null && band.id !== 'light';
+  const rank =
+    need && cover?.value == null
+      ? 3
+      : byCap
+        ? byCap === 'past'
+          ? 2
+          : Number(limitedUnderCap)
+        : !band || band.id === 'light'
+          ? 0
+          : band.id === 'regular'
+            ? Number(cand.free || limitedNeed)
+            : cand.free
+              ? 2
+              : Number(limitedNeed || entryTier);
+  const t = cand.paidTier;
+  const next = t ? `; ${t.title} (${tierPrice(t)}) is the paid tier` : '';
+  const limitsWords = said ? ` (its limits: ${said})` : '';
+  // A free tier at heavy use stays "likely past": that much use outruns any free tier's limits.
+  const likelyPast = !byCap && rank === 2;
+  // The short words say the use as the visitor gave it ("20 messages a day: limits not published ·
+  // good for writing"), not as a band (S-5).
+  const msgs = `${n} message${n === 1 ? '' : 's'} a day`;
+  const useShort = !band
+    ? null
+    : unlimited && byCap
+      ? `${msgs}: covered (${caps})`
+      : byCap
+        ? `${msgs}: ${byCap} its cap (${caps})`
+        : likelyPast
+          ? `${msgs}: likely past the free limits`
+          : `${msgs}: limits not published`;
+  const useFull = !band
+    ? null
+    : `At about ${n} message${n === 1 ? '' : 's'} a day (${band.words}): ` +
+      (unlimited && byCap
+        ? `covered: the plan page publishes ${caps}${limitedUnderCap ? `, but marks ${NEED_WORDS[need]} "limited" with no numbers, which may run out at this use` : ''}`
+        : byCap
+          ? `${byCap} its published cap (${caps})${byCap === 'past' ? next : ''}`
+          : likelyPast
+            ? `a free tier whose limits are not published as numbers${limitsWords}; this much use is likely past them${next}`
+            : `fit unknown: the plan publishes no numeric limits${limitsWords}${rank === 1 ? `, and ${cand.free ? 'a free tier' : limitedNeed ? 'the plan page marks this "limited"' : 'the entry usage tier'} may reach them at this use` : ''}${next}`);
+  // A need the plan page lists as yes reads "good for coding help"; one a general chat assistant
+  // covers (its fit to the task inferred, not listed) reads "writing via general chat".
+  const coverLead = cover?.value != null ? String(cover.value).split(/\s*[;(]\s*/)[0] : null;
+  const needShort = !need
+    ? null
+    : coverLead == null
+      ? `${NEED_WORDS[need]}: not confirmed`
+      : /^yes\b/i.test(coverLead)
+        ? cover.status === 'inferred'
+          ? `${NEED_WORDS[need]} via general chat`
+          : `good for ${NEED_WORDS[need]}`
+        : `${NEED_WORDS[need]}: ${coverLead}`;
+  const needFull = need
+    ? `For ${NEED_WORDS[need]}: ${cover?.value ?? 'not confirmed on the vendor’s pages'}`
+    : null;
+  const sources = [
+    cover?.source && {
+      label: 'plan page',
+      url: cover.source,
+      checked: cover.checked,
+      status: cover.status,
+    },
+    band && byCap && cand.limits?.caps?.source
+      ? {
+          label: 'limits',
+          url: cand.limits.caps.source,
+          checked: cand.limits.caps.checked,
+          status: cand.limits.caps.status ?? 'sourced',
+        }
+      : band && cand.limits?.said?.source
+        ? {
+            label: 'limits',
+            url: cand.limits.said.source,
+            checked: cand.limits.said.checked,
+            status: 'inferred',
+          }
+        : null,
+  ].filter(Boolean);
+  return {
+    rank,
+    need,
+    messagesPerDay: n,
+    band: band?.id ?? null,
+    // Where the use stands against the plan's limits: 'within' or 'past' a published cap,
+    // 'likely' past a free tier's, 'unknown' (limits not published); null without a use.
+    limit: !band ? null : (byCap ?? (likelyPast ? 'likely' : 'unknown')),
+    short: [useShort, needShort].filter(Boolean).join(' · '),
+    full: [needFull, useFull].filter(Boolean).join('. '),
+    sources,
+  };
+}
+
+/** Plans by fit to the stated use (planFit), after plans already paid for; then by cost. */
+const byFit = (a, b) =>
+  Number(b.have) - Number(a.have) ||
+  Number(a.eligibility === 'not_confirmed') - Number(b.eligibility === 'not_confirmed') ||
+  (a.fit?.rank ?? 0) - (b.fit?.rank ?? 0) ||
+  byCost(a, b);
+
+// Plans one person buys for themselves (plans.json `scope`); a business, enterprise or school
+// plan is the team path's (teamMode), never a personal pick unless already paid for.
+const PERSONAL_SCOPES = new Set(['personal', 'family', 'included']);
+
+/**
+ * Every plan for one person's situation that runs on the device (eligible, then not confirmed),
+ * each with its fit to the stated use, best fit first: personal plans and those already paid for.
+ */
 function plansOf(values, market) {
   const args = {
     market: market.id,
@@ -1398,19 +2131,23 @@ function plansOf(values, market) {
     org: values.org ?? undefined,
   };
   const device = values.device ?? null;
-  return cached(`plans:${JSON.stringify(args)}:${device}`, () =>
+  const perDay = numberOr(values.messagesPerDay);
+  return cached(`plans:${JSON.stringify(args)}:${device}:${perDay}`, () =>
     OFFERS.plansFor(args)
-      .filter((p) => p.have || runsOn(p, device))
+      .filter((p) => p.have || (PERSONAL_SCOPES.has(p.scope) && runsOn(p, device)))
       .map((p) => planCandidate(p, market))
       .filter((p) => p.eligibility !== 'excluded' || p.have)
-      .sort(byCost),
+      .map((p) => ({ ...p, fit: planFit(p, values) }))
+      .sort(byFit),
   );
 }
 
 /**
- * The app shortlist: plans already paid for, then one plan per product (its cheapest one), cheapest
- * first. Products the speaker named come first, and are the only ones when two or more of them
- * have a plan here. "Free only" keeps free plans (and what is already paid for).
+ * The app shortlist: plans already paid for, then one plan per product (the one that fits the
+ * stated use best, the cheapest of those), best fit first, then cheapest. Products the speaker
+ * named come first, and are the only ones when two or more of them have a plan here. "Free only"
+ * keeps free plans (and what is already paid for). `more`: every other plan that qualifies, best
+ * fit first, for Show all.
  */
 function planShortlist(values, market) {
   let plans = plansOf(values, market).filter((p) => p.eligibility !== 'excluded');
@@ -1428,7 +2165,8 @@ function planShortlist(values, market) {
     seen.add(productId(p));
     out.push(p);
   }
-  return out.slice(0, SHORTLIST_MAX).sort(byCost);
+  const shortlist = out.slice(0, SHORTLIST_MAX).sort(byFit);
+  return { shortlist, more: plans.filter((p) => !shortlist.includes(p)) };
 }
 
 /** Products with plans here (for "ChatGPT or Claude?"): id and the name as written. */
@@ -1468,10 +2206,17 @@ function contextVerdict(contextLimit, s) {
   return { eligibility: a.eligibility, reason };
 }
 
+// The API free tiers publish no daily limits (Google: rate limits are shown per project in AI
+// Studio). Past the Regular use's requests a day (schema.json use presets), one is said to be
+// unlikely to cover the use and is never priced at $0 (D5).
+const FREE_TIER_REGULAR_REQUESTS = 1000;
+
 function apiCandidates(values, market) {
   const s = scenarioOf(values);
   const boundary = values.dataBoundary ?? 'any';
-  const key = `api:${market.id}:${boundary}:${s.requestsPerDay}:${s.inputTokens}:${s.outputTokens}:${s.cachedShare}`;
+  // A required "no training on your data" leaves out the free tiers whose prompts train.
+  const noTraining = requirementsOf(values).includes('no_training');
+  const key = `api:${market.id}:${boundary}:${noTraining}:${s.requestsPerDay}:${s.inputTokens}:${s.outputTokens}:${s.cachedShare}`;
   return cached(key, () =>
     OFFERS.apiModels({ market: market.id })
       .map((m) => {
@@ -1496,6 +2241,19 @@ function apiCandidates(values, market) {
         if (boundary === 'device_only') reasons.push(LEAVES_DEVICE);
         if (ctx.reason) reasons.push(ctx.reason);
         const eligibility = boundary === 'device_only' ? 'excluded' : ctx.eligibility;
+        // A free tier for this model (offers.js apiModels): $0 at its terms, beside the paid
+        // month (costText), with its source; not offered when no training on your data is required.
+        // Its daily limits are not published (D5): past regular use it is never priced at $0,
+        // only said to be unlikely to cover that many requests.
+        const reqs = numberOr(s.requestsPerDay);
+        const freeTier =
+          m.freeTier && !(m.freeTier.trainsOnPrompts && noTraining)
+            ? {
+                ...m.freeTier,
+                limitsPublished: false,
+                beyond: reqs != null && reqs > FREE_TIER_REGULAR_REQUESTS ? reqs : null,
+              }
+            : null;
         return {
           key: `api:${m.id}`,
           route: 'model_api',
@@ -1533,20 +2291,34 @@ function apiCandidates(values, market) {
           monthlyCost: priced(
             {
               ...q.monthly,
-              sources: lines.map((l) => ({
-                label: l.label,
-                url: l.source,
-                checked: l.checked,
-                status: l.status ?? 'sourced',
-                ...(l.status === 'community' ? { note: l.note } : {}),
-                ...(l.history ? { history: l.history } : {}),
-              })),
+              sources: [
+                ...lines.map((l) => ({
+                  label: l.label,
+                  url: l.source,
+                  checked: l.checked,
+                  status: l.status ?? 'sourced',
+                  ...(l.status === 'community' ? { note: l.note } : {}),
+                  ...(l.history ? { history: l.history } : {}),
+                })),
+                ...(freeTier
+                  ? [
+                      {
+                        label: 'free tier',
+                        url: freeTier.source,
+                        checked: freeTier.checked,
+                        status: 'sourced',
+                      },
+                    ]
+                  : []),
+              ],
+              freeTier,
             },
             market,
             'usage',
           ),
           upfront: null,
-          privacy: m.privacy ?? null,
+          // The vendor's sourced no-training answer (compliance.json), as for its requirements.
+          privacy: OFFERS.dataUseFor(String(m.id).split(':')[0]),
           start: q.start ?? m.start ?? null,
           affiliate: null,
           have: false,
@@ -1559,6 +2331,233 @@ function apiCandidates(values, market) {
       })
       .sort(byCost),
   );
+}
+
+// ---------- quality for the task (D7): an API's or a hosted model's score from quality.json ----------
+/** The quality task a stated need stands for: the benchmark task closest to it (quality.json). */
+const NEED_TASK = {
+  coding: 'coding',
+  documents: 'instructions',
+  writing: 'conversation',
+  everyday: 'conversation',
+  learning: 'conversation',
+  private: 'conversation',
+};
+// The tasks scored (quality.json: after the first question in the page), less the extras.
+const TASKS = () => QUALITY_TASKS.filter((t) => !t.extra);
+const TASK_ICON = {
+  conversation: 'chat',
+  instructions: 'book',
+  reasoning: 'model',
+  coding: 'code',
+  tools: 'swap',
+};
+/** The task the speaker chose, else the one their stated need stands for, else null. */
+function taskOf(values) {
+  const id = values.task ?? NEED_TASK[values.needs] ?? null;
+  const t = TASKS().find((x) => x.id === id);
+  return t ? { id: t.id, label: t.label, chosen: values.task != null } : null;
+}
+const qualityMemo = new Map();
+const qualityOfModel = (id) => {
+  if (!qualityMemo.has(id)) qualityMemo.set(id, qualityFor(id));
+  return qualityMemo.get(id);
+};
+/** A score for the task, independent first, else the vendor's own; null when none is published. */
+function taskScore(modelId, taskId) {
+  const t = modelId ? qualityOfModel(modelId).all[taskId] : null;
+  return t?.independent ?? t?.vendor ?? null;
+}
+/** What a candidate scores for the task: its model's score with source, or none (shown "unknown").
+ * An API ranked on a shared benchmark (apiGroups) shows its score on that benchmark. */
+function qualityOf(x, values) {
+  const task = taskOf(values);
+  const modelId = x.kind === 'api' ? x.id : x.kind === 'endpoint' ? values.model : null;
+  if (!task || !modelId) return null;
+  const score = x.rankScore ?? taskScore(modelId, task.id);
+  return { task, score, gap: score ? null : qualityOfModel(modelId).gap };
+}
+
+// ---------- the API shortlist (DE-1): best score, best value, cheapest; then every other model ----------
+/** A score's benchmark as a key: independent and vendor-reported runs of one test stay apart. */
+const benchKey = (s) => `${s.vendor ? 'vendor' : 'independent'}:${s.bench}`;
+/** Every score a model has for the task, independent first. */
+function scoresOf(modelId, taskId) {
+  const t = qualityOfModel(modelId).all[taskId];
+  return t ? [t.independent, ...(t.also ?? []), t.sameTest, t.vendor].filter(Boolean) : [];
+}
+/**
+ * The benchmark most of `list` has a score on: independent sources first, vendor-reported ones
+ * only when no independent benchmark is shared; null when no benchmark has two models.
+ */
+function sharedBench(list, taskId) {
+  const count = new Map();
+  for (const x of list)
+    for (const k of new Set(scoresOf(x.id, taskId).map(benchKey)))
+      count.set(k, (count.get(k) ?? 0) + 1);
+  const best = (vendor) =>
+    [...count]
+      .filter(([k, n]) => n >= 2 && k.startsWith(vendor ? 'vendor:' : 'independent:'))
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'))[0]?.[0] ?? null;
+  return best(false) ?? best(true);
+}
+/** A score as a number where higher is better (a "lower is better" unit is negated). */
+const signed = (s) => (/lower is better/.test(s.unit ?? '') ? -1 : 1) * Number(s.value);
+
+/**
+ * A shortlist pick and how many options it was compared among (`pickOf` on the item). A
+ * superlative ("fastest", "best value", "cheapest") needs two or more to compare; with one, the
+ * fastest measured is said as the only one measured and the other picks are not named.
+ */
+function namePick(picks, r, id, n) {
+  if (!r) return;
+  const said = n >= 2 ? id : id === 'fastest' && n === 1 ? 'only_measured' : null;
+  if (said) picks.set(r, [...(picks.get(r) ?? []), [said, n]]);
+}
+/** The picked rows as shortlist items: `pick` names them ("fastest+cheapest"), `pickOf` the counts. */
+const pickedItems = (picks) =>
+  [...picks].map(([r, ids]) => ({
+    ...r.x,
+    pick: ids.map(([id]) => id).join('+'),
+    pickOf: Object.fromEntries(ids),
+  }));
+
+/**
+ * Eligible APIs as the shortlist shows them: best score for the task, best value and cheapest
+ * (`pick` names each; one model may hold more than one), filled to SHORTLIST_MAX from the rest;
+ * then `more`, every other eligible model for Show all: by score on the same benchmark, then
+ * those without one by cost. Scores are compared on one benchmark only (sharedBench), and two
+ * that read the same as shown are a tie (the cheaper first). Picks by price use the vendors' own
+ * sheets when any model here has one ("cheapest checked price" when a community-priced one costs
+ * less). Best value: the most score gained per extra dollar a month over the cheapest scored
+ * model (an incremental cost-effectiveness ratio); that model itself when nothing scores higher.
+ * `cheapest` is the cheapest eligible model, the reference
+ * the other routes are costed against; `bench` the score the picks compare.
+ */
+function apiRanked(eligible, task) {
+  const key = task ? sharedBench(eligible, task.id) : null;
+  const rows = eligible.map((x) => {
+    const s = key ? (scoresOf(x.id, task.id).find((y) => benchKey(y) === key) ?? null) : null;
+    return {
+      x: s ? { ...x, rankScore: s } : x,
+      s,
+      score: s ? signed(s) : null,
+      // Ranked on the regular price: an intro price never makes a pick alone (offers.rankCost).
+      cost: OFFERS.rankCost(x.monthlyCost),
+    };
+  });
+  const byTitle = (a, b) => a.x.title.localeCompare(b.x.title, 'en');
+  // Higher score first; scores that read the same are equal.
+  const byScore = (a, b) =>
+    a.s && b.s && a.s.text === b.s.text ? 0 : (b.score ?? -Infinity) - (a.score ?? -Infinity);
+  const cheapFirst = (a, b) => a.cost - b.cost || byScore(a, b) || byTitle(a, b);
+  const costed = rows.filter((r) => r.cost != null);
+  const checked = costed.filter((r) => r.x.origin !== 'models.dev');
+  const pool = checked.length ? checked : costed;
+  const cheapest = [...pool].sort(cheapFirst)[0] ?? null;
+  const cheaperUnchecked = cheapest && costed.some((r) => r.cost < cheapest.cost);
+  const scored = rows.filter((r) => r.score != null);
+  const bestScore =
+    [...scored].sort(
+      (a, b) => byScore(a, b) || (a.cost ?? Infinity) - (b.cost ?? Infinity) || byTitle(a, b),
+    )[0] ?? null;
+  const valued = pool.filter((r) => r.score != null);
+  const base = [...valued].sort(cheapFirst)[0] ?? null;
+  // Score gained per extra dollar a month over the cheapest scored model (0: not better as shown).
+  const lift = (r) =>
+    r.cost > base.cost && byScore(r, base) < 0 ? (r.score - base.score) / (r.cost - base.cost) : 0;
+  const bestValue = base
+    ? valued.reduce(
+        (a, r) => (lift(r) > lift(a) || (lift(r) === lift(a) && cheapFirst(r, a) < 0) ? r : a),
+        base,
+      )
+    : null;
+  const picks = new Map();
+  for (const [r, id, n] of [
+    [bestScore, 'best_score', scored.length],
+    [bestValue, 'best_value', valued.length],
+    [cheapest, cheaperUnchecked ? 'cheapest_checked' : 'cheapest', pool.length],
+  ])
+    namePick(picks, r, id, n);
+  const rest = rows
+    .filter((r) => !picks.has(r))
+    .sort((a, b) =>
+      a.score != null || b.score != null ? byScore(a, b) || byCost(a.x, b.x) : byCost(a.x, b.x),
+    );
+  const shown = pickedItems(picks);
+  const fill = rest.slice(0, Math.max(0, SHORTLIST_MAX - shown.length)).map((r) => r.x);
+  return {
+    shortlist: [...shown, ...fill],
+    more: rest.slice(fill.length).map((r) => r.x),
+    cheapest: cheapest?.x ?? [...rows].sort((a, b) => byCost(a.x, b.x))[0]?.x ?? null,
+    bench: scored[0]?.s ?? null,
+  };
+}
+
+// ---------- the hosted shortlist (DE-5): fastest measured, best value, cheapest checked ----------
+/**
+ * Providers of one open model as the shortlist shows them. All serve the same model, so its task
+ * score is the same on each and tells none apart; measured speed (the Hugging Face router's) and a
+ * checked price do. Picks (`pick` names each; one provider may hold more than one): the fastest
+ * measured (only when its range of readings clears every other's), the best value (the most speed
+ * gained per extra dollar a month over the cheapest measured provider, as apiRanked does with
+ * scores) and the cheapest, all from checked prices (the provider's own sheet or the router's)
+ * when any provider here has one ("cheapest checked price" when a community-priced one costs
+ * less). Then `more`: checked prices first, then by cost.
+ * `cheapest` is the route's reference for the other routes' economics.
+ */
+function hostedRanked(eligible) {
+  const rows = eligible.map((x) => {
+    const tps = x.facts.find((f) => f.key === 'tps');
+    return {
+      x,
+      tps: tps?.value ?? null,
+      // The router's readings move (D-6): the lowest and highest it measured.
+      low: tps?.low ?? tps?.value ?? null,
+      high: tps?.high ?? tps?.value ?? null,
+      cost: OFFERS.rankCost(x.monthlyCost),
+      checked: x.priceFrom !== 'community',
+    };
+  });
+  const byTitle = (a, b) => a.x.title.localeCompare(b.x.title, 'en');
+  const cheapFirst = (a, b) => a.cost - b.cost || (b.tps ?? -1) - (a.tps ?? -1) || byTitle(a, b);
+  const costed = rows.filter((r) => r.cost != null);
+  const checked = costed.filter((r) => r.checked);
+  const pool = checked.length ? checked : costed;
+  const cheapest = [...pool].sort(cheapFirst)[0] ?? null;
+  const cheaperUnchecked = cheapest && costed.some((r) => r.cost < cheapest.cost);
+  const measured = pool.filter((r) => r.tps != null);
+  const top = [...measured].sort((a, b) => b.tps - a.tps || cheapFirst(a, b))[0] ?? null;
+  // "Fastest" only when its slowest reading beats every other's fastest: speeds whose ranges
+  // overlap are not told apart (D-6).
+  const fastest = top && measured.every((r) => r === top || r.high < top.low) ? top : null;
+  const base = [...measured].sort(cheapFirst)[0] ?? null;
+  // Tokens a second gained per extra dollar a month over the cheapest measured provider.
+  const lift = (r) =>
+    r.cost > base.cost && r.tps > base.tps ? (r.tps - base.tps) / (r.cost - base.cost) : 0;
+  const bestValue = base
+    ? measured.reduce(
+        (a, r) => (lift(r) > lift(a) || (lift(r) === lift(a) && cheapFirst(r, a) < 0) ? r : a),
+        base,
+      )
+    : null;
+  const picks = new Map();
+  for (const [r, id, n] of [
+    [fastest, 'fastest', measured.length],
+    [bestValue, 'best_value_speed', measured.length],
+    [cheapest, cheaperUnchecked ? 'cheapest_checked' : 'cheapest', pool.length],
+  ])
+    namePick(picks, r, id, n);
+  const rest = rows
+    .filter((r) => !picks.has(r))
+    .sort((a, b) => Number(b.checked) - Number(a.checked) || byCost(a.x, b.x));
+  const shown = pickedItems(picks);
+  const fill = rest.slice(0, Math.max(0, SHORTLIST_MAX - shown.length)).map((r) => r.x);
+  return {
+    shortlist: [...shown, ...fill],
+    more: rest.slice(fill.length).map((r) => r.x),
+    cheapest: cheapest?.x ?? [...rows].sort((a, b) => byCost(a.x, b.x))[0]?.x ?? null,
+  };
 }
 
 /**
@@ -1605,17 +2604,16 @@ function endpointCandidates(values, market) {
           share > 0
             ? [cachedRate == null && 'cachedInputRate', 'cacheCharges'].filter(Boolean)
             : [];
-        const n = (s.requestsPerDay ?? 0) * 30;
+        const n = (s.requestsPerDay ?? 0) * DAYS_PER_MONTH;
         const inputTokens = n * (s.inputTokens ?? 0);
+        // Exact (to a millionth of a dollar): sub-cent bills rank by what they are, never tie at 1¢.
         const amount = unknowns.length
           ? null
           : Math.round(
-              ((inputTokens * (1 - share) * inRate +
+              inputTokens * (1 - share) * inRate +
                 (cachedRate != null ? inputTokens * share * cachedRate : 0) +
-                n * s.outputTokens * outRate) /
-                1e6) *
-                100,
-            ) / 100;
+                n * s.outputTokens * outRate,
+            ) / 1e6;
         const src = e.price?.source ?? null;
         const checked = e.price?.checked ?? null;
         const at = { source: src, checked };
@@ -1641,6 +2639,7 @@ function endpointCandidates(values, market) {
           // The serving provider's id: its own terms and evidence (complianceFor), not the publisher's.
           providerId: e.provider,
           origin: e.via.includes('models.dev') ? 'models.dev' : 'vendor',
+          priceFrom: e.priceFrom,
           vendor: e.providerName ?? e.provider,
           facts: [
             fact('inputRate', 'input', e.priceFacts?.in ?? inRate, {
@@ -1668,6 +2667,22 @@ function endpointCandidates(values, market) {
               ? [
                   fact('tps', 'speed', e.measured.tps, {
                     unit: 'tokens/s',
+                    source: e.measured.source ?? null,
+                    checked: e.measured.checked ?? null,
+                    note: e.measured.label ?? null,
+                    // The router's readings (D-6): their range, how many and from which day.
+                    low: e.measured.low ?? e.measured.tps,
+                    high: e.measured.high ?? e.measured.tps,
+                    readings: e.measured.readings ?? 1,
+                    first: e.measured.first ?? e.measured.checked ?? null,
+                    row: 'speed',
+                  }),
+                ]
+              : []),
+            ...(e.measured?.ttftMs != null
+              ? [
+                  fact('ttft', 'first token', e.measured.ttftMs, {
+                    unit: 'ms',
                     source: e.measured.source ?? null,
                     checked: e.measured.checked ?? null,
                     note: e.measured.label ?? null,
@@ -1704,11 +2719,12 @@ function endpointCandidates(values, market) {
           privacy: retention
             ? {
                 trainingDefault:
-                  retention.noTraining === true
+                  retention.training ??
+                  (retention.noTraining === true
                     ? 'off'
                     : retention.noTraining === false
                       ? 'on'
-                      : 'unknown',
+                      : 'unknown'),
                 retention:
                   retention.zeroRetention === true
                     ? 'none'
@@ -1856,159 +2872,219 @@ function rentalCandidates(values, market) {
             .map((c) => ({ ...c, count: Math.ceil(c.need.gb / c.g.vramGb) }))
             .sort((a, b) => a.count - b.count || b.g.vramGb - a.g.vramGb),
         ).slice(0, 1);
-    return sizes
-      .filter((x) => x.count <= 8)
-      .flatMap((size) => {
-        const { g, hwId, artifact } = size;
-        return offersOf(size, size.count).map(({ r, place }) => {
-          const { need, gpusPerUnit, units, unitVramGb, perReplica, usedGpus } = place;
-          const n = r.gpus ?? size.count;
-          // Estimated speed of one instance from the GPU's published memory bandwidth (QA
-          // wow10): per session at a conversation's start; the instances' sessions add up.
-          const one = rentalSpeedOf({
-            modelId: entry.id,
-            artifact,
-            gpu: g.gpu,
-            hwId,
-            vramGb: place.perGpu,
-            count: usedGpus,
-            sessions: perReplica,
-          });
-          const speed = one && { ...one, streams: Math.min(sessions, one.streams * units) };
-          const perGpu = valueOf(r.perGpuHour);
-          const instance = valueOf(r.instanceHour);
-          const src = r.source ?? factOf(r.perGpuHour)?.source ?? null;
-          const checked = r.checked ?? factOf(r.perGpuHour)?.checked ?? null;
-          const at = { source: src, checked };
-          const gpuName = r.gpuLabel ?? g.label ?? g.gpu;
-          const id = r.id ?? `${r.provider}|${r.sku}`;
-          const free = Math.round((unitVramGb - neededGbShown(need.gb)) * 10) / 10;
-          return {
-            key: `rental:${id}`,
-            route: 'rented_gpu',
-            kind: 'rental',
-            id,
-            title: `${r.providerName ?? r.provider} · ${n} × ${gpuName}`,
-            spokenTitle: `${r.providerName ?? r.provider}, ${n} × ${gpuName}`,
-            vendor: r.providerName ?? r.provider,
-            facts: [
-              fact('provider', 'provider', r.providerName ?? r.provider, at),
-              fact('region', 'region', r.region ?? null, factOf(r.region) ? {} : at),
-              fact('gpu', 'GPU', g.gpu, { ...at, display: gpuName, row: 'capabilities' }),
-              fact('gpus', 'GPUs', n, at),
-              fact('gpuVram', 'memory of each GPU', place.perGpu, { ...at, unit: 'GB' }),
-              fact('vram', 'GPU memory in one instance', unitVramGb, {
-                ...at,
-                unit: 'GB',
-                row: 'limits',
-              }),
-              fact('replicas', 'copies of the model', units, {
-                status: 'inferred',
-                note:
-                  units > 1
-                    ? `${units} separate instances of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}, each holding the whole model and serving ${perReplica} session${perReplica === 1 ? '' : 's'}`
-                    : `one instance of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}`,
-              }),
-              fact('need', 'memory needed in each instance', neededGbShown(need.gb), {
-                unit: 'GB',
-                status: need.kvKnown ? 'inferred' : 'unknown',
-                note: need.kvKnown
-                  ? `${need.bits}-bit version, ${perReplica} at once, ${free} GB left free`
-                  : `${need.bits}-bit version, ${perReplica} at once, at most ${free} GB left free: cache or state size not confirmed`,
-                bits: need.bits,
-                format: formatOf(artifact),
-                // GPU memory left in one instance once the model and its cache are in (estimate).
-                freeGb: need.kvKnown ? free : null,
-              }),
-              fact('hours', 'hours a month', hours, {
-                unit: 'h',
-                status: s.hoursPerMonth == null ? 'inferred' : 'user_supplied',
-              }),
-              fact('perGpuHour', 'per GPU-hour', r.perGpuHour ?? null),
-              // The offer's own billing and terms, else "not stated"; its data licence is the
-              // source credit beside the figure, not a term.
-              fact('terms', 'terms', r.terms ?? 'not stated', {
-                ...at,
-                ...(r.terms == null ? { status: 'unknown' } : {}),
-                ...(r.credit ? { note: r.credit } : {}),
-                row: 'setup',
-              }),
-              // Billing text read from the provider's own page, not from the offer feed.
-              ...(r.providerBilling
-                ? [
-                    fact('provider_billing', 'provider billing', r.providerBilling.text, {
-                      source: r.providerBilling.source,
-                      checked: r.providerBilling.checked,
-                      row: 'setup',
-                    }),
-                  ]
-                : []),
-              // A caution about the offer, not a term of the rental.
-              ...(r.cautions ?? []).map((c, i) =>
-                fact(`caution${i || ''}`, 'caution', c, {
+    return (
+      sizes
+        .filter((x) => x.count <= 8)
+        .flatMap((size) => {
+          const { g, hwId, artifact } = size;
+          return offersOf(size, size.count).map(({ r, place }) => {
+            const { need, gpusPerUnit, units, unitVramGb, perReplica, usedGpus } = place;
+            const n = r.gpus ?? size.count;
+            // Estimated speed of one instance from the GPU's published memory bandwidth (QA
+            // wow10): per session at a conversation's start; the instances' sessions add up.
+            const one = rentalSpeedOf({
+              modelId: entry.id,
+              artifact,
+              gpu: g.gpu,
+              hwId,
+              vramGb: place.perGpu,
+              count: usedGpus,
+              sessions: perReplica,
+            });
+            const speed = one && { ...one, streams: Math.min(sessions, one.streams * units) };
+            const perGpu = valueOf(r.perGpuHour);
+            const instance = valueOf(r.instanceHour);
+            const src = r.source ?? factOf(r.perGpuHour)?.source ?? null;
+            const checked = r.checked ?? factOf(r.perGpuHour)?.checked ?? null;
+            const at = { source: src, checked };
+            const gpuName = r.gpuLabel ?? g.label ?? g.gpu;
+            const id = r.id ?? `${r.provider}|${r.sku}`;
+            const free = Math.round((unitVramGb - neededGbShown(need.gb)) * 10) / 10;
+            return {
+              key: `rental:${id}`,
+              route: 'rented_gpu',
+              kind: 'rental',
+              id,
+              title: `${r.providerName ?? r.provider} · ${n} × ${gpuName}`,
+              spokenTitle: `${r.providerName ?? r.provider}, ${n} × ${gpuName}`,
+              vendor: r.providerName ?? r.provider,
+              // The instance, and the version its fit assumes: the step chip names both ("Lium,
+              // 8-bit GGUF"), as the own route's version chip does (r9 D-13).
+              instance: `${n} × ${gpuName}`,
+              versionBits: need.bits,
+              versionFormat: formatOf(artifact),
+              // Where the machine is and whether it is there, and how old its price is: the host
+              // kind and stock (marketplace rows) and the offer's age (every row), for the row's
+              // Host or Price line (candidate-view rentalHostText).
+              offer: {
+                marketplace: Boolean(r.via),
+                cloudType: r.cloudType ?? null,
+                stock: r.stock ?? null,
+                checkedAt: r.checkedAt ?? r.checked ?? null,
+                ageDays: r.ageDays ?? null,
+                stale: Boolean(r.stale),
+                mayBeGone: Boolean(r.mayBeGone),
+                source: src,
+              },
+              facts: [
+                fact('provider', 'provider', r.providerName ?? r.provider, at),
+                ...(r.via
+                  ? [
+                      fact('host', 'host', r.cloudType ?? null, {
+                        ...at,
+                        display: HOST_WORD[r.cloudType] ?? r.cloudType ?? null,
+                        row: 'setup',
+                      }),
+                      fact('stock', 'stock', r.stock ?? null, { ...at, row: 'setup' }),
+                    ]
+                  : []),
+                fact('region', 'region', r.region ?? null, factOf(r.region) ? {} : at),
+                fact('gpu', 'GPU', g.gpu, { ...at, display: gpuName, row: 'capabilities' }),
+                fact('gpus', 'GPUs', n, at),
+                fact('gpuVram', 'memory of each GPU', place.perGpu, { ...at, unit: 'GB' }),
+                fact('vram', 'GPU memory in one instance', unitVramGb, {
                   ...at,
+                  unit: 'GB',
+                  row: 'limits',
+                }),
+                fact('replicas', 'copies of the model', units, {
                   status: 'inferred',
+                  note:
+                    units > 1
+                      ? `${units} separate instances of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}, each holding the whole model and serving ${perReplica} session${perReplica === 1 ? '' : 's'}`
+                      : `one instance of ${gpusPerUnit} GPU${gpusPerUnit === 1 ? '' : 's'}`,
+                }),
+                fact('need', 'memory needed in each instance', neededGbShown(need.gb), {
+                  unit: 'GB',
+                  status: need.kvKnown ? 'inferred' : 'unknown',
+                  note: need.kvKnown
+                    ? `${need.bits}-bit version, ${perReplica} at once, ${free} GB left free`
+                    : `${need.bits}-bit version, ${perReplica} at once, at most ${free} GB left free: cache or state size not confirmed`,
+                  bits: need.bits,
+                  format: formatOf(artifact),
+                  // GPU memory left in one instance once the model and its cache are in (estimate).
+                  freeGb: need.kvKnown ? free : null,
+                }),
+                fact('hours', 'hours a month', hours, {
+                  unit: 'h',
+                  status: s.hoursPerMonth == null ? 'inferred' : 'user_supplied',
+                }),
+                fact('perGpuHour', 'per GPU-hour', r.perGpuHour ?? null),
+                // The offer's own billing and terms, else "not stated"; its data licence is the
+                // source credit beside the figure, not a term.
+                fact('terms', 'terms', r.terms ?? 'not stated', {
+                  ...at,
+                  ...(r.terms == null ? { status: 'unknown' } : {}),
+                  ...(r.credit ? { note: r.credit } : {}),
                   row: 'setup',
                 }),
-              ),
-              ...(speed
-                ? [
-                    fact('tps', 'speed', Math.round(speed.perStreamTps), {
-                      unit: 'tokens/s',
-                      status: 'estimated',
-                      confidence: speed.confidence,
-                      source: speed.source,
-                      checked: speed.checked,
-                      note: `est. from ${speed.bandwidthGBs.toLocaleString('en-US')} GB/s memory bandwidth${speed.gpus > 1 ? ` × ${speed.gpus} GPUs, links not counted` : ''}${speed.note ? `; ${speed.note}` : ''}`,
-                      row: 'speed',
-                    }),
-                  ]
-                : []),
-            ],
-            throughput: speed
-              ? {
-                  tokensPerSecond:
-                    speed.perStreamTps *
-                    Math.min(sessions, units * Math.min(perReplica, one.streams)),
-                  streams: speed.streams,
-                  perStreamTps: speed.perStreamTps,
-                  status: 'estimated',
-                  confidence: speed.confidence,
-                  note: 'est. from GPU memory bandwidth',
-                  assumptions: speed.assumptions,
-                }
-              : null,
-            hourly: {
-              amount:
-                instance != null ? instance * (r.units ?? 1) : perGpu != null ? perGpu * n : null,
-              currency: 'USD',
-              source: src,
-              checked,
-            },
-            monthlyCost: priced(
-              {
-                ...r.monthly,
-                currency: r.monthly?.currency ?? 'USD',
-                partial: Boolean(r.monthly?.partial),
-                unknowns: r.monthly?.unknowns ?? [],
-                sources: src ? [{ label: 'rate', url: src, checked, status: 'sourced' }] : [],
+                // Billing text read from the provider's own page, not from the offer feed.
+                ...(r.providerBilling
+                  ? [
+                      fact('provider_billing', 'provider billing', r.providerBilling.text, {
+                        source: r.providerBilling.source,
+                        checked: r.providerBilling.checked,
+                        row: 'setup',
+                      }),
+                    ]
+                  : []),
+                // A caution about the offer, not a term of the rental.
+                ...(r.cautions ?? []).map((c, i) =>
+                  fact(`caution${i || ''}`, 'caution', c, {
+                    ...at,
+                    status: 'inferred',
+                    row: 'setup',
+                  }),
+                ),
+                ...(speed
+                  ? [
+                      fact('tps', 'speed', Math.round(speed.perStreamTps), {
+                        unit: 'tokens/s',
+                        status: 'estimated',
+                        confidence: speed.confidence,
+                        source: speed.source,
+                        checked: speed.checked,
+                        note: `est. from ${speed.bandwidthGBs.toLocaleString('en-US')} GB/s memory bandwidth${speed.gpus > 1 ? ` × ${speed.gpus} GPUs, links not counted` : ''}${speed.note ? `; ${speed.note}` : ''}`,
+                        row: 'speed',
+                      }),
+                    ]
+                  : []),
+              ],
+              throughput: speed
+                ? {
+                    tokensPerSecond:
+                      speed.perStreamTps *
+                      Math.min(sessions, units * Math.min(perReplica, one.streams)),
+                    streams: speed.streams,
+                    perStreamTps: speed.perStreamTps,
+                    status: 'estimated',
+                    confidence: speed.confidence,
+                    note: 'est. from GPU memory bandwidth',
+                    assumptions: speed.assumptions,
+                  }
+                : null,
+              hourly: {
+                amount:
+                  instance != null ? instance * (r.units ?? 1) : perGpu != null ? perGpu * n : null,
+                currency: 'USD',
+                source: src,
+                checked,
               },
-              market,
-              'hours',
-            ),
-            upfront: null,
-            privacy: null,
-            start: r.start ?? (src ? { url: src, kind: 'official' } : null),
-            affiliate: null,
-            have: false,
-            // Without the model's cache size, enough GPU memory is not confirmed.
-            eligibility: need.kvKnown ? 'eligible' : 'not_confirmed',
-            reason: 'hours',
-            action: `set:rental:${id}`,
-          };
-        });
-      })
-      .sort(byCost);
+              monthlyCost: priced(
+                {
+                  ...r.monthly,
+                  currency: r.monthly?.currency ?? 'USD',
+                  partial: Boolean(r.monthly?.partial),
+                  unknowns: r.monthly?.unknowns ?? [],
+                  sources: src
+                    ? [
+                        {
+                          label: 'rate',
+                          url: src,
+                          checked,
+                          // A marketplace price is unverified (offers.js UC_UNVERIFIED).
+                          status:
+                            factOf(r.perGpuHour)?.status === 'unverified'
+                              ? 'unverified'
+                              : 'sourced',
+                        },
+                      ]
+                    : [],
+                },
+                market,
+                'hours',
+              ),
+              upfront: null,
+              privacy: null,
+              start: r.start ?? (src ? { url: src, kind: 'official' } : null),
+              affiliate: null,
+              have: false,
+              // Without the model's cache size, enough GPU memory is not confirmed.
+              eligibility: need.kvKnown ? 'eligible' : 'not_confirmed',
+              reason: 'hours',
+              // What Run it starts on this instance (lab.js launchCommands): the sized file on the
+              // GPUs it needs, for the sessions each copy serves.
+              run: {
+                label: `${r.providerName ?? r.provider} · ${usedGpus} × ${gpuName}`,
+                where: `the rented ${r.providerName ?? r.provider} instance (${usedGpus} × ${gpuName})`,
+                modelId: entry.id,
+                recipe: artifactKey(entry, artifact),
+                rental: { gpu: g.gpu, hwId, vramGb: place.perGpu, count: usedGpus },
+                gpus: usedGpus,
+                plan: usedGpus > 1 ? { tensorParallel: usedGpus } : null,
+                contextTokens: A.defaultContextTokens,
+                concurrency: perReplica,
+              },
+              action: `set:rental:${id}`,
+            };
+          });
+        })
+        // A marketplace offer past its freshness window (offers.js) follows the current ones.
+        .sort(
+          (a, b) =>
+            Number(a.offer?.stale ?? false) - Number(b.offer?.stale ?? false) || byCost(a, b),
+        )
+    );
   });
 }
 
@@ -2084,8 +3160,19 @@ function localCandidate(values, own) {
             basis: price.basis ?? null,
             basisCode: 'hardware',
             scope: price.scope ?? null,
+            // A card-only price (scope 'gpu') covers this many graphics cards and nothing else:
+            // the rest of the computer is unpriced, said as unknown wherever the total is (D-2).
+            cards: price.scope === 'gpu' ? (own.hw.gpus ?? 1) * (own.hw.machines ?? 1) : null,
+            // The day the price is from (a maker's launch) apart from the day the record was
+            // checked (D7).
             sources: [
-              { label: 'price', url: price.source, checked: price.date, status: 'sourced' },
+              {
+                label: 'price',
+                url: price.source,
+                checked: own.hw.checked ?? null,
+                priceDate: price.date ?? null,
+                status: 'sourced',
+              },
             ],
           }
         : null,
@@ -2165,29 +3252,58 @@ function candidatesFor(route, values, market) {
 }
 
 function plainShortlist(route, values, market) {
-  if (route === 'assistant_app') return planShortlist(values, market);
   // One offer per provider, so the shortlist compares providers rather than one provider's SKUs.
   return onePerVendor(candidatesFor(route, values, market)).slice(0, SHORTLIST_MAX);
 }
 
 /**
  * The shortlist of a route (2–3, confirmed), the candidates listed apart because a hard
- * requirement is not confirmed, and those left out with their reason. Team plans, APIs and
  * providers are partitioned by the vendors' own statements (offers.js) and the request; servers
- * to buy by whether their sizing is estimated.
+ * to buy by whether their sizing is estimated. APIs and app plans also carry `more` (every other
+ * eligible option, for Show all); APIs `cheapest` and the benchmark their picks compare too
+ * (apiRanked).
  */
 function groupsFor(route, values, market) {
   if (route === 'assistant_app' && teamMode(values)) return teamGroups(values, market);
   if (route === 'buy_or_colo') return systemGroups(values, market);
+  if (route === 'model_api') {
+    const all = resolvedCandidates(route, values, market);
+    return {
+      ...partitioned(all, onePerVendor),
+      // Every model listed apart, by cost: Show all lists them all. Vendor-priced first: a
+      // community price (models.dev) never leads while a vendor's own sheet prices one (D-5).
+      notConfirmed: all
+        .filter((x) => x.eligibility === 'not_confirmed')
+        .sort((a, b) => Number(a.origin === 'models.dev') - Number(b.origin === 'models.dev'))
+        .map((x) => ({ ...x, notConfirmed: true })),
+      ...apiRanked(
+        all.filter((x) => x.eligibility === 'eligible'),
+        taskOf(values),
+      ),
+    };
+  }
   // A rental with an unconfirmed handling of the data or sizing is listed apart, never first.
-  if (route === 'model_api' || route === 'hosted_weights' || route === 'rented_gpu')
+  if (route === 'hosted_weights') {
+    const all = resolvedCandidates(route, values, market);
+    return {
+      ...partitioned(all, onePerVendor),
+      ...hostedRanked(onePerVendor(all.filter((x) => x.eligibility === 'eligible'))),
+    };
+  }
+  if (route === 'rented_gpu')
     return partitioned(resolvedCandidates(route, values, market), onePerVendor);
-  const everyone =
-    route === 'assistant_app' ? plansOf(values, market) : resolvedCandidates(route, values, market);
+  if (route === 'assistant_app') {
+    const plans = planShortlist(values, market);
+    return {
+      ...plans,
+      notConfirmed: [],
+      excluded: partitioned(plansOf(values, market), onePerVendor).excluded,
+    };
+  }
   return {
     shortlist: plainShortlist(route, values, market),
     notConfirmed: [],
-    excluded: partitioned(everyone, onePerVendor).excluded,
+    excluded: partitioned(resolvedCandidates(route, values, market), onePerVendor).excluded,
   };
 }
 
@@ -2497,35 +3613,67 @@ const loadAt = (build, nodes, spare, peak) => ({
 });
 
 /**
- * Facility energy for `itKw` of IT load (offers.js facilityCost): the stated state and tariff, a
- * home's residential tariff only for "just me", else commercial; PUE stated or the industry
- * average. Labelled with where each input came from; colocation shown as a market reference.
+ * Whether the electricity is a home's: someone for themselves (or not said), never a
+ * colocation facility. A home pays the residential average, a company the commercial average;
+ * the data-centre PUE applies in colocation only (offers.js energyRate).
+ */
+const homeOf = (values, colo = false) => !colo && (values.org == null || values.org === 'me');
+
+/** The audience's one electricity basis, which every running cost of the build uses and names. */
+export function energyOf(values, colo = false) {
+  const state = values.state ?? 'US';
+  const tariff = values.tariff ?? undefined;
+  const pue = numberOr(values.pue) ?? undefined;
+  const home = homeOf(values, colo);
+  return cached(`energy:${state}:${tariff}:${pue}:${home}:${colo}`, () =>
+    OFFERS.energyRate({ state, tariff, pue, home, colo }),
+  );
+}
+
+/**
+ * Facility energy for `itKw` of IT load (offers.js facilityCost) on the audience's basis
+ * (energyOf): the stated state and tariff, a home's residential rate or a company's commercial
+ * one, × the PUE stated, else the data-centre average in colocation and none on your own site.
+ * Labelled with where each input came from; colocation's market reference only at its scale.
  */
 function facilityFor(values, itKw, itKwStatus, colo) {
-  const tariff = values.tariff ?? (values.org === 'me' ? 'residential' : undefined);
+  const tariff = values.tariff ?? undefined;
   const pue = numberOr(values.pue) ?? undefined;
   const state = values.state ?? 'US';
+  const home = homeOf(values, colo);
   const kw = itKw == null ? undefined : Math.round(itKw * 1000) / 1000;
-  const f = cached(`facility:${state}:${tariff}:${kw}:${pue}:${colo}`, () =>
-    OFFERS.facilityCost({ state, tariff, itKw: kw, pue, colo }),
+  const f = cached(`facility:${state}:${tariff}:${kw}:${pue}:${colo}:${home}`, () =>
+    OFFERS.facilityCost({ state, tariff, itKw: kw, pue, colo, home }),
   );
   const ref = f.lines.find((l) => l.key === 'colo');
   return {
     ...f,
-    tariffBasis: values.tariff ? 'stated' : values.org === 'me' ? 'home' : 'company',
+    tariffBasis: values.tariff ? 'stated' : home ? 'home' : 'company',
+    // The basis in words beside the cost ("home rate", "business rate × PUE 1.52").
+    basisShort: energyOf(values, colo).short,
     pue: f.assumptions.find((a) => a.key === 'pue')?.value ?? null,
     pueAssumed: values.pue == null,
     stateAssumed: values.state == null,
     itKw: kw ?? null,
     itKwStatus: kw == null ? 'unknown' : itKwStatus,
     colo,
-    coloReference: ref
-      ? { value: ref.rate, unit: ref.rateUnit, source: ref.source, checked: ref.checked }
+    coloReference: ref?.reference
+      ? {
+          value: ref.rate,
+          unit: ref.rateUnit,
+          scope: ref.reference?.scope ?? null,
+          source: ref.source,
+          checked: ref.checked,
+        }
       : null,
   };
 }
 
-/** A facility bill as a candidate cost: energy at the stated tariff, the rest named as unknown. */
+/**
+ * A facility bill as a candidate cost: energy at the stated tariff, the rest named as unknown.
+ * The energy is the machine's power rating drawn every hour of the month (D6): an upper bound,
+ * said "up to", never a floor with "+".
+ */
 const facilityCostOf = (facility, market) =>
   priced(
     {
@@ -2533,10 +3681,23 @@ const facilityCostOf = (facility, market) =>
       currency: facility.monthly.amount == null ? null : 'USD',
       basis: null,
       partial: facility.monthly.amount != null,
+      upper: Boolean(facility.monthly.upper),
       unknowns: facility.monthly.unknowns,
-      sources: facility.lines
-        .filter((l) => l.amount != null)
-        .map((l) => ({ label: l.label, url: l.source, checked: l.checked, status: l.status })),
+      // Each figure beside its own page (D-3): the price per kWh of each energy line (EIA), and
+      // the PUE where it is the sourced data-centre average (the Uptime Institute survey).
+      sources: [
+        ...facility.lines
+          .filter((l) => l.amount != null)
+          .map((l) => ({
+            label: l.rateUnit ? `${l.label}: price per kWh` : l.label,
+            url: l.source,
+            checked: l.checked,
+            status: l.status,
+          })),
+        ...facility.assumptions
+          .filter((a) => a.source && facility.monthly.amount != null)
+          .map((a) => ({ label: a.label, url: a.source, checked: a.checked, status: a.status })),
+      ],
     },
     market,
     'facility',
@@ -2583,7 +3744,8 @@ function serverCandidate(values, own, market) {
     load: peak == null ? null : loadAt(build, nodes, 0, peak),
     facility,
     monthlyCost: facilityCostOf(facility, market),
-    upfront: null,
+    // The machine is bought: its price stays up front, beside the month's energy (D-1).
+    upfront: base.upfront,
     reason: 'own_server',
     action: 'set:route:own_server',
   };
@@ -2604,22 +3766,28 @@ function systemGpuGb(s) {
 /** A unified-memory system offers.js let through whose GPU share is below `needGb`: excluded. */
 function unifiedShort(s, needGb) {
   const usable = systemGpuGb(s);
-  if (s.fit === 'excluded' || s.memoryKind !== 'unified' || usable == null || usable >= needGb)
+  // A total under the need is already a reason (offers.js); only the GPU-usable part is added.
+  if (
+    s.memoryKind !== 'unified' ||
+    usable == null ||
+    usable >= needGb ||
+    (s.memoryGb != null && s.memoryGb < needGb)
+  )
     return s;
+  // Also beside another reason (a desk-side box left out of a rack, D-4): the shortfall is still
+  // said, so the GB needed reads the same in every reason.
+  const short = `about ${Math.round(usable)} of its ${s.memoryGb} GB unified memory usable by the GPU (assumption); ${needGb} GB needed`;
   return {
     ...s,
     fit: 'excluded',
-    reasons: [
-      `about ${Math.round(usable)} of its ${s.memoryGb} GB unified memory usable by the GPU (assumption); ${needGb} GB needed`,
-      ...(s.reasons ?? []),
-    ],
+    reasons: [short, ...(s.reasons ?? [])],
+    excludedBy: [...s.excludedBy, short],
   };
 }
 
 /** Years over which a purchase is spread to read it as a monthly figure (no resale or interest). */
 const HARDWARE_YEARS = 3;
-const amortisedMonthly = (amount) =>
-  `$${Math.round(amount / (HARDWARE_YEARS * 12)).toLocaleString('en-US')}`;
+const amortisedMonthly = (amount) => usd(Math.round(amount / (HARDWARE_YEARS * 12)));
 
 /** Why a server that holds the model is still not confirmed to serve the peak (data, not a bug). */
 function notConfirmedWhy(load, kwPerNode) {
@@ -2644,6 +3812,8 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
   let perNode = null;
   // Why a node that holds the model still serves no session: its estimated speed for one session.
   let slowText = null;
+  // The build at the target sessions on every node up, as every screen reads it (figuresOf).
+  let figures = null;
   let kwPerNode = s.powerKw?.max ?? null;
   let kwStatus = kwPerNode == null ? 'unknown' : (s.powerKw.status ?? 'sourced');
   if (hw) {
@@ -2668,6 +3838,27 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
         input: { modelId: model.id, recipe: probe.recipe, hwId: hw.id, contextTokens: ctx },
       };
       load = loadAt(build, Math.ceil(peak / perNode) + spare, spare, peak);
+      // The same question replicaLoad asks of the nodes at target: a machine-scaled build spreads
+      // the peak over its nodes; a GPU-scaled one is a copy per node, each with its share.
+      const up = load.atTarget.nodes;
+      const machines = build.unit !== 'gpu';
+      const f = figuresOf({
+        ...build.input,
+        count: machines ? up : build.gpus,
+        concurrency: machines ? peak : Math.ceil(peak / up),
+        energy: energyOf(values, true),
+      });
+      if (f?.perStreamTps != null)
+        figures = {
+          perStreamTps: f.perStreamTps,
+          aggregateTps: f.aggregateTps == null ? null : f.aggregateTps * (machines ? 1 : up),
+          sessions: peak,
+          nodes: up,
+          fits: Boolean(f.fits && f.perStreamTps >= MIN_TPS),
+          recipe: build.input.recipe,
+          contextTokens: ctx,
+          engineId: f.engineId ?? null,
+        };
     }
   } else if (s.memoryGb != null) {
     const need = rentalNeedGb(model, 1, ctx);
@@ -2711,6 +3902,24 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
     kwStatus,
     true,
   );
+  const month = facilityCostOf(facility, market);
+  // Colocation rent at the published retail rate cards for this load (offers.js coloLine): a
+  // range, not a quote; null where no rate card fits the state and the load.
+  const coloRange = facility.lines.find((l) => l.key === 'colo')?.amountRange ?? null;
+  const rent =
+    coloRange?.low != null && coloRange?.high != null
+      ? {
+          low: coloRange.low,
+          high: coloRange.high,
+          currency: 'USD',
+          basis: 'published retail rate cards, a range, not a quote',
+          sources: (facility.lines.find((l) => l.key === 'colo')?.sources ?? []).map((x) => ({
+            label: x.label,
+            url: x.url,
+            checked: x.checked,
+          })),
+        }
+      : null;
   const eligibility =
     perNode != null && perNode < 1
       ? 'excluded'
@@ -2725,6 +3934,10 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
     kind: 'system',
     id: s.id,
     title: s.title,
+    // Said by its maker, height and GPUs ("Supermicro 4U 8-GPU server"): the product line's
+    // model numbers and "Server Edition" are for the screen (N-1).
+    spokenTitle:
+      s.rackUnits != null && s.gpus > 1 ? `${s.vendor} ${s.rackUnits}U ${s.gpus}-GPU server` : null,
     vendor: s.vendor,
     nodes,
     perNode:
@@ -2732,6 +3945,9 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
         ? null
         : { sessions: perNode, basis: load?.basis ?? (hw ? 'capacity' : 'memory') },
     catalogHw: s.catalogHw ?? null,
+    // The machine each node is, as the own route's hardware (the figure draws its GPUs and memory).
+    machine: hw ? hardwareFor({ hw: hw.id }) : null,
+    figures,
     facts: [
       fact('nodes', 'nodes', nodes, {
         status: nodes == null ? 'unknown' : 'inferred',
@@ -2772,9 +3988,45 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
     ],
     load,
     facility,
+    // Cash over three years: the purchase plus the month's known cost × 36, colocation rent at its
+    // published range (offers.js ownershipCost: `amount` at its low end, `low`–`high`; no resale,
+    // interest or staff). No total without a price (a quote) or a month.
+    threeYear:
+      upfrontAmount != null && month.amount != null
+        ? (() => {
+            const own = OFFERS.ownershipCost({
+              years: [HARDWARE_YEARS],
+              capex: upfrontAmount,
+              energyMonthly: month.amount,
+              coloMonthly: rent,
+              colo: true,
+            })[0].own;
+            return {
+              years: HARDWARE_YEARS,
+              amount: own.amount,
+              low: own.low,
+              high: own.high,
+              currency: 'USD',
+              partial: Boolean(month.partial || month.unknowns?.length),
+            };
+          })()
+        : null,
+    // The month is energy (`amount`) plus the colocation rent at its published range (`rent`,
+    // D-2): `total` is the two together, a range, the figure every screen and the voice give.
     // The purchase is paid once: named in the month's "not included" with its amount (or quote).
     monthlyCost: {
-      ...facilityCostOf(facility, market),
+      ...month,
+      unknowns: rent
+        ? (month.unknowns ?? []).filter((u) => !/colocation/i.test(u))
+        : month.unknowns,
+      rent,
+      total:
+        rent && month.amount != null
+          ? {
+              low: Math.round((month.amount + rent.low) * 100) / 100,
+              high: Math.round((month.amount + rent.high) * 100) / 100,
+            }
+          : null,
       excludes: [
         {
           key: 'hardware',
@@ -2782,6 +4034,7 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
           amount: upfrontAmount,
           currency: 'USD',
           quote: Boolean(s.price?.quote),
+          asOf: upfrontAmount == null ? null : (s.price?.checked ?? null),
           when:
             upfrontAmount == null
               ? undefined
@@ -2797,6 +4050,8 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
       scope: 'nodes',
       nodes,
       quote: Boolean(s.price?.quote),
+      // The day the store's price was read: shown beside it, the figure rounded (D-4).
+      asOf: upfrontAmount == null ? null : (s.price?.checked ?? null),
       unknowns: [
         ...(s.price?.quote ? ['quote'] : price == null ? ['price'] : []),
         ...(nodes == null ? ['nodes'] : []),
@@ -2824,9 +4079,15 @@ function systemCandidate(s, model, ctx, peak, spare, values, market) {
   };
 }
 
-/** Brand-neutral order for purchases: confirmed first, then known total up front, then title. */
+/**
+ * Brand-neutral order for purchases: confirmed first; then those fast at the peak (each session
+ * at fastTps or more, the speedometer's "fast") before those only usable, so a cheap build is
+ * never first for being slow (D-4); then known total up front, then title.
+ */
+const slowAtPeak = (x) => !(x.figures?.perStreamTps >= A.fastTps);
 const byUpfront = (a, b) =>
   Number(a.eligibility !== 'eligible') - Number(b.eligibility !== 'eligible') ||
+  Number(slowAtPeak(a)) - Number(slowAtPeak(b)) ||
   (a.upfront.amount ?? Infinity) - (b.upfront.amount ?? Infinity) ||
   a.title.localeCompare(b.title, 'en');
 
@@ -2851,8 +4112,9 @@ function systemGroups(values, market) {
     // A node must hold the model with one session; offers.js leaves out systems that cannot.
     // To a tenth of a GB, rounded up, so the figure in the reasons matches the dial's rounding.
     const need = neededGbShown(rentalNeedGb(model, 1, ctx).gb);
-    const systems = OFFERS.onpremFor({ gpusNeeded: 1, memoryGb: need }).map((s) =>
-      unifiedShort(s, need),
+    // Servers for a rack (colocation is priced per rack kW): desk-side boxes are left out (D-4).
+    const systems = OFFERS.onpremFor({ gpusNeeded: 1, memoryGb: need, rackMountOnly: true }).map(
+      (s) => unifiedShort(s, need),
     );
     const sized = systems
       .filter((s) => s.fit !== 'excluded')
@@ -2868,7 +4130,7 @@ function systemGroups(values, market) {
           .map((s) => ({
             key: `system:${s.id}`,
             title: s.title,
-            why: s.reasons[0] ?? null,
+            why: s.excludedBy.join('; '),
             req: null,
           })),
       ],
@@ -2879,17 +4141,32 @@ function systemGroups(values, market) {
 
 // ---------- hybrid: legs with their own data class and traffic share (AUDIENCES.md §2) ----------
 
+/** The traffic a hybrid leg serves its share of: these answers are scaled to the share. */
+export const LEG_SCALED = ['requestsPerDay', 'concurrency', 'peakConcurrency'];
+
+/** A stated number as one leg's share of it (`share` in %): rounded, never below 1. */
+export const legShareOf = (v, share) =>
+  v == null || v === '' ? v : Math.max(1, Math.round((Number(v) * share) / 100));
+
 /** The decided values as one leg sees them: its route, and the traffic scaled to its share. */
 function legValues(values, leg) {
-  const f = leg.share / 100;
-  const scale = (v) => (v == null || v === '' ? v : Math.max(1, Math.round(Number(v) * f)));
-  return {
+  const pub = leg.dataClass === 'public';
+  // The must-haves the data class locks on (health: BAA), answered for the whole build (D3).
+  const locked = pub ? OFFERS.impliedRequirements(dataClassOf(values) ?? 'none') : [];
+  const kept = listOf(values.requirements).filter((r) => !locked.includes(r));
+  const out = {
     ...values,
     route: leg.route,
-    requestsPerDay: scale(values.requestsPerDay),
-    concurrency: scale(values.concurrency),
-    peakConcurrency: scale(values.peakConcurrency),
+    // The data class said (health, legal …) is the restricted data's: a public-text leg carries
+    // none, so its must-haves (a BAA for health data) never remove that leg's options, nor do the
+    // ones that class locked on.
+    dataClass: pub ? 'none' : values.dataClass,
+    ...(locked.length && values.requirements != null
+      ? { requirements: kept.length ? kept.join(',') : 'none' }
+      : {}),
   };
+  for (const id of LEG_SCALED) out[id] = legShareOf(values[id], leg.share);
+  return out;
 }
 
 /**
@@ -2906,6 +4183,29 @@ function ownLegSized(values) {
 }
 
 /**
+ * What a split buys up front: the price of the hardware of each leg on your own equipment
+ * (serverCandidate, localCandidate `upfront`), summed; `partial` when such a leg has no price.
+ * null when no leg buys anything.
+ */
+function legsUpfront(legs) {
+  const own = legs.filter(
+    (l) => l.share > 0 && (l.route === 'own_server' || l.route === 'own_device'),
+  );
+  if (!own.length) return null;
+  const bought = own.filter((l) => l.candidate?.upfront?.amount != null);
+  // What the sum covers (D-2): whole computers ('system'), or graphics cards alone ('gpu',
+  // 'gpus'), the rest of those computers unpriced; null when nothing is priced.
+  const cards = bought.reduce((n, l) => n + (l.candidate.upfront.cards ?? 0), 0);
+  return {
+    amount: bought.length ? bought.reduce((s, l) => s + l.candidate.upfront.amount, 0) : null,
+    currency: 'USD',
+    partial: bought.length < own.length,
+    cover: !bought.length ? null : cards > 1 ? 'gpus' : cards === 1 ? 'gpu' : 'system',
+    sources: bought.flatMap((l) => l.candidate.upfront.sources ?? []),
+  };
+}
+
+/**
  * Each leg with its candidate from the leg route's own logic (the chosen build for a server or
  * computer; else the first of that route's shortlist, marked as an example), its cost at its
  * share, and no fallback: a leg that is down sends nothing to another leg. The total is the sum
@@ -2914,22 +4214,37 @@ function ownLegSized(values) {
 function hybridOf(values, ownFor, market, enrich) {
   const legs = legsOf(values.legs).map((leg) => {
     let candidate = null;
+    let chosen = false;
     const v = legValues(values, leg);
+    const hosted = HOSTED_ROUTES.includes(leg.route);
+    // The step that picks this leg's option: the hosted route's own pick (its shortlist at this
+    // leg's share), or the model and machine of a build you run yourself.
+    const slot = hosted ? CHOSEN_SLOT[leg.route] : values.model ? 'hw' : 'model';
     if (leg.share > 0) {
       // The build is sized for this leg's share of the sessions, not for all of them.
       const own = leg.route === 'own_server' || leg.route === 'own_device' ? ownFor(v) : null;
+      const picked =
+        hosted && values[slot] != null
+          ? (candidatesFor(leg.route, v, market).find(
+              (x) => String(x.id) === String(values[slot]),
+            ) ?? null)
+          : null;
+      chosen = Boolean(picked);
       candidate =
         leg.route === 'own_server'
           ? serverCandidate(v, own, market)
           : leg.route === 'own_device'
             ? localCandidate(v, own)
-            : (shortlistFor(leg.route, v, market)[0] ?? null);
+            : (picked ?? shortlistFor(leg.route, v, market)[0] ?? null);
     }
-    const example = Boolean(candidate && HOSTED_ROUTES.includes(leg.route));
+    const example = Boolean(candidate && hosted && !chosen);
     return {
       ...leg,
       candidate: candidate ? enrich(candidate, v) : null,
       example,
+      chosen,
+      // "Choose" (or "Change") this leg: opens the step that picks it, once the leg has a share.
+      pick: leg.share > 0 && slot ? { slot, action: `focus:${slot}` } : null,
       monthlyCost: candidate?.monthlyCost ?? {
         amount: null,
         currency: null,
@@ -2948,6 +4263,9 @@ function hybridOf(values, ownFor, market, enrich) {
       legsBlockedReason: null,
       legsUnconfirmed: false,
       legsUnconfirmedReason: null,
+      legSplits: [],
+      legPick: null,
+      legPickIndex: null,
     };
   // "Device only" is decided at the routing decision: any leg that runs on someone else's machine
   // contradicts it, whatever the preset or a shared link says about readiness.
@@ -2957,6 +4275,7 @@ function hybridOf(values, ownFor, market, enrich) {
     if (deviceOnly && l.route !== 'own_device')
       l.blocked = HOSTED_ROUTES.includes(l.route) ? LEAVES_DEVICE : LEG_ELSEWHERE;
   const legsBlocked = legs.some((l) => l.blocked);
+  for (const l of legs) if (l.blocked) l.pick = null;
   // A hosted leg whose options are all unconfirmed (its data handling under no-training, or its
   // size) has no declared destination: never ready, and it says why.
   for (const l of legs)
@@ -2982,21 +4301,56 @@ function hybridOf(values, ownFor, market, enrich) {
   const known = legs.filter((l) => l.monthlyCost.amount != null);
   const sharesSet = legs.every((l) => l.share != null);
   const shareSum = legs.reduce((s, l) => s + (l.share ?? 0), 0);
+  // Share presets beside the split (each a legs value the step accepts: legEdits' share splits).
+  const legSplits = (SPLIT_PRESETS[legs.length] ?? []).map((split) => ({
+    shares: split,
+    action: `set:legs:${legsValue(legs.map((l, i) => ({ ...l, share: split[i] })))}`,
+    current: legs.every((l, i) => l.share === split[i]),
+  }));
+  // The hosted leg whose option is picked next: its route's pick step is asked, on its shortlist.
+  // Every hosted leg picked: the first one's shortlist stays, its pick marked, to change it.
+  const hostedLegs = legs.filter((l) => l.pick && HOSTED_ROUTES.includes(l.route));
+  const next = hostedLegs.find((l) => !l.chosen && !l.unconfirmed) ?? hostedLegs[0];
   return {
+    legChosen: next?.chosen ? next.candidate : null,
     legs,
     hybridTotal: {
       // A split that cannot be used bills nothing: its total is blocked, never the sum of the legs.
+      // Exact: rounding to cents here would turn a $0.005 leg into "$0"; words round it.
       amount:
-        known.length && !legsBlocked
-          ? Math.round(known.reduce((s, l) => s + l.monthlyCost.amount, 0) * 100) / 100
-          : null,
+        known.length && !legsBlocked ? known.reduce((s, l) => s + l.monthlyCost.amount, 0) : null,
+      // A leg at an intro price: the total once it ends.
+      ...(known.some((l) => l.monthlyCost.regular) && !legsBlocked
+        ? {
+            regular: {
+              amount: known.reduce((s, l) => s + (OFFERS.rankCost(l.monthlyCost) ?? 0), 0),
+              from: known.find((l) => l.monthlyCost.regular).monthlyCost.regular.from,
+            },
+            promo: { ...known.find((l) => l.monthlyCost.promo).monthlyCost.promo },
+          }
+        : {}),
       currency: known.length && !legsBlocked ? 'USD' : null,
       blocked: legsBlocked,
       partial: legs.some((l) => l.monthlyCost.amount == null || l.monthlyCost.partial),
       unknowns: legs.filter((l) => l.monthlyCost.amount == null).map((l) => l.key),
       shareSum,
       sharesSet,
+      // Worked out from use or power, not a published fee: words round it (units.js approx).
+      estimate: known.some((l) => estimated(l.monthlyCost)),
+      // The part of the month that is energy (a leg on your own equipment), named as energy.
+      energy:
+        !legsBlocked && known.some((l) => l.monthlyCost.basisCode === 'facility')
+          ? known
+              .filter((l) => l.monthlyCost.basisCode === 'facility')
+              .reduce((s, l) => s + l.monthlyCost.amount, 0)
+          : null,
+      // Hardware bought for a leg on your own equipment, paid once (D-1): its known prices, and
+      // whether one is not priced.
+      upfront: legsBlocked ? null : legsUpfront(legs),
     },
+    legSplits,
+    legPick: next?.route ?? null,
+    legPickIndex: next?.index ?? null,
     legsBlocked,
     legsBlockedReason: legsBlocked ? LEGS_LEAVE_DEVICE : null,
     legsUnconfirmed,
@@ -3019,12 +4373,31 @@ const SHARE_SPLITS = {
     [80, 10, 10],
   ],
 };
+/** The few share presets shown beside a split (all among SHARE_SPLITS, so the step accepts them). */
+const SPLIT_PRESETS = {
+  2: [
+    [30, 70],
+    [50, 50],
+    [70, 30],
+  ],
+  3: [
+    [34, 33, 33],
+    [50, 25, 25],
+    [60, 20, 20],
+  ],
+};
 export const LEG_CLASSES = ['restricted', 'internal', 'public'];
+
+/** The split a set of legs starts from (a preset, so its cost is known at once): even shares. */
+const evenSplit = (list) => {
+  const split = SPLIT_PRESETS[list.length]?.find((s) => s.every((x) => Math.abs(x - s[0]) <= 1)) ??
+    SHARE_SPLITS[list.length]?.[0] ?? [null];
+  return list.map((l, i) => ({ ...l, share: split[i] ?? null }));
+};
 
 function legEdits(values) {
   const legs = legsOf(values.legs);
   if (!legs.length) return [];
-  const unshared = legs.map((l) => ({ ...l, share: null }));
   const out = [];
   const add = (kind, list, extra = {}) =>
     out.push({ id: legsValue(list), kind, legs: list, ...extra });
@@ -3035,15 +4408,9 @@ function legEdits(values) {
     );
   if (legs.length < 3)
     for (const route of LEG_ROUTES.filter((r) => !legs.some((l) => l.route === r)))
-      add('add', [...unshared, { route, dataClass: 'public', share: null }], { route });
+      add('add', evenSplit([...legs, { route, dataClass: 'public' }]), { route });
   if (legs.length > 2)
-    legs.forEach((leg, i) =>
-      add(
-        'remove',
-        unshared.filter((_, j) => j !== i),
-        { leg },
-      ),
-    );
+    legs.forEach((leg, i) => add('remove', evenSplit(legs.filter((_, j) => j !== i)), { leg }));
   legs.forEach((leg, i) => {
     const next = LEG_CLASSES[(LEG_CLASSES.indexOf(leg.dataClass) + 1) % LEG_CLASSES.length];
     add(
@@ -3099,13 +4466,27 @@ export const CHOSEN_SLOT = {
  * best candidate per route (to compare routes), and for the chosen candidate (else the first on
  * the shortlist) its licence, load, facility and evidence rows.
  */
-function routesOf(values, own, ownFor, talk = {}) {
+function routesOf(values, own, ownFor, talk = {}, onTops = null) {
   const route = ROUTES.includes(values.route) ? values.route : null;
   const market = marketOf(values);
   const hostedLoad = vendorLoad(values);
+  // A score measured with reasoning on (an arena entry's "(High)") assumes tokens a usage bill
+  // counted from reply lengths leaves out: named as not counted, never silently dropped.
+  const reasoningCost = (cost, reasoning) => {
+    if (!cost || !reasoning || cost.basisCode !== 'usage') return cost;
+    const word = `reasoning tokens (the score is at ${reasoning} reasoning)`;
+    if (cost.unknowns?.includes(word)) return cost;
+    return {
+      ...cost,
+      partial: cost.amount != null,
+      unknowns: [...(cost.unknowns ?? []), word],
+    };
+  };
   // `at`: the values the candidate was sized for (a hybrid leg's share of the traffic, not all of it).
-  const enrich = (x, at = values) =>
-    x && {
+  const enrich = (x, at = values) => {
+    if (!x) return x;
+    const quality = qualityOf(x, at);
+    return {
       ...x,
       license: licenseOf(x, at, market, Boolean(talk.newcomer)),
       load:
@@ -3116,40 +4497,84 @@ function routesOf(values, own, ownFor, talk = {}) {
             : null,
       facility: x.facility ?? null,
       evidence: evidenceOf(x, values),
+      quality,
+      monthlyCost: reasoningCost(x.monthlyCost, quality?.score?.reasoning),
     };
-  const tops = {};
-  for (const r of HOSTED_ROUTES) tops[r] = enrich(shortlistFor(r, values, market)[0] ?? null);
-  tops.own_device = localCandidate(values, own);
-  tops.own_server = enrich(serverCandidate(values, own, market));
-  tops.buy_or_colo = enrich(shortlistFor('buy_or_colo', values, market)[0] ?? null);
-  // Unit economics (offers.js economicsFor): cost per million output tokens, the break-even
-  // against the cheapest API at this use, and cash over 1/3/5 years beside a rental of the same
-  // size. Numbers only; the views word them (candidate-view.js perMtokText, tcoText).
-  // A rental sized for the sessions the own build serves (its `concurrency`), so the cash over
-  // time compares like with like; hosted routes are sized for their peak.
-  const ownSessions = numberOr(values.concurrency);
-  const peakSessions = numberOr(values.peakConcurrency, 1);
-  const econCtx = {
-    scenario: scenarioOf(values),
-    reference: tops.model_api,
-    rental:
-      ownSessions != null && ownSessions !== peakSessions
-        ? (shortlistFor('rented_gpu', { ...values, peakConcurrency: ownSessions }, market)[0] ??
-          null)
-        : tops.rented_gpu,
-    rentalSessions: ownSessions ?? peakSessions,
-    state: values.state ?? 'US',
-    tariff: values.tariff ?? (values.org && values.org !== 'me' ? 'commercial' : 'residential'),
   };
-  const econ = (x) => x && Object.assign(x, { economics: OFFERS.economicsFor(x, econCtx) });
-  for (const r of Object.keys(tops)) econ(tops[r]);
-  const full = (x) => econ(enrich(x));
-  let groups = { shortlist: [], notConfirmed: [], excluded: [] };
+  // The best candidate of each route (to compare routes; sizing every rental for the model is
+  // most of a context's work) and the economics references, made when first asked for: by a
+  // candidate's economics, the own-server focus, or the context's `routeTops`.
+  let tops = null;
+  let econCtx = null;
+  const econ = (x) =>
+    x && Object.assign(x, { economics: OFFERS.economicsFor(x, (topsOf(), econCtx)) });
+  const topsOf = () => {
+    if (tops) return tops;
+    tops = {};
+    // Each route's cheapest-first top; an API's and a provider's shortlist lead with their best
+    // score or speed, so their top (and the economics' reference) is the cheapest eligible one.
+    for (const r of HOSTED_ROUTES)
+      tops[r] = enrich(
+        r === 'model_api' || r === 'hosted_weights'
+          ? (groupsFor(r, values, market).cheapest ?? null)
+          : (shortlistFor(r, values, market)[0] ?? null),
+      );
+    tops.own_device = localCandidate(values, own);
+    tops.own_server = enrich(serverCandidate(values, own, market));
+    tops.buy_or_colo = enrich(shortlistFor('buy_or_colo', values, market)[0] ?? null);
+    // Unit economics (offers.js economicsFor): cost per million output tokens, the break-even
+    // against the cheapest API at this use, and cash over 1/3/5 years beside a rental of the same
+    // size. Numbers only; the views word them (candidate-view.js perMtokText, tcoText).
+    // A rental sized for the sessions the own build serves (its `concurrency`), so the cash over
+    // time compares like with like; hosted routes are sized for their peak.
+    const ownSessions = numberOr(values.concurrency);
+    const peakSessions = numberOr(values.peakConcurrency, 1);
+    econCtx = {
+      scenario: scenarioOf(values),
+      reference: tops.model_api,
+      rental:
+        ownSessions != null && ownSessions !== peakSessions
+          ? (shortlistFor('rented_gpu', { ...values, peakConcurrency: ownSessions }, market)[0] ??
+            null)
+          : tops.rented_gpu,
+      rentalSessions: ownSessions ?? peakSessions,
+      state: values.state ?? 'US',
+      // The audience's one electricity basis (energyOf): never a second tariff for the same build.
+      tariff: values.tariff ?? null,
+      pue: numberOr(values.pue) ?? null,
+      home: homeOf(values),
+    };
+    for (const r of Object.keys(tops)) econ(tops[r]);
+    onTops?.(tops);
+    return tops;
+  };
+  const hybrid =
+    route === 'hybrid'
+      ? hybridOf(values, ownFor, market, enrich)
+      : {
+          legs: [],
+          hybridTotal: null,
+          legsReady: false,
+          legsBlocked: false,
+          legsBlockedReason: null,
+          legsUnconfirmed: false,
+          legsUnconfirmedReason: null,
+          legSplits: [],
+          legPick: null,
+          legPickIndex: null,
+        };
+  // A hybrid's hosted leg being picked: its route's shortlist, sized for the leg's share.
+  const pickLeg = hybrid.legPick ? legsOf(values.legs)[hybrid.legPickIndex] : null;
+  const at = pickLeg ? legValues(values, pickLeg) : values;
+  const full = (x) => econ(enrich(x, at));
+  let groups = { shortlist: [], more: [], notConfirmed: [], excluded: [] };
   if (route && (HOSTED_ROUTES.includes(route) || route === 'buy_or_colo'))
     groups = groupsFor(route, values, market);
+  else if (pickLeg) groups = groupsFor(pickLeg.route, at, market);
   else if (!route && values.fromCode) {
     const api = shortlistFor('model_api', values, market);
-    groups.shortlist = [api[0], tops.hosted_weights, tops.rented_gpu, api[1], api[2]]
+    const t = topsOf();
+    groups.shortlist = [api[0], t.hosted_weights, t.rented_gpu, api[1], api[2]]
       .filter(Boolean)
       .slice(0, SHORTLIST_MAX);
   }
@@ -3163,21 +4588,16 @@ function routesOf(values, own, ownFor, talk = {}) {
             null,
         )
       : null;
-  const focus = candidate ?? (route === 'own_server' ? tops.own_server : shortlist[0]) ?? null;
+  const focus = candidate ?? (route === 'own_server' ? topsOf().own_server : shortlist[0]) ?? null;
   const have = listOf(values.have);
-  const hybrid =
-    route === 'hybrid'
-      ? hybridOf(values, ownFor, market, enrich)
-      : {
-          legs: [],
-          hybridTotal: null,
-          legsReady: false,
-          legsBlocked: false,
-          legsBlockedReason: null,
-          legsUnconfirmed: false,
-          legsUnconfirmedReason: null,
-        };
   const requirementKeys = OFFERS.REQUIREMENTS;
+  // The must-haves of the leg being picked (a hybrid's public-text leg carries no data class, so
+  // health data's BAA binds only the restricted leg); otherwise of the whole build.
+  const hard = hardOf(at);
+  // The must-haves the build's data class locks on (health: BAA): the question is the whole
+  // build's, a hybrid's too, whichever leg is being picked (D3); legValues keeps them off a
+  // public-text leg.
+  const implied = OFFERS.impliedRequirements(dataClassOf(values) ?? 'none');
   return {
     route,
     legsDeviceOnly: values.dataBoundary === 'device_only',
@@ -3186,39 +4606,63 @@ function routesOf(values, own, ownFor, talk = {}) {
     serverRoute: SERVER_ROUTES.includes(route),
     market,
     scenario: scenarioOf(values),
+    // The values the options being picked are sized for: the hybrid leg's share of the traffic
+    // (its shortlist and its step's options), else none (the visitor's own answers).
+    pickValues: pickLeg ? at : null,
+    // That leg and its share, for the words that say the costs are for its share, not the whole.
+    legShare:
+      pickLeg && pickLeg.share > 0 && pickLeg.share < 100
+        ? { route: pickLeg.route, share: pickLeg.share }
+        : null,
+    // The quality task the cards score (chosen, or the one the stated need stands for).
+    task: taskOf(values),
     shortlist,
     notConfirmed: groups.notConfirmed.map(full),
+    // Every other eligible option (APIs), ranked, for Show all.
+    more: (groups.more ?? []).map(full),
+    // The benchmark the API picks compare (null when none is shared).
+    rankBench: groups.bench ?? null,
     excluded: groups.excluded,
     candidate,
     chosenSlot: slot,
-    routeTops: tops,
+    // The context's `routeTops` (deriveContext): read through topsOf, made when first read.
+    topsOf,
     havePlans: have.length ? plansOf(values, market).filter((p) => have.includes(p.id)) : [],
     org: values.org ?? null,
     teamOrg: TEAM_ORGS.has(values.org),
     requirements: requirementsOf(values),
     niceToHave: niceOf(values),
-    hardRequirements: hardOf(values),
+    hardRequirements: hard,
     dataClass: values.dataClass ?? null,
     license: focus?.license ?? null,
     load: focus?.load ?? (HOSTED_ROUTES.includes(route) ? hostedLoad : null),
     facility: focus?.facility ?? null,
     evidence: focus ? focus.evidence : evidenceOf(null, values),
     ...hybrid,
-    baaRequired: OFFERS.impliedRequirements(dataClassOf(values) ?? 'none').includes('baa'),
+    baaRequired: implied.includes('baa'),
+    // Done on the must-haves with nothing else picked answers them with these (engine.js skip):
+    // chosen, named in the reply, never "skipped" (D3).
+    requirementsLocked: implied,
     // A requirement the data class implies (health: BAA) is locked in as a must-have: pressed and
-    // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it.
+    // unchangeable, never a nice-to-have, and "nothing special" is not on offer beside it. It
+    // leads the chips: the question opens on the page with it and the others it asks about, never
+    // on a later page with the first ones behind "Previous" (rail.js shows the current pick's page).
     requirementChips: toggles(
       'requirements',
       values.requirements,
-      OFFERS.impliedRequirements(dataClassOf(values) ?? 'none').length
-        ? requirementKeys
+      implied.length
+        ? [...implied, ...requirementKeys.filter((k) => !implied.includes(k))]
         : [...requirementKeys, 'none'],
-      OFFERS.impliedRequirements(dataClassOf(values) ?? 'none'),
+      implied,
+    ),
+    // The must-haves the question still offers: those not picked yet, nor locked on (S-5).
+    requirementsOpen: requirementKeys.filter(
+      (k) => !implied.includes(k) && !listOf(values.requirements).includes(k),
     ),
     niceChips: toggles(
       'niceToHave',
       values.niceToHave,
-      requirementKeys.filter((k) => !hardOf(values).includes(k)),
+      requirementKeys.filter((k) => !hard.includes(k) && !implied.includes(k)),
     ),
   };
 }
@@ -3228,7 +4672,7 @@ function routesOf(values, own, ownFor, talk = {}) {
 const FAMILIES = catalog.families.map((f) => {
   const ms = catalog.models.filter((m) => m.family === f.id);
   if (!ms.length) return f;
-  const bySize = [...ms].sort((a, b) => a.paramsB - b.paramsB);
+  const bySize = [...ms].sort((a, b) => sizeParamsOf(a) - sizeParamsOf(b));
   const newest = ms.reduce((a, b) => (String(b.created) > String(a.created) ? b : a));
   return {
     ...f,
@@ -3259,18 +4703,60 @@ function remembered(keyOf, make, max = 32) {
   };
 }
 
+/**
+ * Whether a provider serves the open model at a checked price (its own sheet or the Hugging Face
+ * router's), not models.dev community prices alone. Read once per model, when a step asks.
+ */
+const checkedPrice = new Map();
+function pricesChecked(id) {
+  let v = checkedPrice.get(id);
+  if (v == null) {
+    v = OFFERS.endpointsFor({ openModelId: id }).some(
+      (e) => e.priceFrom !== 'community' && e.price.in != null && e.price.out != null,
+    );
+    checkedPrice.set(id, v);
+  }
+  return v;
+}
+
 /** Named collections that slot options are built from ("options": { "from": … }). */
 export const COLLECTIONS = {
   families: () => FAMILIES,
   needs: () => catalog.needs ?? [],
+  // The tasks quality.json scores models on (the task step of the API and hosted routes): `sub`
+  // what its benchmark measures (Advanced), `plain` the work in everyday words (Simple).
+  tasks: () =>
+    TASKS().map((t) => ({
+      id: t.id,
+      label: t.label,
+      sub: t.ask.replace(/^./, (ch) => ch.toUpperCase()),
+      plain: (t.plain ?? t.ask).replace(/^./, (ch) => ch.toUpperCase()),
+      icon: TASK_ICON[t.id] ?? 'chat',
+    })),
   devices: () => catalog.devices ?? [],
-  models: remembered(
-    (c) => JSON.stringify([c.hw, c.opts]),
-    (c) => catalog.models.map((m) => ({ ...withNames(m), fit: modelStatus(m, c.hw, c.opts) })),
+  models: Object.assign(
+    remembered(
+      (c) => JSON.stringify([c.hw, c.opts]),
+      (c) =>
+        catalog.models.map((m) => ({
+          ...withNames(m),
+          fit: modelStatus(m, c.hw, c.opts),
+          // A provider serves it at a checked price (the hosted model step ranks those first).
+          get pricesChecked() {
+            return pricesChecked(m.id);
+          },
+        })),
+    ),
+    // The rows' ids alone (domain.js `offers`): a turn that only checks an answer still stands
+    // rates no model.
+    { ids: () => MODEL_IDS },
   ),
-  hardware: remembered(
-    (c) => JSON.stringify([c.values, c.opts, c.concurrency, c.hw?.id, c.model?.id]),
-    hardwareForModel,
+  hardware: Object.assign(
+    remembered(
+      (c) => JSON.stringify([c.values, c.opts, c.concurrency, c.hw?.id, c.model?.id]),
+      hardwareForModel,
+    ),
+    { ids: (c) => (phoneRows(c) ? PHONE_IDS : COMPUTER_IDS) },
   ),
   // Phones and tablets (catalog `class: "phone"`), for "Which phone?" on the device step.
   phones: () => catalog.hardware.filter(isPhone),
@@ -3283,8 +4769,11 @@ export const COLLECTIONS = {
       .map((bits) => ({ bits })),
   placements: (c) => {
     if (!c.model || !c.hw) return [];
-    const tags = recipeTags(c.model, c.hw, c.opts, usable(c.hw));
-    const fastest = fastestPlacement(c.model, c.hw, c.opts, usable(c.hw))?.artifact ?? null;
+    // Versions an engine serving the stated use runs here (a chat window, an API): only those are
+    // suggested, and the others are refused for that use (schema `recipe`).
+    const forUse = usableFor(c.hw, c.values.usage, serverRoleOf(c.values));
+    const tags = recipeTags(c.model, c.hw, c.opts, forUse);
+    const fastest = fastestPlacement(c.model, c.hw, c.opts, forUse)?.artifact ?? null;
     const all = placements(c.model, c.hw, c.opts);
     // The explicit preferences: "best quality" is the largest version that fits (16-bit too, as
     // asked) and that the chosen engine runs, "most headroom" the smallest; the unasked
@@ -3292,7 +4781,7 @@ export const COLLECTIONS = {
     const fits = all.filter(
       (p) =>
         FITS.has(p.fit) &&
-        usable(c.hw)(p) &&
+        forUse(p) &&
         (!c.engine || enginesFor(c.hw, p.artifact, p).some((e) => e.id === c.engine.id)),
     );
     return all.map((p) => ({
@@ -3312,6 +4801,8 @@ export const COLLECTIONS = {
       smallest: p === fits.at(-1),
       // What the "fastest" preference picks: the quickest usable version, whatever tag it shows.
       fastest: p.artifact === fastest,
+      // Some engine that runs it here serves the stated use.
+      forUse: forUse(p),
     }));
   },
   contexts: (c) =>
@@ -3345,6 +4836,7 @@ export const COLLECTIONS = {
   // another that runs it here is not "best for" anything on this build (`bestFor` is emptied, so
   // no recommendation rule picks it).
   engines: (c) => {
+    const shared = serverRoleOf(c.values);
     const list = ENGINES.filter((e) => (e.class === 'phone') === isPhone(c.hw)).map((e) => {
       const format = c.chosen?.format ?? null;
       const artifact = c.chosen
@@ -3360,6 +4852,11 @@ export const COLLECTIONS = {
       return {
         ...e,
         compatible,
+        // A chat window the people using it can open here (servesUse).
+        chatHere: servesUse('chat', c.hw, shared)(e),
+        // It serves the stated use here (a chat window, an API): the others are refused for that
+        // use (schema `engine`).
+        forUse: servesUse(c.values.usage, c.hw, shared)(e),
         engineTps: on?.tps ?? null,
         engineTpsFull: on?.tpsFull ?? null,
         engineLoadedTps: on?.loadedTps ?? null,
@@ -3374,20 +4871,12 @@ export const COLLECTIONS = {
         ),
       };
     });
-    // Asked for chat, the engines are judged against the fastest one with a chat window of its
-    // own when one runs this here at no worse than `chatWindowWorth` (catalog.assumptions) of the fastest engine's
-    // speed: an engine without a window is not the answer for a chat, but a window is not worth
-    // a far slower build (that engine is still suggested, with its warning).
-    const overall = Math.max(0, ...list.map((e) => e.engineLoadedTps ?? 0));
-    const chatPool = list.filter(
-      (e) =>
-        e.chatUi === true &&
-        e.engineLoadedTps != null &&
-        e.engineLoadedTps >= overall * A.chatWindowWorth,
-    );
-    const pool = c.values.usage === 'chat' && chatPool.length ? chatPool : list;
+    // The engines are judged against the fastest one that serves the stated use: one without a
+    // chat window is not the answer for a chat app, however fast.
+    const pool = list.filter((e) => e.forUse);
     const fastest = Math.max(0, ...pool.map((e) => e.engineLoadedTps ?? 0));
-    const compared = list.filter((e) => e.engineLoadedTps != null).length > 1;
+    const timed = list.filter((e) => e.engineLoadedTps != null).length;
+    const compared = timed > 1;
     // Dropping the slower engines must not leave the undecided without a suggestion: the fastest
     // engine that runs this here is the one `fastestHere` marks (a schema rule suggests it).
     return list.map((e) => {
@@ -3396,7 +4885,9 @@ export const COLLECTIONS = {
         ...e,
         bestFor: slow ? [] : e.bestFor,
         fastestHere: compared && e.engineLoadedTps === fastest,
-        chatWindowPct: Math.round(A.chatWindowWorth * 100),
+        // The one engine that runs this version here (an FP8 or NVFP4 safetensors only vLLM runs,
+        // D-1): suggested as the only one, never as "the fastest".
+        onlyHere: timed === 1 && e.engineLoadedTps != null && e.forUse,
       };
     });
   },
@@ -3404,25 +4895,73 @@ export const COLLECTIONS = {
   solutions: (c) => {
     if (!c.model || c.concurrency == null || c.values.hw) return [];
     const serverRole = serverRoleOf(c.values);
+    const hwOf = (s) => catalog.hardware.find((h) => h.id === s.hwId);
+    // Only setups whose engine serves the stated use (a chat window the people can open, an API):
+    // the use is asked first, so a setup never decides it.
     const list = solutionsFor(
       c.model.id,
       c.opts.contextTokens,
       c.concurrency,
       c.opts.reserve,
       serverRole,
-    );
-    if (!serverRole) return list.map(solutionItem);
-    // A server's role (own-server route, or a hybrid whose own leg is a server) lists server-class
-    // setups first, as the hardware list does: the solver's own order (by price) is kept within
-    // each class, and the dearer servers are not cut off by its limit before they are ranked.
-    const isServer = (s) => isServerClass(catalog.hardware.find((h) => h.id === s.hwId));
-    return [...list.filter(isServer), ...list.filter((s) => !isServer(s))]
+    ).filter((s) => {
+      const engine = ENGINES.find((e) => e.id === s.engineId);
+      return !engine || servesUse(c.values.usage, hwOf(s), serverRole)(engine);
+    });
+    const energy = energyOf(c.values);
+    // Priced setups by price per token a second at the sessions asked, all together (the most
+    // speed per dollar first): the cheapest box that spills into RAM is never ahead of a faster
+    // one that costs a little more. Only a current price is ranked: a dated one (a discontinued
+    // card's launch price, priceCurrentMonths) goes after them, its price marked not current
+    // (D-5). Ties and unpriced setups keep the solver's order (by price).
+    const current = (s) => s.result.hardwareUsd != null && isPriceCurrent(hwOf(s)?.price);
+    const perTps = (s) =>
+      current(s) && s.result.aggregateTps > 0
+        ? s.result.hardwareUsd / s.result.aggregateTps
+        : Infinity;
+    const byValue = (all) =>
+      all
+        .map((s, i) => [s, i])
+        .sort(([a, i], [b, j]) => perTps(a) - perTps(b) || i - j)
+        .map(([s]) => s);
+    // One version for the whole list (D-1, sharedBitsOf): the setups at it come first, ranked as
+    // below, so speeds and prices are compared like for like; then the other versions of
+    // `minDefaultBits` or more, then the lower ones, each row naming its version (`versionVs`).
+    // A machine's first row is so never a version below 4 bits while one of 4 or more serves.
+    const bitsOf = (s) =>
+      c.model.artifacts.find((a) => artifactKey(c.model, a) === s.recipe)?.bits ?? null;
+    const shared = sharedBitsOf(list.map((s) => ({ hwId: s.hwId, bits: bitsOf(s) })));
+    // A dated price stays after every current one (D-5): the version order applies within each.
+    const dated = (s) => s.result.hardwareUsd != null && !current(s);
+    const tierOf = (s) =>
+      (dated(s) ? 3 : 0) +
+      (bitsOf(s) === shared ? 0 : bitsOf(s) >= A.minDefaultBits || shared == null ? 1 : 2);
+    const byVersion = (all) =>
+      all
+        .map((s, i) => [s, i])
+        .sort(([a, i], [b, j]) => tierOf(a) - tierOf(b) || i - j)
+        .map(([s]) => s);
+    const item = (s) => solutionItem(s, energy, shared);
+    if (!serverRole) return byVersion(byValue(list)).map(item);
+    // A server's role (own-server route, or a hybrid whose own leg is a server) leads with what the
+    // hardware step suggests (D4): the setups at a current price on a machine that is not a laptop
+    // or a phone, most speed per dollar first. Then the server-class setups, whose price is mostly
+    // not published, then the rest (a dated price among them); the dearer servers are not cut off
+    // by the solver's limit before they are ranked.
+    const priced = (s) => current(s) && hwOf(s)?.drawing !== 'laptop' && !isPhone(hwOf(s));
+    const isServer = (s) => !priced(s) && isServerClass(hwOf(s));
+    return byVersion([
+      ...byValue(list.filter(priced)),
+      ...list.filter(isServer),
+      ...list.filter((s) => !priced(s) && !isServer(s)),
+    ])
       .slice(0, SOLUTIONS_SHOWN)
-      .map(solutionItem);
+      .map(item);
   },
   // Routes: each with its best candidate for the stated situation (to compare routes).
   routes: (c) => ROUTES.map((id) => ({ id, top: c.routeTops?.[id] ?? null })),
-  plans: (c) => candidatesFor('assistant_app', c.values, c.market),
+  // A hybrid's leg being picked lists its options at that leg's share (pickValues).
+  plans: (c) => candidatesFor('assistant_app', c.pickValues ?? c.values, c.market),
   // Plans someone may already pay for: every paid or unpublished-price plan in the market.
   paidPlans: (c) =>
     cached(`paid:${c.market.id}`, () =>
@@ -3431,9 +4970,9 @@ export const COLLECTIONS = {
         .map((p) => ({ id: p.id, title: p.title, vendor: p.vendor, product: p.product })),
     ),
   products: (c) => productsOf(c.market.id),
-  apiModels: (c) => candidatesFor('model_api', c.values, c.market),
-  endpoints: (c) => candidatesFor('hosted_weights', c.values, c.market),
-  rentals: (c) => candidatesFor('rented_gpu', c.values, c.market),
+  apiModels: (c) => candidatesFor('model_api', c.pickValues ?? c.values, c.market),
+  endpoints: (c) => candidatesFor('hosted_weights', c.pickValues ?? c.values, c.market),
+  rentals: (c) => candidatesFor('rented_gpu', c.pickValues ?? c.values, c.market),
   systems: (c) => candidatesFor('buy_or_colo', c.values, c.market),
   requirementKeys: () => OFFERS.REQUIREMENTS.map((id) => ({ id })),
   states: () => OFFERS.facilityStates(),
@@ -3443,7 +4982,11 @@ export const COLLECTIONS = {
 /** Parameters that stand for a model's size in quality: the effective ones where its total counts
  * lookup-only embeddings (Gemma E2B/E4B), else the total (a mixture of experts keeps them all). */
 const qualityParamsOf = (m) =>
-  !('experts' in m) && m.activeParamsB != null ? m.activeParamsB : m.paramsB;
+  m.lookupParamsB != null
+    ? sizeParamsOf(m)
+    : !('experts' in m) && m.activeParamsB != null
+      ? m.activeParamsB
+      : m.paramsB;
 
 /**
  * Three complete builds for the situation the speaker described, one per objective:
@@ -3483,9 +5026,12 @@ function bundles(c) {
       ),
       // Size as quality: total parameters, but the effective ones for a dense model whose total
       // counts lookup-only embeddings (Gemma E2B/E4B); bits above `defaultMaxBits` add memory,
-      // not quality, so the smaller of two such versions wins.
+      // not quality, so the smaller of two such versions wins. A tie goes to the larger model,
+      // then to the smaller version.
       score: (b) =>
-        qualityParamsOf(b.model) * Math.min(b.p.bits, A.defaultMaxBits) - b.p.totalGb / 1e3,
+        qualityParamsOf(b.model) * Math.min(b.p.bits, A.defaultMaxBits) +
+        qualityParamsOf(b.model) / 1e3 -
+        b.p.totalGb / 1e6,
     },
     { id: 'speed', pool: builds, score: (b) => b.p.tps ?? 0 },
     { id: 'headroom', pool: builds.filter(usableSpeed), score: (b) => -b.p.totalGb },
@@ -3497,23 +5043,44 @@ function bundles(c) {
     const pick = ranked.find((b) => !used.has(b.model.id)) ?? ranked[0];
     if (!pick) continue;
     used.add(pick.model.id);
-    out.push({
-      ...withNames(pick.model),
-      ...pick.p,
-      id: o.id,
-      // Its tag: the objective's own when this is the top build for it, else "next" (QA 70: the
-      // top light build is already shown under another tag, so this one is not the lightest).
-      tagKey: o.score(pick) >= o.score(ranked[0]) ? o.id : `${o.id}_next`,
-      model: pick.model.id,
-      modelSpoken: pick.model.spoken,
-      recipe: pick.p.key,
-      // The need's card tags this model has, as phrase keys (`<need>.<tag>`: "writing.multilingual").
-      traits: c.need
-        ? c.need.tags.filter((t) => pick.model.goodFor?.includes(t)).map((t) => `${c.need.id}.${t}`)
-        : [],
-    });
+    out.push({ o, pick });
   }
-  return out;
+  // Each tag is a claim about the builds shown, computed over them: fastest / next fastest by the
+  // estimated speed, lightest / next lightest by the memory shown, and for quality the highest
+  // Epoch Capabilities Index when every model shown has one, else "largest model" (most
+  // parameters, the effective ones for Gemma E2B/E4B), never "best quality" by a guess. A build
+  // that holds no first or second place on its own objective takes the first true claim of
+  // another; `tagKey` is null when it holds none.
+  const shown = out.map((x) => x.pick);
+  const eci = (b) => qualityFor(b.model.id).eci?.value ?? null;
+  const byEci = shown.every((b) => eci(b) != null);
+  const place = (b, val) => 1 + shown.filter((x) => val(x) > val(b)).length;
+  const RANKS = {
+    quality: byEci ? ['quality', eci] : ['largest', (b) => qualityParamsOf(b.model)],
+    speed: ['speed', (b) => b.p.tps ?? 0],
+    headroom: ['headroom', (b) => -b.p.totalGb],
+  };
+  const claim = (id, b) => {
+    const [key, val] = RANKS[id];
+    const n = place(b, val);
+    return n === 1 ? key : n === 2 && key !== 'largest' ? `${key}_next` : null;
+  };
+  return out.map(({ o, pick }) => ({
+    ...withNames(pick.model),
+    ...pick.p,
+    id: o.id,
+    tagKey: [o.id, ...Object.keys(RANKS).filter((id) => id !== o.id)].reduce(
+      (k, id) => k ?? claim(id, pick),
+      null,
+    ),
+    model: pick.model.id,
+    modelSpoken: pick.model.spoken,
+    recipe: pick.p.key,
+    // The need's card tags this model has, as phrase keys (`<need>.<tag>`: "writing.multilingual").
+    traits: c.need
+      ? c.need.tags.filter((t) => pick.model.goodFor?.includes(t)).map((t) => `${c.need.id}.${t}`)
+      : [],
+  }));
 }
 
 /** The chosen version on another engine on this machine (its default KV cache), as placed. */
@@ -3544,76 +5111,269 @@ function engineSpreadOf(c) {
   return max >= min * 1.02 ? { min, max } : null;
 }
 
+// The newest machine price here; a price dated more than `priceCurrentMonths` before it is not
+// compared with the others (a discontinued card's launch price against this month's store prices).
+const NEWEST_PRICE = catalog.hardware
+  .filter((h) => h.price?.usd != null && h.price.date)
+  .reduce((a, h) => (h.price.date > a ? h.price.date : a), '');
+const monthsBefore = (date, newest) => {
+  const [y1, m1] = date.split('-').map(Number);
+  const [y2, m2] = newest.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
+};
+/** A machine price dated within the comparison window: one that may be compared or ranked. */
+const isPriceCurrent = (p) =>
+  Boolean(p?.date) && monthsBefore(p.date, NEWEST_PRICE) <= A.priceCurrentMonths;
+
 /**
- * The machines, and once a model is chosen how fast each could run it (best usable version,
- * estimate). Machines with separate RAM are judged with the RAM the speaker named, else with the
- * largest RAM option (`modelRamGb`), as the speaker may not own the machine yet.
+ * What a machine as rated (machineOf) costs: its list price (a card price counts each card,
+ * times the machines), null when not public; `priceScope` says what it covers (the whole system,
+ * or the graphics card(s) alone) and `priceKey` which words say it (phrasebook `price.is.*`: the
+ * scope, else why there is none). `priceCurrent`: dated within the comparison window, so it may
+ * be called the lowest. Hardware rows and the result summary say the same.
+ */
+function machinePrice(hw) {
+  const p = hw.price ?? null;
+  const priceUsd =
+    p?.usd != null ? p.usd * (p.scope === 'gpu' ? hw.gpus : 1) * (hw.machines ?? 1) : null;
+  const priceScope =
+    priceUsd == null
+      ? null
+      : p.scope !== 'gpu'
+        ? 'system'
+        : hw.gpus * (hw.machines ?? 1) > 1
+          ? 'gpus'
+          : 'gpu';
+  const priceCurrent = priceUsd != null && isPriceCurrent(p);
+  return {
+    price: p,
+    priceUsd,
+    priceScope,
+    priceCurrent,
+    // A maker's launch or recommended price: said with "current street prices vary, not tracked".
+    priceMaker: priceUsd != null && p.kind === 'maker',
+    priceKey: priceScope ?? p?.status ?? 'unknown',
+    // The day the record (its price among it) was checked, apart from the price's own date (D7).
+    priceChecked: hw.checked ?? null,
+  };
+}
+
+/** Machine ratings (hardwareForModel) by their inputs: rows are rebuilt per turn, ratings kept. */
+const RATED = new Map();
+const RATED_MAX = 4000;
+
+// Phones are offered for a phone (said as the device, or chosen), computers otherwise.
+const phoneRows = (c) => isPhone(c.hw) || c.values.device === 'phone';
+const MODEL_IDS = new Set(catalog.models.map((m) => String(m.id)));
+const PHONE_IDS = new Set(catalog.hardware.filter(isPhone).map((h) => String(h.id)));
+const COMPUTER_IDS = new Set(catalog.hardware.filter((h) => !isPhone(h)).map((h) => String(h.id)));
+
+// Rows show memory per machine (an 8-GPU server: 8 × 96 GB), as the bench does, and its price.
+const machineRow = (base, hw = machineOf(base)) => ({
+  ...base,
+  vramGb: hw.vramGb,
+  vramPerGpuGb: base.vramGb,
+  gpus: hw.gpus,
+  ...machinePrice(hw),
+});
+const ratedKinds = (c) => catalog.hardware.filter((h) => isPhone(h) === phoneRows(c));
+const MAX_RAM_GB = Math.max(...catalog.ram.map((r) => r.gb));
+
+/**
+ * How fast one machine could run the context's model (estimate), kept by its inputs (RATED): the
+ * build the speaker gets on picking it, so its version is the one the version step suggests there.
+ */
+function rateMachine(c, base) {
+  const ram = c.values.ram != null ? Number(c.values.ram) : MAX_RAM_GB;
+  const mine = base.id === c.values.hw;
+  const count = mine ? c.values.count : 1;
+  const choice = mine ? gpuChoiceOf(c.values) : {};
+  // Another machine is rated with the version and engine it would get on picking it: the ones
+  // chosen, else its own suggestion (a suggestion is re-picked for the new machine, engine.js
+  // repickForMachine; D-7). The machine in hand keeps the build's own.
+  const recipe = mine || !c.suggestedSteps?.recipe ? c.values.recipe : null;
+  const engine = mine || !c.suggestedSteps?.engine ? c.values.engine : null;
+  // A machine's rating rests on these inputs alone: a count for the machine in hand rates that
+  // machine again, not all of them (a RAM size, version or engine is the whole build's).
+  const key = JSON.stringify([
+    c.model.id,
+    base.id,
+    ram,
+    count,
+    engine,
+    recipe,
+    c.values.usage,
+    serverRoleOf(c.values),
+    choice,
+    c.opts,
+    c.concurrency,
+  ]);
+  const known = RATED.get(key);
+  if (known) return known;
+  if (RATED.size >= RATED_MAX) RATED.clear();
+  const hw = hardwareFor({
+    hw: base.id,
+    ram,
+    count,
+    engine,
+    // The machine in hand is rated on the split and link already chosen for it.
+    ...choice,
+  });
+  const opts = { ...c.opts, sessions: Math.ceil((c.concurrency ?? 1) / hw.machines) };
+  // Versions that run here with an engine serving the stated use, as the version step offers them.
+  const forUse = usableFor(hw, c.values.usage, serverRoleOf(c.values));
+  const fit = placements(c.model, hw, opts).filter((p) => FITS.has(p.fit) && forUse(p));
+  // The build's own version where it runs here, else the one the version step suggests here
+  // (estimator bestOf, as recipeTags tags it), so a machine row, Compare, the gauge and the plan
+  // the row leads to show one version and one speed.
+  const own = recipe != null ? fit.find((p) => artifactKey(c.model, p.artifact) === recipe) : null;
+  const best = own ?? bestOf(fit)?.placement ?? null;
+  // Until the engine is said, the row's speed is a range over the engines that run this version
+  // here (the plan names one, and its speed is inside it); until the RAM is said, also the speed
+  // with the least RAM offered where the version leans on RAM: one build never reads two speeds.
+  const span =
+    best?.tps != null ? speedSpanOf(c, base, best, opts, choice, count, ram, engine) : null;
+  const rating = Object.freeze({
+    ...machineRow(base, hw),
+    modelFits: Boolean(best),
+    modelTps: best?.tps ?? null,
+    modelTpsLow: span && span.min < best.tps ? span.min : null,
+    modelTpsHigh: span && span.max > best.tps ? span.max : null,
+    // What the range is over while unsaid: 'engine', 'ram' (speedSpanOf).
+    modelTpsOver: span?.over ?? null,
+    modelTpsFull: best?.tpsFull ?? null,
+    // The winning placement's own speed confidence (not any engine's class calibration).
+    modelCalibrated: best ? best.speedCalibrated : false,
+    // How the best version fits here (the badge), else why none does: unknown or too big.
+    modelFit:
+      best?.fit ??
+      (placements(c.model, hw, opts).some((p) => p.fit === 'unknown') ? 'unknown' : 'none'),
+    modelMeasured: best ? (placed(c.model, best, hw).measured ?? null) : null,
+    modelRamGb: base.ramConfigurable ? ram : null,
+  });
+  RATED.set(key, rating);
+  return rating;
+}
+
+/**
+ * The start speeds a row's version could have before the build says its engine and RAM
+ * (rateMachine): each engine that runs it here (as engineSpeedOf rates it), and with the least
+ * RAM offered when the RAM is not said and the version spills into RAM. { min, max, over } with
+ * the rated speed itself (`over`: 'engine', 'ram', whichever gave a speed), or null when nothing
+ * is left unsaid. `engine`: the engine the row is rated with (rateMachine), null while unsaid.
+ */
+function speedSpanOf(c, base, best, opts, choice, count, ram, engine = c.values.engine) {
+  const out = [];
+  const over = [];
+  if (engine == null && ENGINES.length)
+    for (const e of ENGINES) {
+      const hw = hardwareFor({ hw: base.id, ram, count, engine: e.id, ...choice });
+      if (!enginesFor(hw, best.artifact, best).some((x) => x.id === e.id)) continue;
+      const o = { ...opts, kv: kvOptionOf(e, null) };
+      const p = placeArtifact(c.model, best.artifact, hw, o);
+      const tps = FITS.has(p.fit) ? startPlacement(c.model, best.artifact, hw, o, p)?.tps : null;
+      if (tps != null) out.push(tps);
+    }
+  if (out.length) over.push('engine');
+  if (c.values.ram == null && base.ramConfigurable && best.ramGb > 0) {
+    const least = Math.min(...catalog.ram.map((r) => r.gb));
+    const hw = hardwareFor({ hw: base.id, ram: least, count, engine, ...choice });
+    const p = placeArtifact(c.model, best.artifact, hw, opts);
+    // A version that no longer fits with the least RAM has no speed there: the row says "fits"
+    // only for the RAM it was rated on (the hint names the most RAM offered).
+    const tps = FITS.has(p.fit) ? startTpsOf(c.model, p, hw, opts) : null;
+    if (tps != null) {
+      out.push(tps);
+      over.push('ram');
+    }
+  }
+  if (!out.length) return null;
+  out.push(best.tps);
+  return { min: Math.min(...out), max: Math.max(...out), over };
+}
+
+/**
+ * The build's machine's start speed as its row on the machine step shows it (rateMachine), so the
+ * gauge reads what the card reads (DEP-5): { min, max, over } while the engine or the RAM is not
+ * said and the speed depends on it, else null (one figure, the gauge's own).
+ */
+export function buildSpeedSpanOf(c) {
+  const base = c.model ? catalog.hardware.find((h) => h.id === c.values.hw) : null;
+  if (!base) return null;
+  const r = rateMachine(c, base);
+  if (r.modelTpsLow == null && r.modelTpsHigh == null) return null;
+  return {
+    min: r.modelTpsLow ?? r.modelTps,
+    max: r.modelTpsHigh ?? r.modelTps,
+    over: r.modelTpsOver ?? [],
+  };
+}
+
+/**
+ * The machine ratings a context's machine list needs, one machine per call (a unit of the app's
+ * speculation, a task of its own), so working out the list later only reads them: a function that rates
+ * the next machine not rated yet and says whether more remain, or null without a model.
+ */
+export function rateAhead(c) {
+  if (!c.model) return null;
+  const kinds = ratedKinds(c);
+  let i = 0;
+  return () => {
+    const size = RATED.size;
+    while (i < kinds.length && RATED.size === size) rateMachine(c, kinds[i++]);
+    return i < kinds.length;
+  };
+}
+
+/**
+ * The machines, and once a model is chosen how fast each could run it (estimate): with the build's
+ * own version, engine and RAM wherever the machine takes them (as Compare and the gauge rate it),
+ * else the version the version step suggests there, and the largest RAM option until the speaker
+ * names one (`modelRamGb`).
  * `fastestForModel` marks the quickest machine; ties keep catalog order. With a model, the rows
  * are ordered for it (usable first, by value), so a short list shows the relevant machines.
  */
 function hardwareForModel(c) {
-  // Rows show memory per machine (an 8-GPU server: 8 × 96 GB), as the bench does.
-  const row = (base, hw = machineOf(base)) => ({
-    ...base,
-    vramGb: hw.vramGb,
-    vramPerGpuGb: base.vramGb,
-    gpus: hw.gpus,
-  });
-  // Phones are offered for a phone (said as the device, or chosen), computers otherwise.
-  const phone = isPhone(c.hw) || c.values.device === 'phone';
-  const kinds = catalog.hardware.filter((h) => isPhone(h) === phone);
-  if (!c.model) return kinds.map((base) => row(base));
-  const maxRam = Math.max(...catalog.ram.map((r) => r.gb));
-  const rated = kinds.map((base) => {
-    const ram = base.id === c.values.hw && c.values.ram != null ? Number(c.values.ram) : maxRam;
-    const mine = base.id === c.values.hw;
-    const hw = hardwareFor({
-      hw: base.id,
-      ram,
-      count: mine ? c.values.count : 1,
-      engine: c.values.engine,
-      // The machine in hand is rated on the split and link already chosen for it.
-      ...(mine ? gpuChoiceOf(c.values) : {}),
-    });
-    const opts = { ...c.opts, sessions: Math.ceil((c.concurrency ?? 1) / hw.machines) };
-    const best = placements(c.model, hw, opts)
-      .filter((p) => FITS.has(p.fit) && usable(hw)(p))
-      .reduce((a, p) => ((p.tps ?? 0) > (a?.tps ?? -1) ? p : a), null);
-    return {
-      ...row(base, hw),
-      modelFits: Boolean(best),
-      modelTps: best?.tps ?? null,
-      modelTpsFull: best?.tpsFull ?? null,
-      // The winning placement's own speed confidence (not any engine's class calibration).
-      modelCalibrated: best ? best.speedCalibrated : false,
-      // How the best version fits here (the badge), else why none does: unknown or too big.
-      modelFit:
-        best?.fit ??
-        (placements(c.model, hw, opts).some((p) => p.fit === 'unknown') ? 'unknown' : 'none'),
-      modelMeasured: best ? (placed(c.model, best, hw).measured ?? null) : null,
-      modelRamGb: base.ramConfigurable ? ram : null,
-      price: base.price ?? null,
-    };
-  });
+  const kinds = ratedKinds(c);
+  if (!c.model) return kinds.map((base) => machineRow(base));
+  const rated = kinds.map((base) => rateMachine(c, base));
+  // "Fastest" is a measured claim: only a machine with a speed estimate can be it.
   const fastest = rated
-    .filter((h) => h.modelFits)
-    .reduce((a, h) => ((h.modelTps ?? 0) > (a?.modelTps ?? -1) ? h : a), null);
-  // Lowest known list price first (unknown prices last), then the faster.
-  const byValue = (a, b) =>
-    (a.price?.usd ?? Infinity) - (b.price?.usd ?? Infinity) ||
-    (b.modelTps ?? 0) - (a.modelTps ?? 0);
+    .filter((h) => h.modelFits && h.modelTps != null)
+    .reduce((a, h) => (h.modelTps > (a?.modelTps ?? -1) ? h : a), null);
+  // Lowest current list price first (a dated or unknown price last), then the faster: a price
+  // outside the comparison window is shown with its date but never ranked against current ones.
+  const compared = (h) => (h.priceCurrent ? h.priceUsd : Infinity);
+  const byValue = (a, b) => compared(a) - compared(b) || (b.modelTps ?? 0) - (a.modelTps ?? 0);
   const runsWell = (h) => h.modelFits && (h.modelTps ?? 0) >= A.minUsableTps;
-  // The suggestion: of the machines that run it at a usable speed, the lowest known list price,
-  // preferring a speed backed by measurements of that class of machine over a low-confidence one;
-  // not simply the fastest machine in the catalog.
-  const good = rated.filter(runsWell).sort(byValue);
-  // A server's role (own-server route, or a hybrid whose own leg is a server) is suggested a
-  // server-class machine; a desk machine only when no server runs it at a usable speed.
+  const cheapest = (list) => list.filter((h) => h.priceCurrent).sort(byValue)[0] ?? null;
+  const quickest = (list) =>
+    list.reduce((a, h) => ((h.modelTps ?? 0) > (a?.modelTps ?? -1) ? h : a), null);
+  // The suggestion is what its reason says, computed (`suggestedWhy` names the claim): of the
+  // machines that run it at a usable speed for the sessions asked (the rating's target), the one
+  // with the lowest current list price. A server's role (own-server route, or a hybrid whose own
+  // leg is a server) may be any machine that stays put (a desktop, mini PC, workstation or rack
+  // server; not a laptop or phone), so a priced desktop that serves the target is suggested over
+  // an unpriced 8-GPU server; when none of those has a current price, the fastest of them, called
+  // the fastest. Only laptops run it: the cheapest of those (`not_server`). No machine that runs
+  // it well has a current price: the fastest, called the fastest (never "lowest-priced"). None
+  // runs it at a usable speed: the fastest, said to be below that speed (`slow`).
+  const good = rated.filter(runsWell);
   const serverRole = serverRoleOf(c.values);
-  const goodServers = serverRole ? good.filter(isServerClass) : [];
-  const pool = goodServers.length ? goodServers : good;
-  const value = pool.find((h) => h.modelCalibrated) ?? pool[0];
-  const valueIsFallback = Boolean(serverRole && value && !goodServers.length);
+  const stays = serverRole ? good.filter((h) => h.drawing !== 'laptop' && !isPhone(h)) : good;
+  const from = stays.length ? stays : good;
+  const value = cheapest(from) ?? (serverRole && stays.length ? quickest(stays) : null);
+  const why = !value
+    ? good.length
+      ? 'fastest'
+      : 'slow'
+    : !serverRole
+      ? 'value'
+      : !stays.length
+        ? 'not_server'
+        : value.priceCurrent
+          ? 'server_value'
+          : 'servers_unpriced';
   // With many machines the list is ordered for the model: those that run it at a usable speed
   // (by value, as the suggestion), then those that run it slowly, then unknown, then too big;
   // within each, data-centre systems (several GPUs per machine, data-centre GPUs) come after the
@@ -3628,10 +5388,37 @@ function hardwareForModel(c) {
       ...h,
       fastestForModel: h === fastest,
       suggestedForModel: h === (value ?? fastest),
-      // A server was asked for, but only a desk machine runs it at a usable speed here.
-      suggestedNotServer: valueIsFallback && h === value,
+      suggestedWhy: h === (value ?? fastest) ? why : null,
+      // The sessions the rating was for: what "serves this model" in the reason is measured at.
+      targetSessions: c.concurrency ?? 1,
     }))
     .sort((a, b) => tier(a) - tier(b) || rack(a) - rack(b) || (tier(a) < 2 ? byValue(a, b) : 0));
+}
+
+/**
+ * When the catalog's model facts were checked, from the entries' own `checked` dates (shape, KV,
+ * speculative …): the first and last, so a note quoting it never drifts from the data. Walked once.
+ */
+let checkedRange = null;
+export function catalogChecked() {
+  if (checkedRange) return checkedRange;
+  const dates = [];
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    for (const [k, v] of Object.entries(o))
+      if (k === 'checked' && typeof v === 'string') dates.push(v);
+      else walk(v);
+  };
+  walk(catalog.models);
+  dates.sort();
+  const first = dates[0] ?? null;
+  const last = dates.at(-1) ?? null;
+  checkedRange = {
+    first,
+    last,
+    text: !first ? 'date not recorded' : first === last ? first : `${first} to ${last}`,
+  };
+  return checkedRange;
 }
 
 /**
