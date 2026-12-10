@@ -11,6 +11,8 @@ import {
   STEPS,
   WIDTH,
   buildBench,
+  buildBenchInSlices,
+  calloutKeys,
   describeBench,
   esc,
   countText,
@@ -27,9 +29,12 @@ import {
   sceneTag,
   rackTag,
   facilityLines,
+  machineWords,
 } from './bench/build.js';
 import { SLOT, SLOTS } from './domain.js';
 import { frontier, optionsOf } from './engine.js';
+import { dayText } from './offers/sources.js';
+import { fmtGb as gb } from './units.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const ACCENT_ORDER = [...STEPS, 'count', 'purpose'];
@@ -42,7 +47,6 @@ const swatch = (fill, opacity = 1) =>
   `<svg viewBox="0 0 12 9" aria-hidden="true"><rect x="0.5" y="0.5" width="11" height="8" rx="1" style="fill:${fill};fill-opacity:${opacity};stroke:var(--anatomy-lo);stroke-width:1px"/></svg>`;
 /** A model's own pattern on the memory cells (several models): the first solid, then patterned. */
 const modelFill = (i) => (i === 0 ? 'var(--anatomy-hi)' : `url(#bench-m${Math.min(5, i)})`);
-const gb = (n) => (n >= 100 ? Math.round(n).toString() : n.toFixed(1));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Which slot a part stands for (for fly-ins from the option that was picked). */
@@ -202,7 +206,7 @@ function factsOf(slot, c, unit = null) {
           ? `Does not fit: needs about ${gb(ch.totalGb)} GB`
           : ch.offloaded
             ? `${gb(ch.gpuGb)} GB on the GPU + ${gb(ch.ramGb)} GB in RAM (estimate)`
-            : `${gb(ch.gpuGb)} of ${Math.round(ch.capacityGb)} GB (estimate)`,
+            : `${gb(ch.gpuGb)} of ${gb(ch.capacityGb)} GB (estimate)`,
       );
       if (ch.fits && ch.tps) lines.push(`about ${Math.round(ch.tps)} tokens/s (estimate)`);
     } else if (c.model) lines.push('Version not chosen, so the fit is unknown.');
@@ -214,7 +218,7 @@ function factsOf(slot, c, unit = null) {
       title,
       lines: [
         text(
-          `${e.chatUi ? 'Has a chat app' : 'No chat app'} · ${e.api === 'openai' ? 'OpenAI-style API' : 'API'}`,
+          `${{ web: 'Web chat in the browser', desktop: 'Desktop chat app', app: 'Chat app', none: 'No chat window' }[e.chat.kind]} · ${e.api === 'openai' ? 'OpenAI-style API' : 'API'}`,
         ),
         text(`Starts with: ${e.server}`),
       ],
@@ -250,6 +254,7 @@ function sceneFacts(which, c) {
         s.kind === 'hybrid'
           ? 'Each kind of data goes only to its own leg; nothing falls back to the other.'
           : `Where your data goes: ${s.privacy ?? 'unknown until a candidate is chosen'}.`,
+        ...(s.usage ? [`On the link: ${s.usage}.`] : []),
       ],
       hint: 'Click to change your device.',
     };
@@ -260,7 +265,7 @@ function sceneFacts(which, c) {
         lines: [
           ...facilityLines(s.facility).map(cap),
           ...(s.facility?.sub ? [s.facility.sub] : []),
-          'PUE 1.52 is an industry average assumption you can change.',
+          ...(s.facility?.pueWhy ? [s.facility.pueWhy] : []),
         ],
         hint: 'Click to change the electricity tariff.',
       };
@@ -285,12 +290,12 @@ function sceneFacts(which, c) {
       };
     const [count, what] = rackTag(s);
     return {
-      title: s.cand?.title ?? cap(s.routeWord),
+      title: (s.chosen && s.cand?.title) || cap(s.routeWord),
       lines: [
         cap(count),
         what,
         s.rack.spare
-          ? 'The spare node is drawn dashed: it carries the load when one is down.'
+          ? 'The spare node is drawn faded: it carries the load when one is down.'
           : 'No spare node.',
       ],
       hint: s.chosen ? 'Click to change it.' : 'Click to choose.',
@@ -304,7 +309,7 @@ function sceneFacts(which, c) {
       lines: [
         `${cap(leg.data)}: ${leg.share} of the work.`,
         leg.local
-          ? 'Runs on servers you operate.'
+          ? `Runs on servers you operate${leg.machine?.hw ? `: ${machineWords(leg.machine.hw)}` : ''}.`
           : `Goes to ${leg.operator ?? 'an operator not chosen yet'}.`,
         'No fallback: if this leg is down, its work waits.',
       ],
@@ -312,10 +317,10 @@ function sceneFacts(which, c) {
     };
   }
   const [tag, sub2] = sceneTag(s);
-  const lines = [cap(tag), sub2];
+  const lines = [cap(tag), sub2].filter(Boolean);
   if (s.rental?.hourly && s.rental.hourlySource)
     lines.push(
-      `Rate source: ${s.rental.hourlySource}${s.rental.hourlyChecked ? `, checked ${s.rental.hourlyChecked}` : ''}`,
+      `Rate source: ${s.rental.hourlySource}${s.rental.hourlyChecked ? `, checked ${dayText(s.rental.hourlyChecked) ?? s.rental.hourlyChecked}` : ''}`,
     );
   if (s.privacy) lines.push(`Your data: ${s.privacy}`);
   return {
@@ -544,8 +549,12 @@ export function createBench(root, { onAction = () => {} } = {}) {
   root.innerHTML =
     `<div class="iso bench-plate">` +
     `<span class="bench-corner" data-corner="fig" aria-hidden="true">Fig. 1 · Your build</span>` +
-    `<div class="bench-view"><svg class="iso-svg bench-svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="Your build">${DEFS}` +
-    `<g class="bench-camera"><g class="bench-world"><g class="bench-parts" aria-hidden="true"></g><g class="bench-bays"></g></g></g></svg></div>` +
+    `<div class="bench-view"><svg class="iso-svg bench-svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="group" aria-label="The figure's parts">${DEFS}` +
+    `<g class="bench-camera"><g class="bench-world"><g class="bench-parts" aria-hidden="true"></g><g class="bench-bays"></g></g></g></svg>` +
+    // A figure too small for its callouts (phones) opens full width when tapped (N-2).
+    `<button type="button" class="bench-zoom" aria-haspopup="dialog" aria-label="Enlarge the figure" hidden></button></div>` +
+    // A figure too small for its callouts (phones): their words as text under it.
+    `<ul class="bench-keys" role="list" aria-label="Key labels" hidden></ul>` +
     `<p class="bench-sr" id="${tipId}-desc"></p>` +
     `<div class="bench-caption" id="${tipId}" role="tooltip" hidden></div>` +
     `<span class="bench-probe" aria-hidden="true"></span>` +
@@ -558,11 +567,171 @@ export function createBench(root, { onAction = () => {} } = {}) {
   const bayLayer = svg.querySelector('.bench-bays');
   const tip = root.querySelector('.bench-caption');
   const desc = root.querySelector('.bench-sr');
+  const keysEl = root.querySelector('.bench-keys');
+  const figCorner = root.querySelector('.bench-corner');
   const probe = root.querySelector('.bench-probe');
   const view = root.querySelector('.bench-view');
   svg.setAttribute('aria-describedby', desc.id);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const wide = matchMedia(WIDE_QUERY);
+  const zoomBtn = root.querySelector('.bench-zoom');
+  let zoomDlg = null;
+  /**
+   * The figure full width, over the page (N-2): the drawing as it stands, framed on its parts,
+   * and the labels its callouts would carry. A tap anywhere, Escape or Close shuts it; focus
+   * goes back to the figure.
+   */
+  function openZoom() {
+    if (!zoomDlg) {
+      zoomDlg = document.createElement('dialog');
+      zoomDlg.className = 'iso bench-zoom-dlg';
+      zoomDlg.setAttribute('aria-labelledby', `${tipId}-zt`);
+      zoomDlg.innerHTML =
+        `<div class="bz-head"><h2 class="bz-t" id="${tipId}-zt">Fig. 1 · Your build</h2>` +
+        `<button type="button" class="bz-x">Close</button></div>` +
+        `<div class="bz-fig"></div><ul class="bz-keys" role="list" aria-label="Key labels"></ul>`;
+      zoomDlg.addEventListener('click', () => zoomDlg.close());
+      // Closed, the copy goes: nothing else on the page finds the figure's parts twice.
+      zoomDlg.addEventListener('close', () => zoomDlg.querySelector('.bz-fig').replaceChildren());
+      document.body.append(zoomDlg);
+    }
+    // Framed on the parts as drawn now: their box on screen, in the figure's own units.
+    const m = svg.getScreenCTM()?.inverse();
+    const r = layer.getBoundingClientRect();
+    const fig = svg.cloneNode(true);
+    fig.querySelector('.bench-bays')?.remove();
+    for (const a of ['aria-describedby', 'style']) fig.removeAttribute(a);
+    fig.setAttribute('class', 'iso-svg bench-svg bz-svg');
+    fig.setAttribute('role', 'img');
+    fig.setAttribute('aria-label', desc.textContent || 'Your build');
+    if (m && r.width && r.height) {
+      const a = new DOMPoint(r.left, r.top).matrixTransform(m);
+      const b = new DOMPoint(r.right, r.bottom).matrixTransform(m);
+      const pad = Math.max(b.x - a.x, b.y - a.y) * 0.04;
+      fig.setAttribute(
+        'viewBox',
+        `${a.x - pad} ${a.y - pad} ${b.x - a.x + 2 * pad} ${b.y - a.y + 2 * pad}`,
+      );
+    }
+    zoomDlg.querySelector('.bz-fig').replaceChildren(fig);
+    const keys = zoomDlg.querySelector('.bz-keys');
+    keys.innerHTML = keysHtml;
+    keys.hidden = !keysHtml;
+    zoomDlg.showModal();
+  }
+  zoomBtn.addEventListener('click', openZoom);
+  // ---------- a new part, full width for a moment (phones, N-2) ----------
+  // A figure too small for its callouts (keysMode: phones) grows to its card's full width once a
+  // new part stands in place, with the new part's answer as its one label; then it shrinks back.
+  // All of it happens inside the card, whose edge clips it (bench.css .is-hero): the page never
+  // widens and nothing is drawn over what follows the card (r10 V-1). Only transforms move. Never
+  // with reduced motion, nor in the tour (its ring is on the card). It takes no input, and a tap or
+  // a key ends it at once. #bench data-heroes counts them (ui-walk.mjs hero).
+  const HERO_MS = 1700;
+  const HERO_LEAST = 1.25; // a drawing grown less than this is near full width already
+  const HERO_TALL = 1.4; // a tall drawing grows to at most this many times its card's height
+  const HERO_PAD = 12;
+  let heroWait = 0;
+  let heroAnims = [];
+  let heroKey = null;
+  let heroes = 0;
+  // While it runs, the stage says so for what sits beside the card (bench.css .fit-count): set
+  // here, not asked of the card with `:has()`, and not on #bench, whose class changes refit it.
+  const stage = root.closest('.stage');
+  function endHero() {
+    clearTimeout(heroWait);
+    for (const a of heroAnims) a.cancel();
+    heroAnims = [];
+    plate.classList.remove('is-hero');
+    if (stage?.classList.contains('has-hero')) stage.classList.remove('has-hero');
+    // The last part's label goes with it, at once: never left over the next one (r10 V-1).
+    if (heroKey) heroKey.hidden = true;
+    document.removeEventListener('pointerdown', endHero, true);
+    document.removeEventListener('keydown', endHero, true);
+  }
+  /**
+   * Grow the figure `ms` from now, labelled with the first of the answers `ids` that has words of
+   * its own (its pill, else its option's label; never a raw value).
+   */
+  function heroAfter(ms, c, ids) {
+    endHero();
+    if (!keysMode || wide.matches || still.matches) return;
+    if (document.documentElement.classList.contains('touring')) return;
+    let label = '';
+    for (const id of ids) {
+      label =
+        SLOT(id)?.pill(c)?.label ??
+        optionsOf(SLOT(id), c).find((o) => String(o.value) === String(c.values[id]))?.label ??
+        '';
+      if (label) break;
+    }
+    heroWait = setTimeout(() => hero(label), ms);
+  }
+  function hero(label) {
+    // Measured on the drawing at rest: a glide, a turn or a part lifting out first ends.
+    const wait = Math.max(shiftUntil, leavingUntil) - performance.now();
+    if (wait > 0) {
+      heroWait = setTimeout(() => hero(label), wait + 16);
+      return;
+    }
+    const p = plate.getBoundingClientRect();
+    const b = layer.getBoundingClientRect();
+    const v = view.getBoundingClientRect();
+    if (!b.width || !b.height || !p.width) return;
+    // The card's full width; a tall drawing no taller than HERO_TALL × the card (it is cropped).
+    const s = Math.min((p.width - 2 * HERO_PAD) / b.width, (p.height * HERO_TALL) / b.height);
+    if (s < HERO_LEAST) return;
+    if (!heroKey) {
+      heroKey = document.createElement('span');
+      heroKey.className = 'bench-hero-key';
+      heroKey.setAttribute('aria-hidden', 'true');
+      plate.append(heroKey);
+    }
+    heroKey.textContent = label;
+    heroKey.hidden = !label;
+    // The label at the card's top; the drawing centred on the band under it, down to the room
+    // the card keeps for the speed line (its bottom padding).
+    const keyH = label ? heroKey.offsetHeight + HERO_PAD : 0;
+    const top = p.top + HERO_PAD + keyH;
+    const bottom = Math.max(top, p.bottom - parseFloat(getComputedStyle(plate).paddingBottom));
+    const tx = p.left + (p.width - b.width * s) / 2 - v.left - s * (b.left - v.left);
+    const ty = (top + bottom - b.height * s) / 2 - v.top - s * (b.top - v.top);
+    const t = `translate(${tx}px, ${ty}px) scale(${s})`;
+    const opts = { duration: HERO_MS, easing: 'ease-in-out' };
+    // The label slides in from above the card's edge (clipped by it) and back out.
+    const off = `translateY(${-Math.ceil(HERO_PAD + keyH)}px)`;
+    plate.classList.add('is-hero');
+    stage?.classList.add('has-hero');
+    heroAnims = [
+      view.animate(
+        [
+          { transform: 'none' },
+          { transform: t, offset: 0.22 },
+          { transform: t, offset: 0.78 },
+          { transform: 'none' },
+        ],
+        opts,
+      ),
+      ...(label
+        ? [
+            heroKey.animate(
+              [
+                { transform: off },
+                { transform: 'none', offset: 0.22 },
+                { transform: 'none', offset: 0.78 },
+                { transform: off },
+              ],
+              opts,
+            ),
+          ]
+        : []),
+    ];
+    heroAnims[0].finished.then(endHero, () => {});
+    heroes += 1;
+    root.dataset.heroes = String(heroes);
+    document.addEventListener('pointerdown', endHero, true);
+    document.addEventListener('keydown', endHero, true);
+  }
   const nodes = new Map(); // key → <g>
   const sources = new Map(); // key → the svg it was drawn from
   const bayNodes = new Map(); // bay id → <g role=button>
@@ -573,6 +742,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
   // the playground's shape, and the bench is fitted into its left `fitW` (the rail floats right).
   let frameH = HEIGHT;
   let fitW = WIDTH;
+  let px = 0; // screen px per frame unit
   let extra = 0; // how far the bench has grown toward the front (several GPUs or machines)
   // Where in the frame the bench is fitted and from which side it is seen: the frame minus the
   // rail, minus whatever the page asked it to avoid (bench.avoid), turned to fit that best.
@@ -581,10 +751,27 @@ export function createBench(root, { onAction = () => {} } = {}) {
   let avoidRects = [];
   let focusSlot = null;
   let bare = true;
+  // A figure too small for its callouts (calloutKeys): the words are listed under it, and its
+  // bays are not buttons (their targets would be a few px); the rail offers what only a bay did.
+  let keysMode = false;
+  let keysHtml = '';
+  let figActs = [];
 
   // ---------- fills: tween rect geometry so memory fills and drains ----------
   let tweens = [];
   let tweenFrame = 0;
+  // The page draws its next screen (app.js render, holdMotion): the fills and the parts flying in
+  // skip the frame that brings it and go on in the one after, from where their clocks have got to.
+  // A frame's tasks after its paint (the timeout) end the hold.
+  let held = 0;
+  function holdMotion() {
+    const at = ++held;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (held === at) held = 0;
+      }),
+    );
+  }
   const rectOf = (el) => Object.fromEntries(TWEEN.map((a) => [a, Number(el.getAttribute(a))]));
   const setRect = (el, r) => TWEEN.forEach((a) => el.setAttribute(a, String(r[a])));
   function tweenTo(el, from, to, delay) {
@@ -595,6 +782,10 @@ export function createBench(root, { onAction = () => {} } = {}) {
     if (!tweenFrame) tweenFrame = requestAnimationFrame(stepTweens);
   }
   function stepTweens(now) {
+    if (held) {
+      tweenFrame = requestAnimationFrame(stepTweens);
+      return;
+    }
     tweens = tweens.filter((t) => {
       const u = Math.min(1, Math.max(0, (now - t.start) / 650));
       const e = 1 - Math.pow(1 - u, 3);
@@ -616,8 +807,11 @@ export function createBench(root, { onAction = () => {} } = {}) {
     });
   }
 
-  /** Update a part in place when only attributes changed; otherwise replace its contents. */
-  function morph(a, b) {
+  /**
+   * Update a part in place when only attributes changed; otherwise replace its contents. `still`:
+   * fills take their new geometry at once (a redraw at a new fit), not a tween.
+   */
+  function morph(a, b, still = false) {
     const ac = [...a.childNodes];
     const bc = [...b.childNodes];
     if (ac.length !== bc.length || ac.some((n, i) => n.nodeName !== bc[i].nodeName)) {
@@ -633,22 +827,28 @@ export function createBench(root, { onAction = () => {} } = {}) {
       if (n.hasAttribute('data-tween')) {
         const from = rectOf(n);
         const to = rectOf(m);
-        if (TWEEN.some((k) => from[k] !== to[k]))
+        if (still) {
+          tweens = tweens.filter((t) => t.el !== n);
+          setRect(n, to);
+        } else if (TWEEN.some((k) => from[k] !== to[k]))
           tweenTo(n, from, to, Number(n.dataset.i ?? 0) * 18);
         return;
       }
       for (const { name, value } of [...m.attributes])
         if (n.getAttribute(name) !== value) n.setAttribute(name, value);
       for (const { name } of [...n.attributes]) if (!m.hasAttribute(name)) n.removeAttribute(name);
-      morph(n, m);
+      morph(n, m, still);
     });
   }
 
   // ---------- parts ----------
+  // Parts given their start state in this draw: swapIn commits it once for all of them (one style
+  // flush), so their transitions run from there.
+  const entered = [];
   function enter(g, delay) {
     if (still.matches) return;
     g.classList.add('entering');
-    g.getBoundingClientRect();
+    entered.push(g);
     setTimeout(() => g.classList.remove('entering'), delay);
   }
 
@@ -737,7 +937,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
       return u;
     };
     const frameAt = (now) => {
-      if (step(now) < 1) requestAnimationFrame(frameAt);
+      if (held || step(now) < 1) requestAnimationFrame(frameAt);
       else {
         g.removeAttribute('transform');
         g.style.opacity = '';
@@ -971,6 +1171,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
   /** Keyed bay buttons, lowest first, for the slots that are relevant now. */
   function drawBays(c, bays) {
     const keep = new Set();
+    const acts = [];
     let before = null;
     for (const bay of bays) {
       const slot = bay.dep ? 'model' : bay.always ? bay.slots[0] : slotOfBay(bay, c);
@@ -981,8 +1182,6 @@ export function createBench(root, { onAction = () => {} } = {}) {
       if (!g) {
         g = document.createElementNS(NS, 'g');
         g.classList.add('bench-bay');
-        g.setAttribute('role', 'button');
-        g.setAttribute('tabindex', '0');
         g.innerHTML =
           '<path class="bay-hit"/><path class="bay-edge"/><path class="bay-mark iso-line"/>';
         bayNodes.set(bay.id, g);
@@ -1002,20 +1201,36 @@ export function createBench(root, { onAction = () => {} } = {}) {
       else delete g.dataset.route;
       const which = bay.unit != null ? ` (${memoryOf(c)?.units?.[bay.unit]?.label ?? ''})` : '';
       const dep = bay.dep ? mixOf(c)?.find((d) => d.key === bay.dep) : null;
-      g.setAttribute(
-        'aria-label',
-        dep
-          ? `${deploymentName(dep)}${dep.resident === false ? ', swapped out' : ''}: change`
-          : bay.route
-            ? `${sceneFacts(bay.route, c).title}: ${filled ? 'change' : 'choose'}`
-            : (bay.label ??
-              (filled
-                ? `${label}: ${valueOf(c, slot)}, change${which}`
-                : `${label}: choose${which}`)),
-      );
+      // A button only where its target is large enough to tap (not in keys mode).
+      if (keysMode) {
+        g.removeAttribute('role');
+        g.removeAttribute('tabindex');
+        g.removeAttribute('aria-label');
+      } else {
+        g.setAttribute('role', 'button');
+        g.setAttribute('tabindex', '0');
+        g.setAttribute(
+          'aria-label',
+          dep
+            ? `${deploymentName(dep)}${dep.resident === false ? ', swapped out' : ''}: change`
+            : bay.route
+              ? `${sceneFacts(bay.route, c).title}: ${filled ? 'change' : 'choose'}`
+              : (bay.label ??
+                (filled
+                  ? `${label}: ${valueOf(c, slot)}, change${which}`
+                  : `${label}: choose${which}`)),
+        );
+      }
       g.querySelector('.bay-hit').setAttribute('d', bay.d);
       g.querySelector('.bay-edge').setAttribute('d', bay.d);
       g.querySelector('.bay-mark').setAttribute('d', bay.mark ?? '');
+      // What only this bay offers (a step not answered yet: add another GPU, what it is for).
+      if (!filled)
+        acts.push({
+          slot,
+          action: `focus:${slot}${bay.dep ? `@${bay.dep}` : ''}`,
+          label: bay.route ? sceneFacts(bay.route, c).title : (bay.label ?? label),
+        });
     }
     for (const [id, g] of bayNodes) {
       if (keep.has(id)) continue;
@@ -1024,36 +1239,55 @@ export function createBench(root, { onAction = () => {} } = {}) {
       bayNodes.delete(id);
     }
     if (tipBay) showTip(tipBay);
+    figActs = keysMode ? acts : [];
   }
 
   // ---------- update ----------
+  /** Draw the build for context `c` now (a re-fit draws it again at once, `instant`). */
+  function update(c, opts) {
+    swapIn(c, buildBench(c, { purposeLabel: purposeLabel(c), region, azimuth, px }), opts);
+  }
   /**
-   * Draw the build for context `c`. `from` maps a slot to the screen rect of the option just
-   * picked for it: that step's new part flies in from there.
+   * Put a figure built for context `c` (buildBench's parts, shuttles and bays) on the bench.
+   * `from` maps a slot to the screen rect of the option just picked for it: that step's new part
+   * flies in from there. The parts in `redrawn` were drawn before the bench was fitted again:
+   * they take their new shape in place, without a tween.
    */
-  function update(c, { from = null, instant = false } = {}) {
+  function swapIn(c, built, { from = null, instant = false, redrawn = null } = {}) {
     lastContext = c;
     const values = c.values;
+    // The answers this draw brings (the hero's label): first those decided now for the first time,
+    // then those changed (a model swapped around a new answer), each in step order.
+    let given = [];
     if (previous) {
-      const changed = ACCENT_ORDER.filter(
-        (s) => String(values[s] ?? '') !== String(previous[s] ?? ''),
-      );
+      const was = previous;
+      const changed = ACCENT_ORDER.filter((s) => String(values[s] ?? '') !== String(was[s] ?? ''));
       const added = changed.filter((s) => values[s] != null && values[s] !== false);
       // Several steps can be decided in one turn (an engine picked for you): light the first.
       if (changed.length) accent = added[0] ?? '';
+      const news = SLOTS.filter(
+        (s) => decided(c, s.id) && String(values[s.id]) !== String(was[s.id] ?? ''),
+      ).map((s) => s.id);
+      given = [...news.filter((id) => was[id] == null), ...news.filter((id) => was[id] != null)];
     }
     previous = { ...values };
     svg.dataset.accent = accent;
 
     const before0 = projectionFor(region, extra, azimuth);
-    const {
-      parts,
-      shuttles: tracks,
-      bays,
-      extra: grown,
-    } = buildBench(c, { purposeLabel: purposeLabel(c), region, azimuth });
+    const { parts, shuttles: tracks, bays, extra: grown } = built;
+    const words = calloutKeys();
+    keysMode = words != null;
+    plate.classList.toggle('has-keys', keysMode);
+    zoomBtn.hidden = !keysMode || wide.matches;
+    const html = (words ?? []).map((t) => `<li>${esc(t)}</li>`).join('');
+    if (html !== keysHtml) {
+      keysHtml = html;
+      keysEl.innerHTML = html;
+      keysEl.hidden = !html;
+    }
     // Nothing stands on the bench yet: only the plate and the blank purpose plate (the opening).
     bare = parts.every((p) => p.key === 'bench' || p.key === 'purpose:-');
+    if (bare) zoomBtn.hidden = true;
     // The bench grew or shrank (cards or machines added or taken away): glide to the new fit,
     // once the parts that left have lifted out.
     const refit = grown !== extra && !instant;
@@ -1074,6 +1308,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
     let before = null;
     let entering = 0;
     let flown = 0;
+    let landed = 0; // ms until the last new part stands in place
     for (const part of parts) {
       let g = nodes.get(part.key);
       if (!g) {
@@ -1095,16 +1330,20 @@ export function createBench(root, { onAction = () => {} } = {}) {
         const flight = !instant && !still.matches && rect ? flyIn(g, rect, flown++ * 90) : 0;
         if (!flight && !instant && part.key !== 'bench') enter(g, delay);
         if (!instant) fillIn(g, flight ? flight + 120 : delay + 260);
+        if (part.key !== 'bench') landed = Math.max(landed, flight || delay);
       } else if (sources.get(part.key) !== part.svg) {
         sources.set(part.key, part.svg);
         const next = document.createElementNS(NS, 'g');
         next.innerHTML = part.svg;
-        morph(g, next);
+        morph(g, next, instant || Boolean(redrawn?.has(part.key)));
         if (g.previousSibling !== before && before) layer.insertBefore(g, before.nextSibling);
       }
       before = g;
     }
     setShuttles(tracks, instant ? -1 : 60 + entering * 90);
+    // The entering parts' start state, committed once for all of them (enter()).
+    if (entered.length) void getComputedStyle(entered[0]).opacity;
+    entered.length = 0;
     drawBays(c, bays);
 
     const open = frontier(c).map((s) => s.label);
@@ -1116,10 +1355,95 @@ export function createBench(root, { onAction = () => {} } = {}) {
       .filter(Boolean);
     desc.textContent = describeBench(c, open, said);
     if (focusSlot) focusOn(focusSlot, !instant);
+    placeFig();
+    // The step just picked on screen (`from`) names it first.
+    const picked = Object.keys(from ?? {}).filter((id) => decided(c, id));
+    if (!instant && entering && !bare) heroAfter(landed, c, [...picked, ...given]);
+  }
+
+  // ---------- a new build, drawn in slices ----------
+  // The figure for a new context is built a part at a time (build.js buildBenchInSlices), each
+  // slice a short task of its own, and swapped in once whole: input and frames run between the
+  // slices. A newer context replaces the one being built. Background priority: the next clicks'
+  // speculation goes first (app.js postTask), and a click that comes first replaces the build.
+  const SLICE_MS = 8;
+  const nextSlice = (fn) =>
+    globalThis.scheduler?.postTask
+      ? scheduler.postTask(fn, { priority: 'background' })
+      : setTimeout(fn);
+  let job = null; // { c, opts: { from, done, instant }, steps, redraw }
+  function draw(c, opts) {
+    const idle = !job;
+    // A bench fitted again meanwhile still owes its parts a redraw at the new fit.
+    job = { c, opts, steps: null, redraw: job?.redraw ?? false };
+    if (idle) nextSlice(slice);
+  }
+  function slice() {
+    const j = job;
+    if (!j) return;
+    const end = performance.now() + SLICE_MS;
+    if (!j.steps) {
+      // The frame changed size and its re-fit waits for a frame (phones: the figure steps down
+      // for a result): fit it first, so the figure is built once, at its size.
+      if (measuring) {
+        cancelAnimationFrame(measuring);
+        measuring = 0;
+        if (measure(true)) j.redraw = true;
+      }
+      j.steps = buildBenchInSlices(j.c, { purposeLabel: purposeLabel(j.c), region, azimuth, px });
+    }
+    let step;
+    do step = j.steps.next();
+    while (!step.done && performance.now() < end);
+    if (!step.done) {
+      nextSlice(slice);
+      return;
+    }
+    job = null;
+    const redrawn = j.redraw ? new Set(nodes.keys()) : null;
+    swapIn(j.c, step.value, { from: j.opts.from, instant: j.opts.instant, redrawn });
+    schedule();
+    j.opts.done?.();
+  }
+  /** Take every part off the bench; the shuttles keep their places on their laps. */
+  function clearParts() {
+    for (const r of runners.values()) for (const c of r.cars) c.el.remove();
+    for (const g of nodes.values()) g.remove();
+    nodes.clear();
+    sources.clear();
+  }
+
+  /**
+   * Wide screens: "Fig. 1 · Your build" stands at the drawing's top-left corner (the parts' box
+   * at rest, without any glide), not at a fixed place in the frame. Stacked, bench.css places it.
+   */
+  let figAt = '';
+  function placeFig() {
+    if (!wide.matches || !nodes.size) {
+      if (figAt) figCorner.style.cssText = figAt = '';
+      return;
+    }
+    let x0 = Infinity;
+    let y0 = Infinity;
+    for (const g of nodes.values()) {
+      if (g.dataset.key === 'callouts') continue;
+      const b = g.getBBox();
+      if (!b.width) continue;
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+    }
+    const m = svg.getScreenCTM();
+    if (!m || x0 === Infinity) return;
+    const p = plate.getBoundingClientRect();
+    const left = Math.max(18, Math.round(m.a * x0 + m.e - p.left));
+    const top = Math.max(12, Math.round(m.d * y0 + m.f - p.top) - 28);
+    const css = `left:${left}px;top:${top}px;transform:none`;
+    if (css !== figAt) figCorner.style.cssText = figAt = css;
   }
 
   // ---------- layout: the frame follows the playground, the bench makes room for the rail ----------
   let shift = 0;
+  let shiftUntil = 0; // when the glide or turn under way ends (hero waits for it)
   const matrix = (m) => `matrix(${m.map((n) => Math.round(n * 1000) / 1000).join(' ')})`;
   /** a ∘ b for SVG matrices [a b c d e f]. */
   const mul = (a, b) => [
@@ -1162,7 +1486,9 @@ export function createBench(root, { onAction = () => {} } = {}) {
     const tx = newP.origin[0] - s * oldP.origin[0];
     const ty = newP.origin[1] - s * oldP.origin[1];
     const start = Math.max(performance.now(), leavingUntil);
+    shiftUntil = start + 600;
     cancelAnimationFrame(shift);
+    for (const g of camera.querySelectorAll(':scope > .bench-ghost')) g.remove();
     world.style.opacity = '';
     const step = () => {
       const now = performance.now();
@@ -1198,6 +1524,7 @@ export function createBench(root, { onAction = () => {} } = {}) {
     const out = mapBox(oldBox, newBox);
     const back = mapBox(newBox, oldBox);
     const start = performance.now();
+    shiftUntil = start + 700;
     cancelAnimationFrame(shift);
     const step = () => {
       const now = performance.now();
@@ -1266,8 +1593,12 @@ export function createBench(root, { onAction = () => {} } = {}) {
     return best ? { region: best.region, azimuth: best.azimuth } : normal;
   }
 
-  /** Re-fit the drawing to its region: redraw every part at once, without entrances. */
-  function measure() {
+  /**
+   * Re-fit the drawing to its region: redraw every part at once, without entrances. `fold`: a
+   * build is about to be drawn (slice()), and a new size only takes the new fit; that build
+   * draws the parts again. True when the fit changed.
+   */
+  function measure(fold = false) {
     let height = HEIGHT;
     let fit = WIDTH;
     if (wide.matches && view.clientWidth > 0 && view.clientHeight > 0) {
@@ -1277,10 +1608,19 @@ export function createBench(root, { onAction = () => {} } = {}) {
       const free = rail ? (view.clientWidth - rail - RAIL_GAP) / view.clientWidth : 1;
       fit = Math.round(WIDTH * Math.max(0.45, Math.min(1, free)));
     }
-    const reshaped = height !== frameH;
+    // Screen px per frame unit (the svg meets its viewBox): callouts are sized from it.
+    const w = view.clientWidth;
+    const scale =
+      w > 0
+        ? Math.round((Math.min(w / WIDTH, (view.clientHeight || Infinity) / height) || 0) * 100) /
+          100
+        : 0;
+    const reshaped = height !== frameH || scale !== px;
     frameH = height;
     fitW = fit;
-    if (reshaped) svg.setAttribute('viewBox', `0 0 ${WIDTH} ${frameH}`);
+    px = scale;
+    if (height !== svg.viewBox.baseVal.height)
+      svg.setAttribute('viewBox', `0 0 ${WIDTH} ${frameH}`);
     const next = chooseView();
     const r = next.region;
     if (
@@ -1291,7 +1631,26 @@ export function createBench(root, { onAction = () => {} } = {}) {
       r.w === region.w &&
       r.h === region.h
     )
-      return;
+      return false;
+    // The build about to be drawn draws every part again at this size.
+    if (fold && reshaped) {
+      region = r;
+      azimuth = next.azimuth;
+      return true;
+    }
+    // Stacked screens (the frame keeps its height; phones: the figure steps down for a result,
+    // its callouts take the new scale): the parts drawn stay until the figure at the new fit
+    // replaces them, built in slices once the page has painted, the parts that come out the same
+    // left as they are. A click's own build, when it comes first, takes the new fit (draw()).
+    if (reshaped && !wide.matches && lastContext && !job) {
+      region = r;
+      azimuth = next.azimuth;
+      job = { c: lastContext, opts: { instant: true }, steps: null, redraw: true };
+      nextSlice(slice);
+      return true;
+    }
+    // A turn cut short by this one leaves its still copy behind: it goes before the next starts.
+    for (const g of camera.querySelectorAll(':scope > .bench-ghost')) g.remove();
     const oldP = projectionFor(region, extra, azimuth);
     const animate = !reshaped && lastContext && !still.matches;
     const turned = next.azimuth !== azimuth;
@@ -1307,21 +1666,24 @@ export function createBench(root, { onAction = () => {} } = {}) {
     region = r;
     azimuth = next.azimuth;
     // Keep the shuttles (and their places on the lap): the redraw below re-seats and redraws them.
-    for (const r of runners.values()) for (const c of r.cars) c.el.remove();
-    for (const g of nodes.values()) g.remove();
-    nodes.clear();
-    sources.clear();
+    clearParts();
     if (lastContext) update(lastContext, { instant: true });
+    // A build under way was for the old fit: it starts again at this one.
+    if (job) job.steps = null;
     if (ghost) turnInto(ghost, oldBox);
     else if (animate) glide(oldP, projectionFor(region, extra, azimuth));
     if (focusSlot) focusOn(focusSlot, animate);
+    return true;
   }
   let measuring = 0;
   const schedule = () => {
     if (!measuring)
       measuring = requestAnimationFrame(() => {
         measuring = 0;
-        measure();
+        // A build under way takes a new size itself: it starts again at that fit (slice()).
+        if (job && measure(true)) Object.assign(job, { steps: null, redraw: true });
+        else if (!job) measure();
+        placeFig();
       });
   };
   new ResizeObserver(schedule).observe(view);
@@ -1483,6 +1845,12 @@ export function createBench(root, { onAction = () => {} } = {}) {
   return {
     /** True while nothing but the empty plate is drawn: the opening. */
     bare: () => bare,
+    holdMotion,
+    /**
+     * What only a bay of the figure offers while its bays are not buttons (keys mode, phones):
+     * [{ slot, action, label }] for each step the figure shows but nothing answered yet.
+     */
+    actions: () => figActs,
     outline,
     /** Where the bench stands: its fit region as a viewport rect (null before layout). */
     area() {
@@ -1492,9 +1860,9 @@ export function createBench(root, { onAction = () => {} } = {}) {
       const b = new DOMPoint(region.x + region.w, region.y + region.h).matrixTransform(m);
       return new DOMRect(a.x, a.y, b.x - a.x, b.y - a.y);
     },
+    /** Draw the build for context `c`, in slices; `from` as swapIn's; `done` once it is drawn. */
     update(c, opts = {}) {
-      update(c, { from: opts.from ?? null });
-      schedule();
+      draw(c, { from: opts.from ?? null, done: opts.done });
     },
     /**
      * Keep the bench clear of these screen rectangles (viewport DOMRects: a panel over the page).

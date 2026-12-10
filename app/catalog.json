@@ -6,6 +6,7 @@
       "name": "Qwen models",
       "spoken": "Qwen models",
       "describe": "Qwen, or a Qwen model",
+      "maker": "Alibaba",
       "example": "the new Qwen model"
     },
     {
@@ -13,6 +14,7 @@
       "name": "OpenAI models",
       "spoken": "OpenAI models",
       "describe": "gpt-oss, OpenAI's open-weight models, or an OpenAI model",
+      "maker": "OpenAI",
       "example": "the big OpenAI model"
     },
     {
@@ -20,6 +22,7 @@
       "name": "Gemma models",
       "spoken": "Gemma models",
       "describe": "Gemma, Google's Gemma, or a Gemma model",
+      "maker": "Google",
       "example": "the new Gemma model"
     },
     {
@@ -27,6 +30,7 @@
       "name": "Llama models",
       "spoken": "Llama models",
       "describe": "Llama, Meta's Llama, or a Llama model",
+      "maker": "Meta",
       "example": "the new Llama model"
     },
     {
@@ -34,6 +38,7 @@
       "name": "Mistral models",
       "spoken": "Mistral models",
       "describe": "Mistral, Mistral AI's models, or a Mistral model",
+      "maker": "Mistral AI",
       "example": "the new Mistral model"
     },
     {
@@ -41,6 +46,7 @@
       "name": "Phi models",
       "spoken": "Phi models",
       "describe": "Phi, Microsoft's Phi, or a Phi model",
+      "maker": "Microsoft",
       "example": "the Phi model"
     },
     {
@@ -48,6 +54,7 @@
       "name": "DeepSeek models",
       "spoken": "DeepSeek models",
       "describe": "DeepSeek, or a DeepSeek model",
+      "maker": "DeepSeek",
       "example": "the new DeepSeek model"
     },
     {
@@ -55,6 +62,7 @@
       "name": "Inkling models",
       "spoken": "Inkling models",
       "describe": "Inkling, Thinking Machines' Inkling, or a Thinking Machines model",
+      "maker": "Thinking Machines",
       "example": "the new Inkling model"
     },
     {
@@ -62,6 +70,7 @@
       "name": "GLM models",
       "spoken": "GLM models",
       "describe": "GLM, Z.ai's or Zhipu's GLM, or a GLM model",
+      "maker": "Z.ai",
       "example": "the new GLM model"
     },
     {
@@ -69,6 +78,7 @@
       "name": "Nemotron models",
       "spoken": "Nemotron models",
       "describe": "Nemotron, NVIDIA's Nemotron, or an NVIDIA model",
+      "maker": "NVIDIA",
       "example": "the new Nemotron model"
     },
     {
@@ -76,6 +86,7 @@
       "name": "Ornith models",
       "spoken": "Ornith models",
       "describe": "Ornith, or an Ornith model",
+      "maker": "Ornith",
       "example": "the Ornith model"
     },
     {
@@ -83,6 +94,7 @@
       "name": "MiniMax models",
       "spoken": "MiniMax models",
       "describe": "MiniMax, or a MiniMax model",
+      "maker": "MiniMax",
       "example": "the new MiniMax model"
     },
     {
@@ -90,6 +102,7 @@
       "name": "Kimi models",
       "spoken": "Kimi models",
       "describe": "Kimi, Moonshot's Kimi, or a Kimi model",
+      "maker": "Moonshot AI",
       "example": "the new Kimi model"
     },
     {
@@ -97,6 +110,7 @@
       "name": "Amazon models",
       "spoken": "Amazon models",
       "describe": "Ergo, Amazon's open-weight model, or an Amazon model",
+      "maker": "Amazon",
       "example": "the Amazon model"
     },
     {
@@ -104,6 +118,7 @@
       "name": "Granite models",
       "spoken": "Granite models",
       "describe": "Granite, IBM's Granite, or an IBM model",
+      "maker": "IBM",
       "example": "the new Granite model"
     },
     {
@@ -111,6 +126,7 @@
       "name": "Liquid models",
       "spoken": "Liquid models",
       "describe": "LFM, Liquid AI's models, or a Liquid model",
+      "maker": "Liquid AI",
       "example": "the small Liquid model"
     }
   ],
@@ -1541,6 +1557,7 @@
       "created": "2026-03-02",
       "params": "8.0 B",
       "paramsB": 8,
+      "lookupParamsB": 3.5,
       "activeParamsB": 4.5,
       "activeSource": "card",
       "paramsSpoken": "8 billion",
@@ -1641,6 +1658,7 @@
       "created": "2026-03-02",
       "params": "5.1 B",
       "paramsB": 5.1,
+      "lookupParamsB": 2.8,
       "activeParamsB": 2.3,
       "activeSource": "card",
       "paramsSpoken": "5.1 billion",
@@ -2329,6 +2347,7 @@
       "created": "2026-12-03",
       "params": "56.8 B",
       "paramsB": 56.8,
+      "lookupParamsB": 20,
       "activeParamsB": 3,
       "activeSource": "card",
       "experts": { "total": 256, "active": 8 },
@@ -2944,6 +2963,7 @@
           "gb": 24.08,
           "repo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB",
           "format": "safetensors",
+          "backends": ["CUDA"],
           "note": "NVIDIA's 2-bit quantization-aware build, sized for 24 GB at 128K context"
         },
         {
@@ -3879,6 +3899,9 @@
       "vramGb": 32,
       "ramConfigurable": true,
       "gpuBandwidthGBs": 1792,
+      "gpuBandwidthSource": "https://www.nvidia.com/en-us/geforce/graphics-cards/compare/",
+      "gpuBandwidthNote": "NVIDIA GeForce compare page, RTX 5090 column: Memory Bandwidth 1792 GB/sec",
+      "gpuBandwidthChecked": "2026-12-07",
       "backends": ["CUDA"],
       "backend": "CUDA",
       "cpu": "16-core CPU (demo default)",
@@ -3904,6 +3927,7 @@
         "usd": 1999,
         "scope": "gpu",
         "basis": "NVIDIA launch price, graphics card only",
+        "kind": "maker",
         "date": "2025-01-06",
         "source": "https://nvidianews.nvidia.com/news/nvidia-blackwell-geforce-rtx-50-series-opens-new-world-of-ai-computer-graphics"
       },
@@ -4050,6 +4074,7 @@
         "usd": 1599,
         "scope": "gpu",
         "basis": "NVIDIA launch price, graphics card only",
+        "kind": "maker",
         "date": "2022-09-20",
         "source": "https://nvidianews.nvidia.com/news/nvidia-delivers-quantum-leap-in-performance-introduces-new-era-of-neural-rendering-with-geforce-rtx-40-series"
       },
@@ -4104,6 +4129,7 @@
         "usd": 999,
         "scope": "gpu",
         "basis": "NVIDIA launch price, graphics card only",
+        "kind": "maker",
         "date": "2025-01-06",
         "source": "https://nvidianews.nvidia.com/news/nvidia-blackwell-geforce-rtx-50-series-opens-new-world-of-ai-computer-graphics"
       },
@@ -4158,6 +4184,7 @@
         "usd": 749,
         "scope": "gpu",
         "basis": "NVIDIA launch price, graphics card only",
+        "kind": "maker",
         "date": "2025-01-06",
         "source": "https://www.nvidia.com/en-us/geforce/news/rtx-50-series-graphics-cards-gpu-laptop-announcements/"
       },
@@ -4388,6 +4415,7 @@
         "usd": 549,
         "scope": "gpu",
         "basis": "NVIDIA launch price, graphics card only",
+        "kind": "maker",
         "date": "2025-01-06",
         "source": "https://www.nvidia.com/en-us/geforce/news/rtx-50-series-graphics-cards-gpu-laptop-announcements/"
       },
@@ -4444,7 +4472,8 @@
       "price": {
         "usd": 429,
         "scope": "gpu",
-        "basis": "NVIDIA launch price, 16 GB card ($379 for 8 GB), available from April 16, 2025",
+        "basis": "NVIDIA launch price, 16 GB card ($379 for 8 GB)",
+        "kind": "maker",
         "date": "2025-04-16",
         "source": "https://nvidianews.nvidia.com/news/nvidia-blackwell-geforce-rtx-arrives-for-every-gamer-starting-at-299"
       },
@@ -4491,7 +4520,8 @@
       "price": {
         "usd": 599,
         "scope": "gpu",
-        "basis": "AMD launch price (SEP), graphics card only",
+        "basis": "AMD launch price (its suggested store price), graphics card only",
+        "kind": "maker",
         "date": "2025-02-28",
         "source": "https://www.amd.com/en/newsroom/press-releases/2025-2-28-amd-unveils-next-generation-amd-rdna-4-architectu.html"
       },
@@ -4542,6 +4572,7 @@
         "usd": 349,
         "scope": "gpu",
         "basis": "AMD launch price, 16 GB card ($299 for 8 GB)",
+        "kind": "maker",
         "date": "2025-05-20",
         "source": "https://www.amd.com/en/newsroom/press-releases/2025-5-20-amd-introduces-new-radeon-graphics-cards-and-ryzen.html"
       },
@@ -4591,6 +4622,7 @@
         "usd": 249,
         "scope": "gpu",
         "basis": "Intel recommended customer price",
+        "kind": "maker",
         "date": "2026-12-03",
         "source": "https://www.intel.com/content/www/us/en/products/sku/241598/intel-arc-b580-graphics/specifications.html"
       },
@@ -5101,6 +5133,126 @@
         "checked": "2026-12-03"
       },
       "checked": "2026-12-02"
+    },
+    {
+      "id": "rtxproserver2",
+      "speedClass": "nvidia-workstation",
+      "label": "Server · 2× RTX PRO 6000",
+      "short": "2-GPU RTX PRO server",
+      "spoken": "a server with two RTX PRO 6000 GPUs",
+      "word": "server",
+      "describe": "A rack server with two NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs (96 GB each), or \"2x RTX PRO 6000\" or \"a 2-GPU server\"",
+      "sub": "192 GB VRAM (2 × 96 GB)",
+      "icon": "gpu",
+      "drawing": "desktop",
+      "memory": "dedicated",
+      "vramGb": 96,
+      "gpusPerMachine": 2,
+      "ramConfigurable": false,
+      "gpuBandwidthGBs": 1597,
+      "backends": ["CUDA"],
+      "backend": "CUDA",
+      "cpu": "server CPUs (vendor's choice)",
+      "bandwidth": "1,597 GB/s per GPU",
+      "bandwidthSpoken": "about 1,600 gigabytes per second per GPU",
+      "pros": [
+        "192 GB of GPU memory across two GPUs",
+        "the 8-GPU server's GPU, for fewer users at once"
+      ],
+      "cons": ["needs rack power and cooling", "priced by the server maker, not NVIDIA"],
+      "sources": [
+        "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+        "https://store.supermicro.com/us_en/2u-gold-series-gpu-server-sys-212b-fnr-01-g2.html"
+      ],
+      "tflopsFp16": 500,
+      "tflopsFp16Note": "[assumption] NVIDIA's quick specs give FP16/BF16 Tensor 1 PFLOP per GPU without saying whether that includes sparsity; NVIDIA's other RTX PRO 6000 figures double with sparsity (Workstation Edition 503.8 dense, 1,007.6 sparse), so half is used as the dense rate",
+      "tflopsFp16Source": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+      "power": {
+        "watts": 600,
+        "scope": "gpu",
+        "platform": "serverPlatformW",
+        "note": "Maximum power per GPU, up to 600 W (configurable)",
+        "source": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
+      },
+      "price": {
+        "usd": null,
+        "status": "not_public",
+        "scope": "system",
+        "basis": "not public: servers are built and priced by NVIDIA's partners",
+        "date": "2026-12-02",
+        "source": "https://www.nvidia.com/en-us/data-center/products/rtx-pro-server/"
+      },
+      "scaleOut": {
+        "unit": "machine"
+      },
+      "gpuLink": {
+        "gen": 5,
+        "lanes": 16,
+        "source": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-family/",
+        "note": "series table 'Graphics Bus' PCIe 5.0 x16; the server's host board, CPUs, memory population and GPU switch topology are the vendor's choice and not in the catalog",
+        "checked": "2026-12-03"
+      },
+      "checked": "2026-12-08"
+    },
+    {
+      "id": "rtxproserver4",
+      "speedClass": "nvidia-workstation",
+      "label": "Server · 4× RTX PRO 6000",
+      "short": "4-GPU RTX PRO server",
+      "spoken": "a server with four RTX PRO 6000 GPUs",
+      "word": "server",
+      "describe": "A rack server with four NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs (96 GB each), or \"4x RTX PRO 6000\" or \"a 4-GPU server\"",
+      "sub": "384 GB VRAM (4 × 96 GB)",
+      "icon": "gpu",
+      "drawing": "desktop",
+      "memory": "dedicated",
+      "vramGb": 96,
+      "gpusPerMachine": 4,
+      "ramConfigurable": false,
+      "gpuBandwidthGBs": 1597,
+      "backends": ["CUDA"],
+      "backend": "CUDA",
+      "cpu": "server CPUs (vendor's choice)",
+      "bandwidth": "1,597 GB/s per GPU",
+      "bandwidthSpoken": "about 1,600 gigabytes per second per GPU",
+      "pros": [
+        "384 GB of GPU memory across four GPUs",
+        "the 8-GPU server's GPU, for fewer users at once"
+      ],
+      "cons": ["needs rack power and cooling", "priced by the server maker, not NVIDIA"],
+      "sources": [
+        "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+        "https://store.supermicro.com/us_en/4u-gpu-ai-gold-series-gpu-server-sys-422ga-nrt-01-g2.html"
+      ],
+      "tflopsFp16": 500,
+      "tflopsFp16Note": "[assumption] NVIDIA's quick specs give FP16/BF16 Tensor 1 PFLOP per GPU without saying whether that includes sparsity; NVIDIA's other RTX PRO 6000 figures double with sparsity (Workstation Edition 503.8 dense, 1,007.6 sparse), so half is used as the dense rate",
+      "tflopsFp16Source": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/",
+      "power": {
+        "watts": 600,
+        "scope": "gpu",
+        "platform": "serverPlatformW",
+        "note": "Maximum power per GPU, up to 600 W (configurable)",
+        "source": "https://www.nvidia.com/en-us/data-center/rtx-pro-6000-blackwell-server-edition/"
+      },
+      "price": {
+        "usd": null,
+        "status": "not_public",
+        "scope": "system",
+        "basis": "not public: servers are built and priced by NVIDIA's partners",
+        "date": "2026-12-02",
+        "source": "https://www.nvidia.com/en-us/data-center/products/rtx-pro-server/"
+      },
+      "scaleOut": {
+        "unit": "machine"
+      },
+      "gpuLink": {
+        "gen": 5,
+        "lanes": 16,
+        "source": "https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000-family/",
+        "note": "series table 'Graphics Bus' PCIe 5.0 x16; the server's host board, CPUs, memory population and GPU switch topology are the vendor's choice and not in the catalog",
+        "checked": "2026-12-03"
+      },
+      "checked": "2026-12-08"
     },
     {
       "id": "hgxh200",
@@ -6089,6 +6241,9 @@
   ],
   "ram": [
     {
+      "gb": 16
+    },
+    {
       "gb": 32
     },
     {
@@ -6184,9 +6339,30 @@
       "describe": "llama.cpp, \"llama c p p\", or \"the llama server\": the C++ engine that runs GGUF files on almost any GPU or CPU",
       "formats": ["gguf"],
       "backends": ["CUDA", "Metal", "Vulkan", "ROCm", "SYCL", "CPU"],
+      "runtimes": [
+        {
+          "formats": ["gguf"],
+          "backends": ["CUDA", "Metal", "Vulkan", "ROCm", "SYCL", "CPU"],
+          "versions": "all",
+          "source": "https://github.com/ggml-org/llama.cpp",
+          "checked": "2026-12-08",
+          "note": "its README runs GGUF models from Hugging Face (llama cli -hf, llama serve -hf); GGUF is llama.cpp's own format"
+        }
+      ],
       "backendsNote": "AMD GPUs through HIP (ROCm) or Vulkan; Intel GPUs through Vulkan or SYCL (oneAPI; Arc B580 verified in the SYCL docs); OpenVINO is not modelled",
       "api": "openai",
-      "chatUi": true,
+      "port": {
+        "default": 9931,
+        "setting": "--port PORT (default: 9931)",
+        "source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+        "checked": "2026-12-07"
+      },
+      "chat": {
+        "kind": "web",
+        "how": "llama-server serves Llama Chat, its built-in chat app, in your browser at http://localhost:9931",
+        "source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+        "checked": "2026-12-07"
+      },
       "pros": [
         "runs on almost any GPU or CPU",
         "can keep part of a model in system RAM",
@@ -6439,10 +6615,26 @@
       "server": "ollama serve",
       "spoken": "Ollama",
       "describe": "Ollama, \"oh llama\": the one-command model runner with its own model library and desktop chat app",
-      "formats": ["gguf", "safetensors"],
+      "formats": ["gguf"],
       "backends": ["CUDA", "Metal", "ROCm", "Vulkan"],
+      "runtimes": [
+        {
+          "formats": ["gguf"],
+          "backends": ["CUDA", "Metal", "ROCm", "Vulkan"],
+          "versions": "all",
+          "source": "https://docs.ollama.com/import",
+          "checked": "2026-12-08",
+          "note": "Importing a GGUF model: FROM a .gguf file (or every shard of a split one), then ollama create. The page imports a Safetensors folder too but names no pre-quantized safetensors scheme (NVFP4, FP8, MXFP4), so only GGUF versions are offered with Ollama"
+        }
+      ],
       "api": "openai",
-      "chatUi": true,
+      "chat": {
+        "kind": "desktop",
+        "platforms": ["macOS", "Windows"],
+        "how": "the Ollama app on macOS and Windows has a chat window; ollama serve has no web chat, so on Linux you chat in a terminal with ollama run",
+        "source": "https://ollama.com/blog/new-app",
+        "checked": "2026-12-07"
+      },
       "pros": [
         "one command downloads and runs a model",
         "has its own model library",
@@ -6591,8 +6783,23 @@
       "describe": "MLX or mlx-lm, \"M L X\": Apple's machine learning framework for Apple silicon Macs, runs MLX-format models",
       "formats": ["mlx"],
       "backends": ["Metal"],
+      "runtimes": [
+        {
+          "formats": ["mlx"],
+          "backends": ["Metal"],
+          "versions": "all",
+          "source": "https://github.com/ml-explore/mlx-lm",
+          "checked": "2026-12-08",
+          "note": "runs MLX-format models from the Hugging Face Hub on Apple silicon"
+        }
+      ],
       "api": "openai",
-      "chatUi": false,
+      "chat": {
+        "kind": "none",
+        "how": "it has no chat window: you chat in a terminal with mlx_lm.chat",
+        "source": "https://github.com/ml-explore/mlx-lm",
+        "checked": "2026-12-07"
+      },
       "pros": [
         "made for Apple silicon Macs",
         "uses the Mac's unified memory directly",
@@ -6701,11 +6908,66 @@
       "name": "vLLM",
       "server": "vllm serve",
       "spoken": "vLLM",
-      "describe": "vLLM, \"v L L M\": the high-throughput serving engine for NVIDIA and AMD GPUs, runs the original safetensors releases (FP8, MXFP4, NVFP4); GGUF support is experimental",
+      "describe": "vLLM, \"v L L M\": the high-throughput serving engine for NVIDIA and AMD GPUs, runs safetensors releases (16-bit, FP8, MXFP4, NVFP4); GGUF support is experimental",
       "formats": ["safetensors", "gguf"],
       "backends": ["CUDA", "ROCm"],
+      "runtimes": [
+        {
+          "formats": ["safetensors"],
+          "backends": ["CUDA", "ROCm"],
+          "versions": ["BF16"],
+          "source": "https://docs.vllm.ai/en/latest/models/supported_models/",
+          "checked": "2026-12-08",
+          "note": "unquantized checkpoints of the listed architectures load in the dtype of their config"
+        },
+        {
+          "formats": ["safetensors"],
+          "backends": ["CUDA", "ROCm"],
+          "versions": ["FP8", "FP8+INT8", "FP8+FP4"],
+          "source": "https://docs.vllm.ai/en/latest/features/quantization/formats/",
+          "checked": "2026-12-08",
+          "note": "methods fp8, compressed-tensors and deepseek_v4_fp8 (CUDA, ROCm); vLLM reads quant_method from config.json, and these checkpoints declare fp8 or compressed-tensors"
+        },
+        {
+          "formats": ["safetensors"],
+          "backends": ["CUDA", "ROCm"],
+          "versions": ["NVFP4", "NVFP4+MXFP8"],
+          "source": "https://docs.vllm.ai/en/latest/features/quantization/modelopt/",
+          "checked": "2026-12-08",
+          "note": "ModelOpt NVFP4 checkpoints (modelopt_fp4) and per-layer mixed ones (modelopt_mixed); the catalog offers NVFP4 files on NVIDIA GPUs only (assumptions.artifactBackendsNote)"
+        },
+        {
+          "formats": ["safetensors"],
+          "backends": ["CUDA", "ROCm"],
+          "versions": ["MXFP4", "MXFP4 (QAT)", "MXFP8", "QAT (official)"],
+          "source": "https://docs.vllm.ai/en/latest/features/quantization/formats/",
+          "checked": "2026-12-08",
+          "note": "methods mxfp4, gpt_oss_mxfp4, mxfp8 and compressed-tensors (CUDA, ROCm); MiniMax's QAT checkpoint declares quant_method mxfp8"
+        },
+        {
+          "formats": ["safetensors"],
+          "backends": ["CUDA"],
+          "versions": ["IQ2 (QAT)"],
+          "source": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB",
+          "checked": "2026-12-08",
+          "note": "the model card's deployment line: vLLM (a nightly build) on NVIDIA Ampere, Hopper or Blackwell"
+        },
+        {
+          "formats": ["gguf"],
+          "backends": ["CUDA", "ROCm"],
+          "versions": "all",
+          "source": "https://docs.vllm.ai/en/latest/features/quantization/gguf/",
+          "checked": "2026-12-08",
+          "note": "highly experimental and under-optimized; needs the vllm-gguf-plugin"
+        }
+      ],
       "api": "openai",
-      "chatUi": false,
+      "chat": {
+        "kind": "none",
+        "how": "it has no chat window: vllm chat talks to the running server from a terminal",
+        "source": "https://docs.vllm.ai/en/latest/cli/chat.html",
+        "checked": "2026-12-07"
+      },
       "pros": [
         "very high throughput when serving many users",
         "runs the original safetensors releases",
@@ -6843,15 +7105,29 @@
       "runtimes": [
         {
           "formats": ["gguf"],
-          "backends": ["CUDA", "Metal", "Vulkan"]
+          "backends": ["CUDA", "Metal", "Vulkan"],
+          "versions": "all",
+          "source": "https://lmstudio.ai/docs/app",
+          "checked": "2026-12-08",
+          "note": "Run llama.cpp (GGUF) or MLX models"
         },
         {
           "formats": ["mlx"],
-          "backends": ["Metal"]
+          "backends": ["Metal"],
+          "versions": "all",
+          "source": "https://lmstudio.ai/docs/app",
+          "checked": "2026-12-08",
+          "note": "On Apple Silicon Macs, LM Studio also supports running LLMs using Apple's MLX"
         }
       ],
       "api": "openai",
-      "chatUi": true,
+      "chat": {
+        "kind": "desktop",
+        "platforms": ["macOS", "Windows", "Linux"],
+        "how": "the LM Studio app on macOS, Windows and Linux has a chat window; lms server start serves only the API, with no web chat",
+        "source": "https://lmstudio.ai/docs/app",
+        "checked": "2026-12-07"
+      },
       "pros": [
         "desktop chat app for Mac, Windows and Linux",
         "search and download models inside the app",
@@ -6917,8 +7193,18 @@
       "describe": "Google AI Edge Gallery, \"Edge Gallery\" or \"the Google AI app\": Google's free app that downloads Gemma models and runs them on the phone with LiteRT-LM",
       "formats": ["litertlm"],
       "backends": ["Android", "iOS"],
+      "runtimes": [
+        {
+          "formats": ["litertlm"],
+          "backends": ["Android", "iOS"],
+          "versions": "all",
+          "source": "https://github.com/google-ai-edge/gallery",
+          "checked": "2026-12-08",
+          "note": "runs models with LiteRT-LM; the models come from its own allowlist"
+        }
+      ],
       "api": null,
-      "chatUi": true,
+      "chat": { "kind": "app", "how": "you chat in the app itself" },
       "pros": [
         "free and open source (Apache-2.0), from Google",
         "runs offline once the model is downloaded",
@@ -7007,8 +7293,18 @@
       "describe": "PocketPal AI, \"Pocket Pal\": a free open-source phone app that runs any GGUF model from Hugging Face with llama.cpp",
       "formats": ["gguf"],
       "backends": ["Android", "iOS"],
+      "runtimes": [
+        {
+          "formats": ["gguf"],
+          "backends": ["Android", "iOS"],
+          "versions": "all",
+          "source": "https://github.com/a-ghorbani/pocketpal-ai",
+          "checked": "2026-12-08",
+          "note": "llama.cpp runs language models in the quantized GGUF format"
+        }
+      ],
       "api": null,
-      "chatUi": true,
+      "chat": { "kind": "app", "how": "you chat in the app itself" },
       "pros": [
         "free and open source (MIT)",
         "runs any GGUF model, offline after the download",
@@ -7091,8 +7387,18 @@
       "describe": "Locally AI by LM Studio, \"Locally\": LM Studio's free iPhone and iPad app that runs models from its own list with Apple MLX",
       "formats": ["mlx"],
       "backends": ["iOS"],
+      "runtimes": [
+        {
+          "formats": ["mlx"],
+          "backends": ["iOS"],
+          "versions": "all",
+          "source": "https://locallyai.app/",
+          "checked": "2026-12-08",
+          "note": "Powered by MLX, Apple's machine learning framework"
+        }
+      ],
       "api": null,
-      "chatUi": true,
+      "chat": { "kind": "app", "how": "you chat in the app itself" },
       "models": {
         "only": ["q3_4b"],
         "note": "runs the models in its own list (Llama 3.2, Gemma 2 and 3, Qwen 3 4B, DeepSeek); of the catalog's models only Qwen3 4B is on it",
@@ -7233,17 +7539,11 @@
     "kvBytesPerElement": 2,
     "reserveGb": 4,
     "defaultContextTokens": 32768,
-    "scaleOutGpu": {
-      "name": "RTX 5090",
-      "gb": 32
-    },
-    "rackGpu": {
-      "name": "96 GB GPUs",
-      "gb": 96
-    },
     "fullPrecisionBits": 16,
     "defaultMaxBits": 8,
     "defaultMaxBitsNote": "[assumption] the suggested best-quality version is the largest one of 8 bits or fewer that fits; full precision only when asked for. A 16-bit version reads twice the bytes per generated token of an 8-bit one, so it generates about half as fast, for little quality: Qwen reports its FP8 Qwen3.8-27B 'nearly identical' to the original (https://huggingface.co/Qwen/Qwen3.8-27B-FP8, checked 2026-12-03)",
+    "minDefaultBits": 4,
+    "minDefaultBitsNote": "[assumption] a version below 4 bits is never the default, nor a setups list's comparison version, while one of 4 bits or more fits: below 4 bits answers are noticeably weaker (phrasebook recipe.low_bits). A setups list compares every machine at one version (providers.js sharedBitsOf) and names the version on any row that differs",
     "systemRamBandwidthGBs": 89.6,
     "systemRamBandwidthNote": "[assumption] DDR5-5600 dual channel: 5600 MT/s × 8 bytes × 2 channels; used for system RAM only where a machine's host board and memory population are not in the catalog (catalog `hosts` gives the rest)",
     "hostDecodeEfficiency": 0.6,
@@ -7272,6 +7572,8 @@
     "decodeEfficiencyNote": "[assumption] share of peak memory bandwidth reached while generating, used only for an engine without its own measured decodeEfficiency (see each engine's calibration)",
     "minUsableTps": 10,
     "minUsableTpsNote": "[assumption] slowest estimated speed a suggested best-quality or lightest build may have",
+    "priceCurrentMonths": 24,
+    "priceCurrentMonthsNote": "[assumption] a machine's list price is compared with the others only when it is dated within this many months of the newest price here; an older one (a discontinued card's launch price) is still shown, with its date, but never called the lowest",
     "pickHeadroom": 0.1,
     "pickHeadroomNote": "[assumption] a suggested best-quality build leaves at least 10% of the usable memory free, for a longer conversation and the other apps; when no build does, the rule is dropped",
     "fastTps": 30,
@@ -7280,8 +7582,6 @@
     "shortContextTokensNote": "[assumption] KV-cache tokens a conversation holds when it starts (a system prompt and the first exchange): the headline speed reads this much cache per step. Speeds are also given at half and at all of the context window, the slowest point of a conversation that fills it",
     "kvSuggestGain": 0.15,
     "kvSuggestGainNote": "[assumption] an 8-bit KV cache is suggested when it lets the build hold the conversation in memory (at all, without system RAM, or with the asked number of sessions) or makes the full-window speed at least this share faster",
-    "chatWindowWorth": 0.5,
-    "chatWindowWorthNote": "[assumption] asked for a chat, an engine with its own chat window is preferred over a faster one without it only while it runs at least this share of the fastest engine's estimated speed",
     "computeUtilisation": 0.4,
     "computeUtilisationNote": "[assumption] share of the vendor's peak dense FP16/BF16 tensor rate reached by batched decoding; caps aggregate speed at 2 × active parameters FLOPs per token",
     "prefillChunkTokens": 512,
@@ -7296,17 +7596,17 @@
       "nvidia-datacenter": ["nvidia-workstation"]
     },
     "nearestSpeedClassNote": "[assumption] where an engine has no measured calibration for a class of machine (vLLM on Radeon; AMD Instinct, of which the benchmark store holds 5 MI300X rows from one source), the first listed class that engine has is used, at low confidence: Radeon's llama.cpp fit for Instinct on llama.cpp-based engines (same HIP/ROCm kernels), NVIDIA data-centre GPUs for Instinct on vLLM, the RTX PRO 6000 for vLLM on Radeon (one GDDR card)",
-    "artifactBackendsNote": "NVFP4 files (artifact backends: CUDA) are counted as runnable on NVIDIA GPUs only: vLLM's supported-hardware table marks its FP4 kernels (Marlin) unsupported on AMD GPUs and lists no NVFP4 path for ROCm, so AMD and Apple machines are not offered them (https://github.com/vllm-project/vllm/blob/main/docs/features/quantization/README.md, checked 2026-12-03)",
+    "artifactBackendsNote": "NVFP4 files (artifact backends: CUDA) are counted as runnable on NVIDIA GPUs only: vLLM's supported-hardware table marks its FP4 kernels (Marlin) unsupported on AMD GPUs and lists no NVFP4 path for ROCm, so AMD and Apple machines are not offered them (https://github.com/vllm-project/vllm/blob/main/docs/features/quantization/README.md, checked 2026-12-03). NVIDIA's 2-bit Nemotron 3.5 Bolt safetensors build is offered on NVIDIA GPUs only too: its model card names vLLM on Ampere, Hopper or Blackwell (https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB, checked 2026-12-08)",
     "desktopPlatformW": 150,
     "desktopPlatformWNote": "[assumption] power of everything but the graphics cards in a desktop or workstation under GPU load (CPU, board, RAM, drives, fans, power-supply loss)",
     "miniPcPlatformW": 30,
     "miniPcPlatformWNote": "[assumption] power of a mini PC around its processor's rated TDP (RAM, drives, fans, power-supply loss)",
     "serverPlatformW": 1500,
-    "serverPlatformWNote": "[assumption] power of an 8-GPU server around its GPUs (CPUs, RAM, network cards, DPU, fans, power-supply loss)",
+    "serverPlatformWNote": "[assumption] power of an 8-GPU server around its GPUs (CPUs, RAM, network cards, DPU, fans, power-supply loss); used as an upper bound for servers with two or four GPUs",
     "powerNote": "[assumption] power is the rated maximum (GPU total graphics/board power, chip TDP, or the vendor's maximum system draw), an upper bound for generating text",
-    "electricityUsdPerKwh": 0.1805,
-    "electricityUsdPerKwhNote": "[assumption] US average residential electricity price, 18.05 cents/kWh, 12 months to September 2026 (EIA Electric Power Monthly, Table 5.3, released 2026-11-24, checked 2026-12-02)",
-    "electricityUsdPerKwhSource": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_03",
+    "electricityUsdPerKwh": 0.1817,
+    "electricityUsdPerKwhNote": "[assumption] US average residential electricity price, 18.17 cents/kWh, September 2026 (EIA Electric Power Monthly, Table 5.6.A, released 2026-11-24): the same price the comparison strip uses for the United States (electricity.json)",
+    "electricityUsdPerKwhSource": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
     "prefillUtilisation": 0.7,
     "prefillUtilisationNote": "[assumption] share of the dense FP16/BF16 tensor rate reached while reading prompts; anchored to Spheron's measurement of vLLM 0.34 on one RTX PRO 6000 (Qwen3.8-27B BF16, 1,024-token prompt, 161 ms to first token ≈ 0.70 of 503.8 TFLOPS; CC BY 4.0). llama.cpp with 4-bit GGUF measured 1.15–1.35× the FP16 rate on RTX 4090/5090 (llm-speed, CC BY 4.0), so this is conservative there",
     "modelLoadGBs": 2,

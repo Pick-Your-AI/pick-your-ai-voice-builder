@@ -70,7 +70,7 @@ async function verifyRs256(jwk, signingInput, signatureBytes) {
 
 /**
  * Verify a Cloudflare Access request.
- * - When `requireAccess` is false: allows request (for local dev only).
+ * - When `requireAccess` is false: allows the request (public demo, and local dev).
  * - When `requireAccess` is true: fails closed unless `teamDomain` and `aud` are configured and
  *   `Cf-Access-Jwt-Assertion` passes full RS256 JWKS signature and claims verification.
  */

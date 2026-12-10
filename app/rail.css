@@ -2,12 +2,51 @@
    them. Wide screens: a vertical column at the right; tablets and phones: a horizontal strip.
    Colours from the page palette (index.html :root, dark or light theme): solids, ink lines, one
    warm lit accent. */
+/* The status marks (icons.js markSvg) for marks set by CSS: drawn, as the system UI font has
+   none of them (a fallback font costs text shaping). */
+:root {
+  --mk-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  --mk-part: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.75'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 4a8 8 0 0 0 0 16z' fill='black'/%3E%3C/svg%3E");
+}
+.ra[aria-pressed='true']::after,
+.sl-sub.is-warn::before,
+.ro-warn::before,
+.src-dl
+  dd:is(
+    [data-status='inferred'],
+    [data-status='unknown'],
+    [data-status='sourced'],
+    [data-status='vendor_states'],
+    [data-status='community'],
+    [data-status='reference'],
+    [data-status='assumed']
+  )::before {
+  content: '';
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.14em;
+  background: currentColor;
+  mask: var(--mk-part) center / contain no-repeat;
+}
+.ra[aria-pressed='true']::after,
+.src-dl dd[data-status='sourced']::before {
+  mask-image: var(--mk-ok);
+}
+.sl-sub.is-warn::before,
+.ro-warn::before,
+.src-dl dd[data-status]::before {
+  margin-right: 0.3em;
+}
 .rail,
 .rail-pop {
   --r-fg: var(--ink);
   --r-text: var(--text);
   --r-muted: var(--muted);
-  --r-line: rgb(var(--ink-rgb) / 0.16);
+  --r-line: rgb(var(--ink-rgb) / 0.16); /* dividers and card outlines (decoration) */
+  /* A control's edge (option tiles, chips, buttons, tabs, inputs): ≥ 3:1 on the page, WCAG
+     1.4.11. scripts/ui-walk.mjs (npm run ui:contrast) measures every one on screen. */
+  --r-edge: var(--border-strong);
   --r-track: rgb(var(--ink-rgb) / 0.12);
   --r-accent: var(--accent);
   --r-lit: var(--lit);
@@ -36,6 +75,11 @@
 .rail.is-fitting .leaving {
   display: none !important;
 }
+/* A long list's rows past what the rail could show wait undrawn while rail.js measures the first
+   page (markLazy): only the rows a page can hold lay out their text. */
+.rail .pg-lazy {
+  content-visibility: hidden;
+}
 /* A container whose rows are all on other pages takes no room (its margin would). */
 .rail :is(.rg-acts, .sl-list, .sl-out, .rg-tiles, .rs):not(:has(> :not([hidden]))) {
   display: none;
@@ -58,6 +102,10 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* A word with a hyphen in a title ("add-on"), never split across lines (rail.js keepWhole). */
+.rail-nw {
+  white-space: nowrap;
+}
 
 /* ---------- question, notes ---------- */
 .rg-q {
@@ -69,6 +117,19 @@
   font-weight: 600;
   line-height: 1.3;
   text-wrap: balance;
+}
+/* A question with its (i) after its words (rail.js withMethod): the heading flows inline so the
+   (i) ends its last line, beside the heading and not in it. */
+.rg-ql {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.rg-ql > .rg-q {
+  display: inline;
+  font-size: inherit;
 }
 /* A question and its tools (remove, explain), right-aligned on the same line. */
 .rg-head {
@@ -99,10 +160,45 @@
   font-size: 12px;
   line-height: 1.4;
 }
-/* A turn's warning is temporary: it fades in, stays, and fades out as app.js removes it. */
+/* The opening's way into the guided tour (r9 S-7): a quiet line, its link in the text colour. */
+.rg-tour {
+  margin-top: 6px;
+}
+.rg-tour a {
+  padding-block: 4px;
+  color: var(--r-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rg-tour a:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* A turn's note (a warning, or information the reply leaves out) is temporary: it fades in,
+   stays, and fades out as app.js removes it. */
 .rail-note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   margin: 0;
   animation: rail-note-life var(--note-life, 7s) ease forwards;
+}
+.rail-note .rn-ic {
+  flex: none;
+}
+/* Information: a ringed "i" in the text colour, never the warning colour. */
+.rail-note.is-info {
+  color: var(--r-fg);
+}
+.rail-note svg.rn-ic {
+  width: 13px;
+  height: 13px;
+  align-self: center;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
 }
 @keyframes rail-note-life {
   0% {
@@ -133,7 +229,30 @@
 .rg-names {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-auto-rows: 1fr;
   gap: 8px;
+}
+.rg-names > .rl > .rt {
+  height: 100%;
+}
+/* A list of options and its "Other … (n)" (rail.js tiles, V-1): one grid or column, the list's
+   own box dissolved into it, so the button takes the next cell, its height and gap. The list
+   keeps its role (a radio group); the button is not one of its choices. */
+.rail .rg-join > .rg-tiles.rg-in {
+  display: contents !important;
+}
+.rg-join > .rl > .rt-nav {
+  height: 100%;
+}
+/* An "Other … (n)" that would start a row of two alone takes the whole row: never a half card
+   beside an empty half (r9 V-6). The rail's grids are two columns wide. */
+.rail
+  :is(.rg-names, .rg.is-cols .rg-rows).rg-join:has(
+    > .rg-in > .rl:nth-child(even of :not([hidden])):nth-last-child(1 of :not([hidden]))
+  )
+  > .rl:has(> .rt-nav),
+.rail .rg-navs > .rl:nth-child(1 of :not([hidden])):nth-last-child(1 of :not([hidden])) {
+  grid-column: 1 / -1;
 }
 .rl {
   position: relative;
@@ -164,8 +283,10 @@
     border-color 0.35s,
     box-shadow 0.6s var(--r-ease);
 }
-.rt:hover {
-  background: rgb(var(--ink-rgb) / 0.05);
+@media (hover: hover) {
+  .rt:hover {
+    background: rgb(var(--ink-rgb) / 0.05);
+  }
 }
 .rt:active {
   background: rgb(var(--ink-rgb) / 0.08);
@@ -177,7 +298,7 @@
   outline-offset: 2px;
 }
 .rt.is-current {
-  border-color: rgb(var(--accent-rgb) / 0.55);
+  border-color: var(--r-accent);
   background: rgb(var(--accent-rgb) / 0.07);
 }
 /* Live voice preview: an eased warm glow plus a dashed ring (not colour alone). */
@@ -224,29 +345,30 @@
   gap: 1px;
   min-width: 0;
 }
+/* Names and their sub-lines wrap (never "…"): the part that tells two options apart is often
+   at the end ("… 35B-A3B", "… (SMB add-on)"). */
 .rt-l {
   max-width: 100%;
-  overflow: hidden;
   color: var(--r-fg);
   font-size: 15px;
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .rt-s {
   max-width: 100%;
-  overflow: hidden;
   color: var(--r-muted);
   font-size: 12px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .mk {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -264,6 +386,8 @@
 }
 .mk-cur {
   color: var(--r-accent);
+  letter-spacing: normal;
+  text-transform: none;
 }
 /* Speed: a slim bar against the fastest option shown. */
 .rt-meter {
@@ -287,7 +411,7 @@
   border-radius: inherit;
   background: var(--r-text);
   transform-origin: left;
-  transition: transform 0.9s var(--r-ease) calc(var(--d0, 0ms) + var(--i, 0) * 45ms + 140ms);
+  transition: transform 0.15s var(--r-ease) var(--d0, 0ms);
 }
 .rail .enter .rt-fill {
   transform: scaleX(0) !important;
@@ -306,7 +430,7 @@
   align-items: baseline;
   gap: 0 8px;
   margin-top: 3px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
 }
 .rt-bs {
@@ -327,7 +451,7 @@
 }
 .rt-bx {
   color: var(--r-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -344,21 +468,43 @@
   border: 1.5px solid currentColor;
   border-radius: 50%;
   background: var(--bg);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
 }
+/* A drawn status mark (icons.js markSvg) sits in text like the glyph it stands for. */
+.st-ic {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.14em;
+}
+/* Status tones: the style classes schema.json gives a status line (ok, warn, bad, m). Page-wide,
+   so the dial's verdict (gauge.js) and the result summary's verdict line use the same colour and
+   the same shape for the same verdict. */
 .t-ok {
-  color: var(--r-ok);
+  color: var(--ok);
 }
 .t-warn {
-  color: var(--r-warn);
+  color: var(--warn);
 }
 .t-bad {
-  color: var(--r-bad);
+  color: var(--bad);
 }
 .t-m {
-  color: var(--r-muted);
+  color: var(--muted);
+}
+.rs-st.t-warn .rs-shape,
+.spd-v-ic.t-warn {
+  border-radius: 4px;
+}
+.rs-st.t-bad .rs-shape,
+.spd-v-ic.t-bad {
+  border-radius: 2px;
+}
+.rs-st.t-m .rs-shape,
+.spd-v-ic.t-m {
+  border-style: dashed;
 }
 /* Details button: always there for touch, quiet until hovered on desktop. */
 .rt-i {
@@ -369,10 +515,13 @@
   place-items: center;
   width: 24px;
   height: 24px;
+  /* A circle: the page's `button { min-height: 32px }` (index.html) would make it an oval. */
+  min-height: 0;
+  aspect-ratio: 1;
   margin: 0;
   padding: 0;
   transform: translateY(-50%);
-  border: 1px solid rgb(var(--muted-rgb) / 0.6);
+  border: 1px solid var(--r-edge);
   border-radius: 50%;
   background: transparent;
   color: var(--r-muted);
@@ -380,26 +529,40 @@
     italic 600 12px/1 Georgia,
     serif;
   cursor: pointer;
-  opacity: 0.7;
-  transition: opacity 0.2s;
+  transition: color 0.2s;
 }
-.rl:hover .rt-i,
 .rl:focus-within .rt-i,
 .rt-i[aria-expanded='true'] {
   opacity: 1;
   color: var(--r-fg);
   border-color: var(--r-fg);
 }
+@media (hover: hover) {
+  .rl:hover .rt-i {
+    opacity: 1;
+    color: var(--r-fg);
+    border-color: var(--r-fg);
+  }
+}
 .rt-i.is-inline {
   position: static;
   flex: none;
   transform: none;
 }
+/* How a list is worked out, behind an (i) at the end of its question (rail.js methodInfo); shown
+   in Simple mode too, where the other "i" buttons are hidden. */
+:root .rail .rg-head .rt-i.is-method {
+  display: inline-grid;
+  /* Centred on the heading's letters, its margins taking no line room of their own. */
+  margin: -4px 0 -4px 8px;
+  vertical-align: middle;
+  opacity: 1;
+}
 .rt-name {
   gap: 10px;
   min-height: 48px;
   padding: 8px 14px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 14px;
 }
 .rt-name .rt-g,
@@ -411,14 +574,14 @@
   font-size: 14px;
   white-space: normal;
   line-height: 1.25;
+  text-wrap: balance;
 }
+/* Advanced: the "i" button gets its own column, centred, clear of the name. */
 .rl:has(.rt-name) .rt-i {
-  top: 4px;
-  right: 4px;
-  transform: none;
+  right: 10px;
 }
 :root[data-mode='advanced'] .rl:has(.rt-i) .rt-name {
-  padding-right: 34px;
+  padding-right: 44px;
 }
 
 /* ---------- glyphs (48×48) ---------- */
@@ -451,7 +614,7 @@
   stroke: var(--r-accent);
   stroke-width: 3.5;
   stroke-linecap: round;
-  transition: stroke-dasharray 0.9s var(--r-ease) calc(var(--d0, 0ms) + var(--i, 0) * 45ms + 120ms);
+  transition: stroke-dasharray 0.15s var(--r-ease) var(--d0, 0ms);
 }
 .g-num {
   fill: var(--r-fg);
@@ -464,7 +627,7 @@
 .g-unit {
   fill: var(--r-muted);
   font:
-    600 6.5px system-ui,
+    600 12px system-ui,
     sans-serif;
   letter-spacing: 0.06em;
   text-anchor: middle;
@@ -472,7 +635,7 @@
 }
 .g-under {
   fill: var(--r-text);
-  font-size: 7.5px;
+  font-size: 12px;
   letter-spacing: 0;
 }
 .g-letter {
@@ -487,12 +650,9 @@
 .g-letter.is-long {
   font-size: 13px;
 }
-/* A long choice ("Restricted data on your own server, the rest …") wraps instead of being cut
-   to a prefix every row shares. */
+/* A long choice ("Restricted data on your own server, the rest …") wraps, whole, instead of being
+   cut to a prefix every row shares. */
 .rt-l.is-long {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
   font-size: 14px;
   line-height: 1.25;
   white-space: normal;
@@ -554,7 +714,7 @@
   fill: var(--r-accent);
 }
 .g-scale {
-  transition: transform 0.9s var(--r-ease) calc(var(--d0, 0ms) + var(--i, 0) * 45ms + 100ms);
+  transition: transform 0.15s var(--r-ease) var(--d0, 0ms);
 }
 .g-plate {
   fill: var(--r-text);
@@ -572,7 +732,7 @@
 .g-vgrow {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  transition: transform 0.9s var(--r-ease) calc(var(--d0, 0ms) + var(--i, 0) * 45ms + 120ms);
+  transition: transform 0.15s var(--r-ease) var(--d0, 0ms);
 }
 .g-reserve {
   stroke: var(--r-fg);
@@ -598,7 +758,7 @@
   min-height: 44px;
   margin: 0;
   padding: 0 16px 0 12px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 22px;
   background: rgb(var(--ink-rgb) / 0.03);
   color: var(--r-fg);
@@ -608,22 +768,24 @@
   text-align: left;
   cursor: pointer;
 }
-.ra:hover {
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .ra:hover {
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .ra .ic {
   flex: none;
 }
-/* "Keep <pick>" stays one line inside the rail; a long pick ends in "…" (its full words are the
-   step chip's tooltip). */
+/* "Keep <pick>" wraps inside the rail rather than cutting the pick short. */
 .ra[data-key$='-keep'] {
   max-width: 100%;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 .ra[data-key$='-keep'] > span {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 /* Icon-only tools: quiet until hovered; the words are the aria-label and the tooltip. */
 .rail {
@@ -640,9 +802,11 @@
   background: transparent;
   color: var(--r-muted);
 }
-.ra.ra-ic:hover {
-  color: var(--r-fg);
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .ra.ra-ic:hover {
+    color: var(--r-fg);
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 @media (pointer: fine) {
   .rail {
@@ -656,11 +820,55 @@
 }
 .ra[aria-pressed='true'] {
   border-color: var(--r-accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .ra[aria-pressed='true']:hover {
+    border-color: var(--r-accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
 }
 .ra[aria-pressed='true']::after {
-  content: '✓';
-  color: var(--r-accent);
-  font-weight: 700;
+  color: currentColor;
+}
+/* One primary action per result (Run it, or the offer's own link): the data sheet and the
+   comparisons under a complete build are quiet links on one row, not pills. */
+.rg[data-slot='complete'] :is(.rg-sheet, .rg-acts) {
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+.rg[data-slot='complete'] .rg-sheet + .rg-acts {
+  margin-top: 4px;
+}
+.rg[data-slot='complete'] :is(.rg-sheet, .rg-acts) > .ra:not(.is-solid, .ra-ic, [aria-pressed]) {
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--r-fg);
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--ink-rgb) / 0.45);
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .rg[data-slot='complete']
+    :is(.rg-sheet, .rg-acts)
+    > .ra:not(.is-solid, .ra-ic, [aria-pressed]):hover {
+    background: none;
+    text-decoration-color: currentColor;
+  }
+}
+.rg[data-slot='complete']
+  :is(.rg-sheet, .rg-acts)
+  > .ra:not(.is-solid, .ra-ic, [aria-pressed])
+  .ic {
+  width: 14px;
+  height: 14px;
+  color: var(--r-muted);
 }
 
 /* ---------- summary (complete build, tell me more) ---------- */
@@ -673,13 +881,30 @@
   font-size: 16px;
   font-weight: 600;
 }
+.rs-title > span {
+  text-wrap: balance;
+}
+/* "Your plan" over the finished build: the route's end, said once. */
+.rs-kicker {
+  margin: 0 0 4px;
+  color: var(--r-accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+/* One label column for every row of a plan (each fact row a subgrid): as wide as its longest
+   label, on one line, so no label wraps and the values start level (r10 V-3). */
 .rs-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 9px 10px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.rs-rows > * {
+  grid-column: 1 / -1;
 }
 .rs-st {
   display: flex;
@@ -695,31 +920,44 @@
   height: 20px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .rs-kv {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
-  column-gap: 10px;
+  grid-template-columns: subgrid;
   font-size: 13px;
+}
+.rs-k {
+  white-space: nowrap;
 }
 .rs-k,
 .rc-k {
   padding-top: 2px;
   color: var(--r-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
+/* A value is never cut: what qualifies its figure ("not counting …", "with one node down, …")
+   reads on a line of its own, whole (rail.js valueHtml). A plan too tall for the rail folds whole
+   rows behind Show more instead. */
 .rs-v {
-  display: -webkit-box;
-  overflow: hidden;
+  min-width: 0;
   color: var(--r-text);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  overflow-wrap: break-word;
+}
+.rs-q {
+  display: block;
+  margin-top: 1px;
+  color: var(--r-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+/* The last word and its source button on one line (rail.js glue, V-4). */
+.rs-nw {
+  white-space: nowrap;
 }
 .rs-kv .rs-bar {
   grid-column: 2;
@@ -750,6 +988,42 @@
 .rs-kv.is-muted .rs-v {
   color: var(--r-muted);
   font-size: 12px;
+}
+/* A plan's secondary rows that did not fit its page, behind one worded button (rail.js pageIn
+   foldRows): its popover lists them. A plan that still pages says it the same way: its Show more
+   is "n more facts" (rail.js labelAll), a worded link, never a pill (V-5). */
+.rs-fold-b,
+.rg[data-slot='complete'] .rg-pager .pg-all {
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--r-text);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rs-fold-b:focus-visible {
+  outline: 2px solid var(--r-fg);
+  outline-offset: 2px;
+}
+/* Phones, a plan's Show more open (rail.js vb-plan-more): its rows sit closer, so its details
+   take one page where they can (S-1). */
+@media (max-width: 600px) {
+  html.vb-plan-more .rg[data-slot='complete'] .rs-rows {
+    row-gap: 4px;
+  }
+  html.vb-plan-more .rg[data-slot='complete'] .rs-start + .rs-offer {
+    margin-top: 8px;
+  }
+  html.vb-plan-more .rg[data-slot='complete'] .rs-offer {
+    row-gap: 3px;
+  }
 }
 
 /* ---------- compare: numbers as bars, all facts behind each column's details ---------- */
@@ -785,15 +1059,13 @@
   font-size: 12px;
 }
 .rc-v {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .rc-more {
   grid-column: 1 / -1;
   margin: 10px 0 0;
   color: var(--r-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* ---------- details popover ---------- */
@@ -835,28 +1107,40 @@
 }
 .rp-kv {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: minmax(min-content, 92px) minmax(0, 1fr);
   gap: 8px;
 }
 .rp-k {
   padding-top: 1px;
   color: var(--r-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-/* ---------- motion: enter staggered and eased, leave fast ---------- */
-.rail [data-key] {
+/* ---------- motion: enter and leave fast, the whole change done within 200 ms ----------
+   A new panel's rows fade in together right after the old ones went (rail.js paint: --d0), so
+   no half-built panel is ever on screen for long. A summary's parts fade in on their own: its
+   heading shows at once. */
+.rail [data-key],
+.rail .rs > * {
   transition:
-    opacity 0.26s var(--r-ease),
-    transform 0.34s var(--r-ease);
-  transition-delay: calc(var(--d0, 0ms) + var(--i, 0) * 28ms);
+    opacity 0.12s var(--r-ease),
+    transform 0.15s var(--r-ease);
+  transition-delay: var(--d0, 0ms);
 }
+/* Sideways only, on every screen: a vertical offset would add to the body's scroll height while
+   rows enter, and fit() would page rows that fit. */
 .rail .enter {
   opacity: 0;
-  transform: translateX(10px);
+  transform: translateX(6px);
+}
+/* The terms' index (81 chips) shows whole in its first frame: no fade, so the focus app.js puts
+   on its first term lands on something already visible. */
+.rail .kx-chip.enter {
+  opacity: 1;
+  transform: none;
 }
 .rail .enter .g-arc {
   stroke-dasharray: 0 100 !important;
@@ -875,14 +1159,21 @@
   transform: translateX(-6px);
   pointer-events: none;
   transition:
-    opacity 0.13s ease-in,
-    transform 0.13s ease-in;
+    opacity 0.08s ease-in,
+    transform 0.08s ease-in;
 }
 
 /* ---------- overview: the build's parts; each reopens its question ---------- */
 .rg-tiles.ov-list {
   display: flex;
   flex-direction: column;
+}
+
+/* The rail's room (app.js measureRoom), the rail's own: not inherited, so a new room restyles the
+   rail alone, not every row in it. */
+@property --rail-room {
+  syntax: '*';
+  inherits: false;
 }
 
 /* ---------- tablets and phones: the rail sits under the figure ---------- */
@@ -892,15 +1183,23 @@
     height: var(--rail-room, auto);
     gap: 10px;
   }
+  /* Once it has its room (app.js measureRoom), its size is its own: what changes inside it (the
+     fitting hides and shows rows many times a tap) lays out the rail alone, not the page. */
+  .rail.has-room {
+    contain: size layout;
+  }
+  /* Top: room for a question's 32 px tool icons, centred on its 14 px first line (rg-tools),
+     which reach 7 px above the line. */
   .rail-body {
     gap: 16px;
-    padding: 4px 12px;
+    padding: 7px 12px 4px;
   }
   .rail-steps,
   .rail-next {
     padding-inline: 12px;
   }
-  .rg-q {
+  .rg-q,
+  .rg-ql {
     font-size: 14px;
   }
   .rt-nw {
@@ -915,9 +1214,6 @@
   }
   .ra {
     flex: none;
-  }
-  .rail .enter {
-    transform: translateY(12px);
   }
 }
 @media (hover: none) {
@@ -939,28 +1235,59 @@
   }
 }
 
-/* ---------- setups that meet a requirement (solutions) and data-sheet exports ---------- */
+/* ---------- setups that meet a requirement (solutions) and data-sheet exports ----------
+   The shortlist's shared card (as .sl-rb rows): the name with the price on its right, the speed
+   and power under it, then a foot with the data sheet on the left and Choose on the right. */
 .rt.rt-sol {
   align-items: flex-start;
-  padding: 8px 40px 44px 8px;
-  border-color: var(--r-line);
-  border-radius: 18px;
+  padding: 9px 10px 46px 14px;
+  border-color: var(--r-edge);
+  border-radius: 14px;
+}
+:root[data-mode='advanced'] .rt.rt-sol {
+  padding-left: 8px;
+  padding-right: 40px;
 }
 .rt-sol .rt-t {
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 10px;
   width: 100%;
+}
+.rt-sol .rt-t > * {
+  grid-column: 1 / -1;
+}
+.rt-sol .rt-t > .rt-l {
+  grid-area: 1 / 1;
+}
+.rt-sol .rt-t > .rt-price {
+  grid-area: 1 / 2;
+  text-align: right;
 }
 .rt-sol .rt-meter {
   width: min(180px, 100%);
 }
+.rt-sol > .sl-rc {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+}
+@media (hover: hover) {
+  .rt-sol:hover > .sl-rc {
+    border-color: var(--r-accent);
+  }
+}
+.rt-sol.is-current > .sl-rc {
+  border-color: transparent;
+  padding-right: 4px;
+}
 .rt-n {
   max-width: 100%;
-  overflow: hidden;
   color: var(--r-text);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .rt-n.rt-price {
   color: var(--r-fg);
@@ -972,14 +1299,14 @@
 .rt-x {
   position: absolute;
   bottom: 8px;
-  left: 68px;
+  left: 14px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 28px;
   margin: 0;
   padding: 0 12px 0 9px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 14px;
   background: rgb(var(--ink-rgb) / 0.03);
   color: var(--r-fg);
@@ -988,12 +1315,18 @@
     sans-serif;
   cursor: pointer;
 }
-.rt-x:hover {
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .rt-x:hover {
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .rt-x:focus-visible {
   outline: 2px solid var(--r-fg);
   outline-offset: 2px;
+}
+/* Advanced: the data sheet lines up with the words, right of the glyph. */
+:root[data-mode='advanced'] .rl-sol > .rt-x {
+  left: 68px;
 }
 .g-cell {
   fill: rgb(var(--ink-rgb) / 0.08);
@@ -1004,8 +1337,14 @@
   margin-top: 10px;
 }
 @media not all and (min-width: 1200px) and (orientation: landscape) {
+  /* Tablets: a card's width; phones: the rail's, as the plans' cards, so their lines wrap less. */
   .rl-sol {
     width: min(300px, 82vw);
+  }
+  @media (max-width: 600px) {
+    .rl-sol {
+      width: auto;
+    }
   }
   .rl-sol .rt-i {
     top: 8px;
@@ -1032,7 +1371,7 @@
   border-radius: 22px;
 }
 .rm.is-focused {
-  border-color: rgb(var(--accent-rgb) / 0.55);
+  border-color: var(--r-accent);
   background: rgb(var(--accent-rgb) / 0.06);
 }
 .rm-pick {
@@ -1050,8 +1389,10 @@
   text-align: left;
   cursor: pointer;
 }
-.rm-pick:hover {
-  background: rgb(var(--ink-rgb) / 0.05);
+@media (hover: hover) {
+  .rm-pick:hover {
+    background: rgb(var(--ink-rgb) / 0.05);
+  }
 }
 /* The row in view is marked by its outline and "in view", not by the page's pressed-button fill. */
 .rm-pick[aria-pressed='true'] {
@@ -1111,7 +1452,7 @@
 .rm input {
   box-sizing: border-box;
   height: 32px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 16px;
   background: rgb(var(--ink-rgb) / 0.03);
   color: var(--r-fg);
@@ -1151,7 +1492,7 @@
   height: 32px;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 50%;
   background: transparent;
   color: var(--r-fg);
@@ -1160,8 +1501,10 @@
     sans-serif;
   cursor: pointer;
 }
-.rm-step:hover:not(:disabled) {
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .rm-step:hover:not(:disabled) {
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .rm-step:disabled {
   opacity: 0.4;
@@ -1176,7 +1519,7 @@
   border: 1px dashed var(--r-line);
   border-radius: 8px;
   color: var(--r-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   letter-spacing: 0.04em;
 }
 .rm-ctl .ra.ra-ic {
@@ -1203,7 +1546,7 @@
   display: flex;
   height: 14px;
   overflow: hidden;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 7px;
   background: var(--r-track);
 }
@@ -1248,7 +1591,7 @@
 }
 .rmx-note {
   color: var(--r-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .rmx-legend {
   display: flex;
@@ -1257,7 +1600,7 @@
   margin: 0;
   padding: 0;
   color: var(--r-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   list-style: none;
 }
 .rmx-legend li {
@@ -1269,7 +1612,7 @@
   display: inline-block;
   width: 14px;
   height: 10px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 3px;
 }
 .rmx-lim {
@@ -1310,7 +1653,7 @@
   backdrop-filter: blur(6px);
 }
 .sl.is-chosen .sl-card {
-  border-color: rgb(var(--accent-rgb) / 0.7);
+  border-color: var(--r-accent);
   box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.35);
 }
 .sl-head {
@@ -1341,7 +1684,7 @@
 }
 .sl-k {
   color: var(--r-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1380,14 +1723,16 @@
 .sl-sub.is-warn {
   color: var(--r-text);
 }
-.sl-sub.is-warn::before {
-  content: '◐ ';
+.sl-sub.is-warn::before,
+.ro-warn::before {
   color: var(--r-warn);
 }
+/* One grid for every fact row (each row a subgrid): the label column is the same on every row
+   and at least the longest word of a label wide, so a label wraps and never runs into its value. */
 .sl-facts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(min-content, 84px) minmax(0, 1fr) auto;
+  gap: 4px 8px;
   margin: 0;
   padding: 8px 0 0;
   border-top: 1px solid var(--r-line);
@@ -1395,9 +1740,9 @@
 }
 .sl-facts li {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
 }
 .sl-v {
   color: var(--r-text);
@@ -1447,51 +1792,145 @@
   flex: 1;
   min-width: 0;
 }
-/* Simple mode: a shortlist is one-line rows (name · cost or what it is good for · Choose). */
+/* Simple mode: a shortlist is rows, each one button that chooses it: the name with the cost on
+   its right, what the offer gives under it with Choose beside its first line, and the fit and
+   speed across the whole row (rail.js puts the cost and Choose in .sl-rl; the row's grid places
+   them, densely, so Choose takes the first free place on the right). Nothing is cut short: the
+   name and the facts wrap, the price keeps its full figure. One filled action per screen: Choose
+   is a quiet label inside the row, the chosen row is marked. */
 .sl-list.is-rows {
   gap: 6px;
 }
 .sl-r {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 4px 6px 4px 14px;
-  border: 1px solid var(--r-line);
-  border-radius: 14px;
+  display: block;
 }
-.sl-r.is-chosen {
-  border-color: rgb(var(--accent-rgb) / 0.7);
+.sl-rb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  grid-auto-flow: row dense;
+  align-items: baseline;
+  gap: 3px 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 9px 8px 8px 14px;
+  border: 1px solid var(--r-edge);
+  border-radius: 14px;
+  background: none;
+  color: var(--r-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+@media (hover: hover) {
+  .sl-rb:hover {
+    border-color: var(--r-accent);
+    background: rgb(var(--accent-rgb) / 0.06);
+  }
+}
+.sl-rb:focus-visible {
+  outline: 2px solid var(--r-accent);
+  outline-offset: 2px;
+}
+.sl-r.is-chosen .sl-rb {
+  border-color: var(--r-accent);
   box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.35);
+  background: rgb(var(--accent-rgb) / 0.08);
 }
 .sl-rn {
-  flex: 1 1 auto;
+  grid-area: 1 / 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--r-fg);
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  overflow-wrap: break-word;
 }
+.sl-rd {
+  grid-column: 1;
+  color: var(--r-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.sl-rd.sl-rp {
+  grid-column: 1 / -1;
+}
+.sl-rl {
+  display: contents;
+}
+/* The figures are one line of text that wraps between figures, each keeping its " ·" (a
+   no-break space before it). A figure stays whole on its line, and only one wider than the
+   column wraps at its own spaces: never cut. */
 .sl-rf {
-  flex: 0 1 auto;
-  max-width: 40%;
-  overflow: hidden;
+  display: block;
+  grid-area: 1 / 2;
+  min-width: 0;
   color: var(--r-muted);
   font-size: 12.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-align: right;
+  white-space: normal;
 }
-.sl-r .ra {
-  flex: none;
-  min-height: 36px;
+.sl-rf > span {
+  display: inline-block;
+  max-width: 100%;
+}
+/* A purchase (up front, over three years, its month), or a free tier beside its paid plan: a
+   full-width line under what it gives. */
+.sl-rf:is(.is-buy, .is-free) {
+  grid-area: auto / 1 / auto / -1;
+  text-align: left;
+}
+.sl-rc {
+  display: inline-flex;
+  grid-column: 2;
+  align-items: center;
+  align-self: center;
+  justify-self: end;
+  gap: 4px;
+  min-height: 30px;
   padding: 0 12px;
-  border-radius: 18px;
+  border: 1px solid var(--r-line);
+  border-radius: 15px;
+  color: var(--r-fg);
   font-size: 12.5px;
+  font-weight: 600;
 }
-.sl-r .ra[aria-current='true'] {
-  box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.4);
+@media (hover: hover) {
+  .sl-rb:hover .sl-rc {
+    border-color: var(--r-accent);
+  }
+}
+.sl-r.is-chosen .sl-rc {
+  border-color: transparent;
+  padding-right: 4px;
+}
+.sl-rc > .ic {
+  color: var(--r-accent);
+}
+/* A purchase's price up front and over three years, under its month (advanced card). */
+.sl-buy {
+  margin: 2px 0 0;
+  color: var(--r-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+/* Rows that would not all fit (rail.js pageIn, is-tight): tighter padding, so more of the
+   shortlist shows before any of it goes behind Show all. Their facts are never cut: what tells
+   the rows apart, and the fit and speed on their own line, wrap whole. */
+.rg.is-tight .sl-list.is-rows {
+  gap: 4px;
+}
+.rg.is-tight .sl-rb {
+  gap: 1px;
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 .sl-acts {
   display: flex;
@@ -1509,15 +1948,15 @@
 .sl-acts .ra[aria-current='true'] {
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.4);
 }
-/* The compact advanced card: one line per part (the full words are in Details and the DOM). */
+/* The compact advanced card: short parts (the full words are in Details and the DOM); a long one
+   wraps, never cut. */
 .sl-card.is-compact {
   gap: 6px;
   padding: 10px 12px 8px;
 }
-.sl-card.is-compact :is(.sl-sub, .sl-priv > span, .sl-facts .sl-v, .req-l) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.sl-card.is-compact :is(.sl-sub, .sl-priv > span, .sl-facts .sl-v, .req-l, .sl-facts .sl-k) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sl-card.is-compact .sl-cost {
   flex-flow: row wrap;
@@ -1537,11 +1976,6 @@
 }
 .sl-card.is-compact .sl-facts li {
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) auto;
-}
-.sl-card.is-compact .sl-facts .sl-k {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .sl-card.is-compact .sl-acts {
   flex-wrap: nowrap;
@@ -1575,6 +2009,83 @@
   outline: 2px solid var(--r-fg, var(--ink));
   outline-offset: 2px;
 }
+/* A route's end screen: what the chosen offer gives (sourced rows) and its official link, the
+   screen's one filled action. */
+.rs-start {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+/* As .sl-facts: one grid, rows as subgrids, labels wrap and never touch their values. */
+.rs-offer {
+  display: grid;
+  grid-template-columns: minmax(min-content, 78px) minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-start + .rs-offer {
+  margin-top: 14px;
+}
+.rs-offer li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  font-size: 13px;
+}
+.ro-k {
+  padding-top: 2px;
+  color: var(--r-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.ro-v {
+  color: var(--r-text);
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.ro-v.is-unknown {
+  color: var(--r-muted);
+  font-style: italic;
+}
+/* A row's warning (low stock, a price that may be gone) leads it, marked. */
+.ro-warn {
+  color: var(--r-fg);
+  font-weight: 600;
+}
+.rs-go {
+  align-self: flex-start;
+  text-decoration: none;
+}
+.rs-go:focus-visible {
+  outline: 2px solid var(--r-fg, var(--ink));
+  outline-offset: 2px;
+}
+/* A rented GPU's launch command beside the official link: a quiet link, so the link stays the
+   plan's one filled action. */
+.rs-start .rs-run {
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--r-fg);
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--ink-rgb) / 0.45);
+  text-underline-offset: 3px;
+}
+@media (hover: hover) {
+  .rs-start .rs-run:hover {
+    background: none;
+    text-decoration-color: currentColor;
+  }
+}
 /* Tablets and phones: the cards stack and stay short; the rail pages them (rail.js), never a
    sideways scroll box. */
 @media not all and (min-width: 1200px) and (orientation: landscape) {
@@ -1606,9 +2117,11 @@
   place-items: center;
   width: 24px;
   height: 24px;
+  /* A circle: the page's `button { min-height: 32px }` (index.html) would make it an oval. */
+  min-height: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid rgb(var(--ink-rgb) / 0.22);
+  border: 1px solid var(--r-edge);
   border-radius: 50%;
   background: transparent;
   color: var(--muted);
@@ -1623,11 +2136,17 @@
   stroke-width: 1.5;
   stroke-linecap: round;
 }
-.src-b:hover,
 .src-b[aria-expanded='true'] {
   border-color: var(--ink);
   color: var(--ink);
   background: rgb(var(--ink-rgb) / 0.08);
+}
+@media (hover: hover) {
+  .src-b:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .src-pop {
   position: fixed;
@@ -1671,9 +2190,11 @@
   line-height: 1;
   cursor: pointer;
 }
-.src-x:hover {
-  color: var(--ink);
-  background: rgb(var(--ink-rgb) / 0.08);
+@media (hover: hover) {
+  .src-x:hover {
+    color: var(--ink);
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
 }
 .src-v {
   margin: 4px 0 8px;
@@ -1695,6 +2216,11 @@
   margin: 0 0 2px;
   color: var(--muted);
   font-size: 12px;
+}
+/* A page checked apart for two figures: the link, then each check under what it backs. */
+.src-a + .src-l,
+.src-dl + .src-l {
+  margin-top: 6px;
 }
 .src-row a {
   color: var(--ink);
@@ -1719,7 +2245,7 @@
 }
 .src-dl dt {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1729,11 +2255,9 @@
 }
 .src-dl dd[data-status='inferred']::before,
 .src-dl dd[data-status='unknown']::before {
-  content: '◐ ';
   color: var(--warn);
 }
 .src-dl dd[data-status='sourced']::before {
-  content: '✓ ';
   color: var(--ok);
 }
 .src-note {
@@ -1741,7 +2265,26 @@
   color: var(--muted);
   font-size: 12.5px;
 }
+.src-more {
+  min-height: 32px;
+  margin: 10px 0 0;
+  padding: 4px 12px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .src-more:hover {
+    border-color: var(--ink);
+    background: rgb(var(--ink-rgb) / 0.08);
+  }
+}
 .src-x:focus-visible,
+.src-more:focus-visible,
 .src-row a:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -1750,7 +2293,6 @@
 .src-dl dd[data-status='community']::before,
 .src-dl dd[data-status='reference']::before,
 .src-dl dd[data-status='assumed']::before {
-  content: '◐ ';
   color: var(--warn);
 }
 
@@ -1919,7 +2461,7 @@
 }
 .ev-q .req-ic {
   color: var(--r-fg);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 .ev-l,
 .cap-v {
@@ -1936,8 +2478,15 @@
   color: var(--r-muted);
   font-size: 12px;
 }
+/* As .sl-facts: one grid, rows as subgrids, labels wrap and never touch their values. */
+ul.cap-list {
+  display: grid;
+  grid-template-columns: minmax(min-content, 88px) minmax(0, 1fr) auto;
+  gap: 4px 8px;
+}
 .cap-list li {
-  grid-template-columns: 88px minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   font-size: 13px;
 }
 .cap-verdict {
@@ -1957,6 +2506,32 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+/* A leg's Choose/Change, and the share presets under the split. */
+.lg-pick {
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 12.5px;
+}
+.lg-splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.lg-split {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.lg-pick:focus-visible,
+.lg-split:focus-visible {
+  outline: 2px solid var(--r-fg, var(--ink));
+  outline-offset: 2px;
 }
 .lg {
   padding: 6px 0 6px 10px;
@@ -2108,8 +2683,24 @@
 
 /* ---------- step bar: one chip per decision so far, the question on screen last ---------- */
 .rail-steps {
+  position: relative;
   flex: none;
   padding: 2px 10px 0 6px;
+}
+/* "N earlier answers" open (rail.js foldSteps): the answers that do not fit the bar, laid over
+   the rail right under it, each chip one tap from its question (S-4). */
+.st-pop {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  right: 10px;
+  left: 6px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.16);
+  border-radius: 16px;
+  background: var(--popover);
+  box-shadow: 0 18px 50px rgb(var(--shadow-rgb) / 0.45);
 }
 .st-list {
   display: flex;
@@ -2129,11 +2720,11 @@
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  max-width: 176px;
+  max-width: 232px;
   min-height: 32px;
   margin: 0;
   padding: 0 10px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 16px;
   background: transparent;
   color: var(--r-text);
@@ -2144,29 +2735,32 @@
     background-color 0.2s,
     border-color 0.2s;
 }
-button.st-b:hover {
-  border-color: rgb(var(--ink-rgb) / 0.32);
-  background: rgb(var(--ink-rgb) / 0.05);
+@media (hover: hover) {
+  button.st-b:hover {
+    border-color: var(--r-fg);
+    background: rgb(var(--ink-rgb) / 0.05);
+  }
 }
 .st-b:focus-visible {
   outline: 2px solid var(--r-fg);
   outline-offset: 2px;
 }
+/* A chip's words are the pick's short form (rail.js chipShort); the whole pick is its tooltip and
+   accessible name. A long pick wraps to a second line inside the chip, never cut (V-3). */
 .st-v {
   min-width: 0;
-  overflow: hidden;
+  padding-block: 4px;
   color: var(--r-fg);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 /* A chip's state in a word ("now", "up next", "new pick", "kept"), never colour alone. */
 .st-tag {
   flex: none;
   color: var(--r-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1.3;
@@ -2191,18 +2785,40 @@ button.st-b:hover {
   margin-right: 4px;
 }
 /* A pick kept while an earlier step is answered again: dimmed (muted text, still 4.5:1), dotted
-   and "kept"; not a control. */
+   and marked with a check (its title says it applies again later); not a control. */
 .st-b.is-kept {
+  gap: 4px;
   border-style: dotted;
   cursor: default;
+}
+.st-b.is-kept .mk-ic {
+  flex: none;
+  color: var(--r-muted);
 }
 .st-b.is-kept .st-v {
   color: var(--r-muted);
   font-weight: 500;
 }
-.st-more,
+/* A pick no question asks again ("Help me choose"): its words only, not a control. */
+.st-b.is-fixed {
+  cursor: default;
+}
+/* "N earlier answers" (rail.js foldSteps) leads the bar: the earliest chips past its three lines
+   wait behind it; the chip in front (now, up next, a needed pick) always shows. */
+.st.is-folded {
+  display: none;
+}
+.st-moreb {
+  justify-content: center;
+  min-width: 40px;
+}
+.st-moreb[aria-expanded='true'] {
+  background: rgb(var(--ink-rgb) / 0.06);
+}
+/* Advanced: the build's overview, its icon and its name (never an empty icon chip, r10 V-4). */
 .st-ov {
   justify-content: center;
+  gap: 6px;
   min-width: 32px;
   color: var(--r-muted);
   font-size: 13px;
@@ -2225,7 +2841,7 @@ button.st-b:hover {
   min-height: 44px;
   margin: 0;
   padding: 0 16px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 999px;
   background: transparent;
   color: var(--r-fg);
@@ -2234,8 +2850,10 @@ button.st-b:hover {
     sans-serif;
   cursor: pointer;
 }
-.pg-b:hover {
-  background: rgb(var(--ink-rgb) / 0.06);
+@media (hover: hover) {
+  .pg-b:hover {
+    background: rgb(var(--ink-rgb) / 0.06);
+  }
 }
 .pg-b:focus-visible,
 .rail-link:focus-visible {
@@ -2278,8 +2896,10 @@ button.st-b:hover {
 .rg.is-all .pg-next .pg-w {
   display: none;
 }
-/* Show all's kinds (Laptop · Mac · PC …): one at a time; the one shown is ringed and underlined. */
-.rg-tabs {
+/* Show all's kinds (Laptop · Mac · PC …): one at a time; the one shown is ringed and underlined.
+   App plans' price bands (rail.js priceBands) take the same tabs. */
+.rg-tabs,
+.sl-bands {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -2289,7 +2909,7 @@ button.st-b:hover {
   min-height: 32px;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid var(--r-line);
+  border: 1px solid var(--r-edge);
   border-radius: 16px;
   background: transparent;
   color: var(--r-text);
@@ -2298,8 +2918,10 @@ button.st-b:hover {
     sans-serif;
   cursor: pointer;
 }
-.rg-tab:hover {
-  background: rgb(var(--ink-rgb) / 0.06);
+@media (hover: hover) {
+  .rg-tab:hover {
+    background: rgb(var(--ink-rgb) / 0.06);
+  }
 }
 .rg-tab:focus-visible {
   outline: 2px solid var(--r-fg);
@@ -2308,10 +2930,46 @@ button.st-b:hover {
 .rg-tab[aria-pressed='true'] {
   padding: 0 11px;
   border: 2px solid var(--r-fg);
+  background: transparent;
   color: var(--r-fg);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* Simple mode's kind question (no kind chosen yet): the kinds are its options, two per row, each
+   with how many machines it holds. */
+.rg-tabs.is-ask {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rg-tabs.is-ask .rg-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rg-tab-n {
+  color: var(--r-muted);
+  font-weight: 500;
+}
+/* Phones: the kinds (every kind on a revisit, rail.js tabsHtml) wrap onto a second line rather
+   than scroll sideways; tighter pills keep that to two lines. */
+@media (max-width: 600px) {
+  .rg-tabs:not(.is-ask) {
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .rg-tabs:not(.is-ask) .rg-tab {
+    padding: 0 10px;
+  }
+  .rg-tabs:not(.is-ask) .rg-tab[aria-pressed='true'] {
+    padding: 0 9px;
+  }
 }
 /* The other ways to use AI under the first question: one row of short pills. */
 .rg-routes {
@@ -2353,7 +3011,7 @@ button.st-b:hover {
   min-height: 36px;
   margin: 0;
   padding: 0 14px;
-  border: 1px dashed rgb(var(--ink-rgb) / 0.3);
+  border: 1px dashed var(--r-edge);
   border-radius: 999px;
   background: transparent;
   color: var(--r-text);
@@ -2363,8 +3021,31 @@ button.st-b:hover {
   text-align: left;
   cursor: pointer;
 }
-.rail-link:hover {
-  background: rgb(var(--ink-rgb) / 0.05);
+@media (hover: hover) {
+  .rail-link:hover {
+    background: rgb(var(--ink-rgb) / 0.05);
+  }
+}
+/* A question of several answers with one in: going on is its Done, the screen's one solid action. */
+.rail .rail-link.is-done {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .rail .rail-link.is-done:hover {
+    background: rgb(var(--accent-rgb) / 0.85);
+  }
+}
+/* With the plan in front its own action leads: the way to another panel is a quiet link. */
+.vb-result .rail-link {
+  min-height: 24px;
+  padding: 0 4px;
+  border-color: transparent;
+  color: var(--r-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---------- rows: simple mode is a name, one line and the suggestion ---------- */
@@ -2374,8 +3055,19 @@ button.st-b:hover {
   font-size: 12.5px;
   line-height: 1.3;
 }
+/* A machine's list price with its basis and date (or why it has none): wraps, never cut. A
+   model's plain line (size, what it is for) reads the same. */
+.rt-p,
+.rt-u {
+  max-width: 100%;
+  color: var(--r-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 /* Advanced keeps the fuller lines (glyph, small line, speed bar, badges) instead. */
-:root[data-mode='advanced'] .rail .rt-row:not(.rt-part) .rt-f {
+:root[data-mode='advanced'] .rail .rt-row:not(.rt-part) .rt-f,
+:root[data-mode='advanced'] .rail .rt-u {
   display: none;
 }
 :root:not([data-mode='advanced']) .rail :is([data-adv], .rt-i, .rt-s, .rt-mb),
@@ -2385,8 +3077,19 @@ button.st-b:hover {
 :root:not([data-mode='advanced']) .rail .rt-row {
   min-height: 52px;
   padding: 7px 14px;
-  border-color: var(--r-line);
+  border-color: var(--r-edge);
   border-radius: 14px;
+}
+/* Advanced: an option drawn without a glyph (a count: "Requests a day") is the same card as in
+   simple mode, never a bare line of text (r9 V-11); its right side keeps the room of its (i). */
+:root[data-mode='advanced'] .rail .rt-row:not(:has(> .rt-g)) {
+  min-height: 52px;
+  padding: 7px 40px 7px 14px;
+  border-color: var(--r-edge);
+  border-radius: 14px;
+}
+:root[data-mode='advanced'] .rail .rt-row.is-current:not(:has(> .rt-g)) {
+  border-color: var(--r-accent);
 }
 :root:not([data-mode='advanced']) .rail .rg-rows,
 :root:not([data-mode='advanced']) .rail .rg-tiles:not(.rg-names) {
@@ -2399,9 +3102,12 @@ button.st-b:hover {
   align-items: baseline;
   gap: 1px 10px;
 }
-:root:not([data-mode='advanced']) .rail .rt-row .rt-f {
+:root:not([data-mode='advanced']) .rail .rt-row :is(.rt-f, .rt-p, .rt-u) {
   flex: 1 0 100%;
   order: 2;
+}
+:root:not([data-mode='advanced']) .rail .rt-row :is(.rt-p, .rt-u) {
+  order: 3;
 }
 :root:not([data-mode='advanced']) .rail .rt-row .mk {
   margin-top: 0;
@@ -2409,12 +3115,200 @@ button.st-b:hover {
 :root:not([data-mode='advanced']) .rail .rt-row .rt-l {
   white-space: normal;
 }
+/* Phones: a model's row is one line, its name with its size at the line's end; what it is for
+   shows on the suggested and the chosen rows only, under the name. A family's models (eleven
+   Qwens) then take one page. */
+@media (max-width: 600px) {
+  :root:not([data-mode='advanced']) .rail .rg-tiles:has(.rt-u) {
+    gap: 3px;
+  }
+  :root:not([data-mode='advanced']) .rail .rt-row:has(.rt-u) {
+    min-height: 34px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  :root:not([data-mode='advanced']) .rail .rt-row .rt-u {
+    flex: 0 0 auto;
+    order: 1;
+    margin-left: auto;
+  }
+  :root:not([data-mode='advanced']) .rail .rt-row .rt-ug {
+    display: none;
+  }
+  :root:not([data-mode='advanced'])
+    .rail
+    :is([data-sug] > .rt-row, .rt-row.is-current, .rt-row.is-hint)
+    .rt-u {
+    flex: 1 0 100%;
+    order: 3;
+    margin-left: 0;
+  }
+  :root:not([data-mode='advanced'])
+    .rail
+    :is([data-sug] > .rt-row, .rt-row.is-current, .rt-row.is-hint)
+    .rt-ug {
+    display: inline;
+  }
+}
 /* One clear way on: a question's worded actions show their first in simple mode; the rest
-   (more comparisons, other paper sizes) are advanced. The routes are their own row of pills. */
-:root:not([data-mode='advanced']) .rail .rg-acts > .ra:nth-child(n + 2) {
+   (more comparisons, other paper sizes) are advanced. The routes are their own row of pills.
+   A complete build's row of links keeps one data sheet and one comparison; the steps only the
+   figure offered on phones (.rg-figacts, rail.js figureButtons) all show. */
+:root:not([data-mode='advanced']) .rail .rg-acts:not(.rg-sheet, .rg-figacts) > .ra:nth-child(n + 2),
+:root:not([data-mode='advanced']) .rail .rg-sheet > [data-export] ~ [data-export],
+:root:not([data-mode='advanced']) .rail .rg-sheet > [data-action] ~ [data-action] {
   display: none;
 }
 /* The question a reopened step returns to. */
 .st-b.is-next .st-v {
   color: var(--r-muted);
+}
+
+/* ---------- a question's own options, all at once (rail.js pageIn) ----------
+   When they do not fit as they are: tighter rows first, then two columns; never a pager. */
+.rail .rg.is-dense .rg-tiles:not(.rg-names) {
+  gap: 4px;
+}
+.rail .rg.is-dense .rt-row {
+  min-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.rail .rg.is-dense .rt-g {
+  width: 36px;
+  height: 36px;
+}
+.rail .rg.is-cols .rg-tiles:not(.rg-names) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+}
+.rail .rg.is-cols .rt-row {
+  height: 100%;
+}
+/* Phones: a result is never paged ("Show more"). Its muted footnote repeats what its verdict
+   line already says ("not verified by a measurement"), and with the readout line on the figure
+   (speed and fit, gauges.css) its verdict line repeats that line; both give up their room. */
+@media (max-width: 700px) {
+  :root:not([data-mode='advanced']) .rg[data-slot='complete'] .rs-tx.is-muted,
+  :root:not([data-mode='advanced']) .stage.spd-on .rg[data-slot='complete'] .rs-st {
+    display: none;
+  }
+}
+/* A size's ring in an option is drawn too small for its number (about 8 px): the ring alone
+   stays, the size is in the option's own words. */
+.rail .rt :is(.g-num, .g-unit) {
+  display: none;
+}
+
+/* ---------- terms (terms.js): jargon with its explanation one tap away ----------
+   One affordance everywhere: a dotted underline on the word itself, a button that opens a small
+   explanation. Inline text, so the target-size rule's inline exception applies. */
+.term {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+/* A term with a low line in it (Q4_K_M, terms.js termHtml): its underline runs under the
+   underscores, clear of them, so the dots never stand in for them or hide them. */
+.term-low {
+  text-underline-position: under;
+  text-underline-offset: 2px;
+}
+.term[aria-expanded='true'] {
+  text-decoration-style: solid;
+}
+@media (hover: hover) {
+  .term:hover {
+    text-decoration-style: solid;
+  }
+}
+.term:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* A term in brackets keeps its brackets on its line: "(est.)" never breaks (terms.js termify). */
+.term-nobr {
+  white-space: nowrap;
+}
+/* "Words used here": the same 10 px from what follows it as the rail's other sections. */
+.terms-line {
+  margin: 6px 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.terms-line .term {
+  color: var(--text);
+}
+.terms-line:empty {
+  display: none;
+}
+.term-pop {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  padding: 12px 14px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgb(var(--shadow-rgb) / 0.35);
+  color: var(--text);
+  font:
+    400 13.5px/1.45 system-ui,
+    sans-serif;
+  text-align: left;
+}
+.term-pop[hidden] {
+  display: none;
+}
+.term-pop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.term-pop-t {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.term-pop-s {
+  margin: 0 0 8px;
+}
+.term-pop-a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.term-pop-a button {
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.term-pop-a button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

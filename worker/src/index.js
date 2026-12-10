@@ -1,6 +1,6 @@
 // Cloudflare Worker API proxy for voicedemo.pickyour.ai/api/*.
 // Keeps ELEVENLABS_API_KEY and TYPESAFE_API_KEY off the browser while GoDaddy serves the static
-// front end. Enforces same-origin checks and Cloudflare Access JWT verification before touching
+// front end. Enforces same-origin checks (and Access JWTs when REQUIRE_ACCESS) before touching
 // any paid upstream service, and disables server-side session recording and dictionary writes.
 // The text to speech voice follows the visitor's country from Cloudflare's own geolocation
 // (request.cf.country): used for that one request, never logged or stored.

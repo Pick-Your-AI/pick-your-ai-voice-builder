@@ -150,9 +150,12 @@ jobs:
       - run: npm ci
 
       - name: Deploy Worker via cf CLI
+        # The Cloudflare account is `accountId` in worker/cloudflare.config.ts. CLOUDFLARE_ACCOUNT_ID
+        # is deliberately not passed: cf prefers it over the config, and the production
+        # environment's value points at an old account.
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          REQUIRE_ACCESS: ${{ vars.REQUIRE_ACCESS || 'false' }}
           ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
           ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           ELEVENLABS_VOICE_MAP: ${{ vars.ELEVENLABS_VOICE_MAP }}
@@ -160,13 +163,15 @@ jobs:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN is not set in production environment — skipping Worker deploy (static GoDaddy deploy still runs)."
+            echo "CLOUDFLARE_API_TOKEN is not set — skipping Worker deploy (static GoDaddy deploy still runs)."
             echo "### API Worker deploy" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Skipped: \`CLOUDFLARE_API_TOKEN\` is not yet configured in the \`production\` environment (see #5)." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Skipped: the \`CLOUDFLARE_API_TOKEN\` Actions secret is not configured (see docs/DEPLOYMENT.md)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if [ -z "$ACCESS_TEAM_DOMAIN" ] || [ -z "$ACCESS_AUD" ]; then
-            echo "Refusing to deploy API Worker without ACCESS_TEAM_DOMAIN and ACCESS_AUD configured." >&2
+          # Cloudflare Access is optional (off for the public demo); when on, the Worker needs both.
+          if [ "$(printf '%s' "$REQUIRE_ACCESS" | tr '[:upper:]' '[:lower:]')" != "false" ] \
+            && { [ -z "$ACCESS_TEAM_DOMAIN" ] || [ -z "$ACCESS_AUD" ]; }; then
+            echo "REQUIRE_ACCESS is on: refusing to deploy API Worker without ACCESS_TEAM_DOMAIN and ACCESS_AUD." >&2
             exit 1
           fi
           umask 077

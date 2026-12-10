@@ -1,6 +1,6 @@
 // The Advanced switch is a view setting, not a turn: it moves the engine's detail level silently.
-// Simple is the engine's plainest detail level, advanced its fullest; "more detail" said aloud
-// lands on either side of the middle and moves the mode the same way.
+// Simple is the engine's plainest detail level, advanced its fullest; "be more technical" said
+// aloud lands on either side of the middle and moves the mode the same way.
 export const DETAIL = { simple: 1, advanced: 5 };
 
 /** The mode a state's detail level stands for. */

@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import catalog from '../catalog.json' with { type: 'json' };
 import { GPU_CLASSES, labelVramGb, mergeRentals } from './sources.js';
+import { applyPriceAudit } from './price-audit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argFrom = process.argv.indexOf('--from');
@@ -46,12 +47,43 @@ function fact(value, source, checked, status = 'sourced', extra = {}) {
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round = (v, d = 6) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
+const CHATGPT_PRICING = { url: 'https://chatgpt.com/pricing/', checked: '2026-12-08' };
+const CHATGPT_TEXT_CHATS = {
+  value: 'unlimited everyday text chats (subject to abuse guardrails)',
+  ...CHATGPT_PRICING,
+};
 // Values re-fetched during the spot-check that differ from the research JSON.
 const CORRECTIONS = {
   plans: {
     // perplexity.ai/hub/pricing (2026-12-02) still says 'limited daily usage' but no longer
     // mentions Pro Searches on the Free card.
     'perplexity-free': { limits: "'Good for limited daily usage'" },
+    // chatgpt.com/pricing (2026-12-08): "Everyday text chats: Unlimited*" on Free, Go, Plus and
+    // Pro, the asterisk "subject to abuse guardrails" (D-2: a published limit, not "Limited").
+    'chatgpt-free': {
+      limits:
+        'unlimited everyday text chats with GPT-6 (subject to abuse guardrails); limited uploads, image creation and voice chats',
+      limitsSource: CHATGPT_PRICING,
+      caps: CHATGPT_TEXT_CHATS,
+    },
+    'chatgpt-go': { caps: CHATGPT_TEXT_CHATS },
+    'chatgpt-plus': { caps: CHATGPT_TEXT_CHATS },
+    'chatgpt-pro-100': { caps: CHATGPT_TEXT_CHATS },
+    'chatgpt-pro-200': { caps: CHATGPT_TEXT_CHATS },
+    'chatgpt-pro-500': { caps: CHATGPT_TEXT_CHATS },
+    // microsoft.com's Premium page (2026-12-07) offers research with Copilot ("detailed,
+    // source-cited reports") and no coding feature; the snapshot filed its Researcher and Analyst
+    // agents under coding.
+    'm365-premium': {
+      includes: {
+        agents_coding: null,
+        deep_research: {
+          value:
+            'Copilot research: detailed, source-cited reports (the plan page lists no coding feature)',
+          checked: '2026-12-07',
+        },
+      },
+    },
   },
   // Amazon Nova cache reads the research snapshot left out, read from the AWS Price List API
   // (AWS_PRICE_LIST) on 2026-12-04 while re-checking the models.dev disagreements. Each is the
@@ -100,7 +132,7 @@ function fixText(value) {
 /**
  * A plan's title from its product and plan name without a doubled word: "Microsoft 365 Copilot"
  * + "Copilot Business" → "Microsoft 365 Copilot Business"; a plan name that already starts with
- * the product is used as is.
+ * the product, or with its first two words ("Google AI plans" + "Google AI Plus"), is used as is.
  */
 function planTitle(product, plan) {
   const p = String(product ?? '').trim();
@@ -110,6 +142,12 @@ function planTitle(product, plan) {
   if (n.toLowerCase().startsWith(p.toLowerCase())) return n;
   const pw = p.split(/\s+/);
   const nw = n.split(/\s+/);
+  if (
+    pw.length >= 2 &&
+    nw.length >= 2 &&
+    pw.slice(0, 2).join(' ').toLowerCase() === nw.slice(0, 2).join(' ').toLowerCase()
+  )
+    return n;
   for (let k = Math.min(pw.length, nw.length); k > 0; k -= 1) {
     if (pw.slice(-k).join(' ').toLowerCase() === nw.slice(0, k).join(' ').toLowerCase())
       return [...pw, ...nw.slice(k)].join(' ');
@@ -647,16 +685,20 @@ function planEntitlements(rec, meta) {
     checked: src.checked,
     status: 'sourced',
   });
+  // A spot-check correction (CORRECTIONS.plans[id].includes) replaces the snapshot's entry, with
+  // its own check date; null drops it.
+  const fixes = CORRECTIONS.plans[meta.id]?.includes ?? {};
   for (const [key, label] of Object.entries(ENTITLEMENT_LABELS)) {
     if (key === 'chat') continue;
-    const v = rec.includes?.[key];
+    const fix = fixes[key];
+    const v = fix !== undefined ? (fix?.value ?? null) : rec.includes?.[key];
     if (v == null) continue;
     out.push({
       key,
       label,
       value: v,
       source: src.url,
-      checked: src.checked,
+      checked: fix?.checked ?? src.checked,
       status: /\[INFERENCE\]/.test(v) ? 'inferred' : 'sourced',
     });
   }
@@ -732,23 +774,26 @@ function planLimits(rec, id) {
     url: rec.price.url,
     checked: rec.price.checked,
   });
-  const published = CORRECTIONS.plans[id]?.limits ?? rec.limits?.published;
+  const fix = CORRECTIONS.plans[id] ?? {};
+  const published = fix.limits ?? rec.limits?.published;
+  const saidSource = fix.limitsSource ?? s;
   const rows = [];
   if (published && !/^not published$/i.test(published)) {
     rows.push({
       label: 'Published limits',
       value: published,
-      source: s.url,
-      checked: s.checked,
+      source: saidSource.url,
+      checked: saidSource.checked,
       status: /\[INFERENCE\]/.test(published) ? 'inferred' : 'sourced',
     });
   }
-  const caps = rec.limits?.numeric_caps;
+  const caps = fix.caps?.value ?? rec.limits?.numeric_caps;
+  const capsSource = fix.caps ?? s;
   rows.push({
     label: 'Numeric caps',
     value: caps && !/not published/.test(caps) ? caps : null,
-    source: s.url,
-    checked: s.checked,
+    source: capsSource.url,
+    checked: capsSource.checked,
     status: caps && !/not published/.test(caps) ? 'sourced' : 'unknown',
   });
   if (rec.limits?.relative) {
@@ -1097,6 +1142,15 @@ function buildApi() {
         priceChange: m.price_change
           ? {
               effective: m.price_change.effective,
+              // The vendor calls today's rates an intro price: they end the day before the change.
+              ...(/\bintro price\b/i.test(m.tier ?? '')
+                ? {
+                    kind: 'intro_end',
+                    introUntil: new Date(Date.parse(m.price_change.effective) - 86_400_000)
+                      .toISOString()
+                      .slice(0, 10),
+                  }
+                : { kind: 'change' }),
               input: fact(num(m.price_change.input), src, p.checked, 'sourced', unit),
               cachedInput: fact(num(m.price_change.cached_input), src, p.checked, 'sourced', unit),
               output: fact(num(m.price_change.output), src, p.checked, 'sourced', unit),
@@ -1774,7 +1828,7 @@ function rf(f, status = 'sourced', over = {}) {
   return fact(
     value,
     over.source ?? f?.source_url,
-    f?.checked_at ?? SNAPSHOT,
+    over.checked ?? f?.checked_at ?? SNAPSHOT,
     status === 'sourced' && inferred ? 'inferred' : status,
     { note: note || undefined },
   );
@@ -2235,6 +2289,8 @@ const COMPLIANCE = {
       no_training: ['yes', 'paid services only; unpaid use improves products'],
       dpa: ['yes', 'paid services'],
     },
+    // The API plan is priced at the paid tier's rates, so its answer is the paid tier's.
+    training: ['off', 'paid tier; free-tier requests improve Google’s products'],
   },
   'google-vertex': {
     subjects: ['google-vertex'],
@@ -2291,10 +2347,11 @@ const COMPLIANCE = {
       ],
       no_training: [
         'not_confirmed',
-        'pay-as-you-go customers can opt out; the default is not stated',
+        'pay-as-you-go customers can opt out at any time; the default is not stated',
       ],
       dpa: 'yes',
     },
+    training: 'user_choice',
   },
   'deepseek-api': {
     subjects: ['deepseek'],
@@ -2328,8 +2385,8 @@ const COMPLIANCE = {
       ],
       retention_controls: ['yes', 'data_retention_mode none per Region, account or project'],
       no_training: [
-        'not_confirmed',
-        'model providers cannot see prompts; a training statement was not captured',
+        'yes',
+        'AWS and the model providers do not train on Bedrock inputs or outputs (Bedrock FAQ)',
       ],
       dpa: 'yes',
     },
@@ -2351,10 +2408,11 @@ const COMPLIANCE = {
       ],
       no_training: [
         'not_confirmed',
-        'opt-in or opt-out in Data Controls; the default is not stated',
+        'you can opt out in Data Controls at any time; the default is not stated',
       ],
       dpa: 'yes',
     },
+    training: 'user_choice',
   },
   'azure-openai-foundry': {
     subjects: ['azure'],
@@ -2463,7 +2521,7 @@ const COMPLIANCE = {
         'public endpoints can change region; dedicated endpoints fix it',
       ],
       retention_controls: ['yes', 'zero retention is an opt-in; the default stores prompts'],
-      no_training: ['not_confirmed', 'the default stores data for speculative decoding'],
+      no_training: ['yes', 'content is not used to train models, with or without zero retention'],
       dpa: ['not_confirmed', 'DPA page found through a search result, not fetched'],
     },
   },
@@ -2476,7 +2534,7 @@ const COMPLIANCE = {
       residency_us: ['yes', 'choose a region per deployment'],
       residency_eu: 'not_confirmed',
       retention_controls: ['yes', 'zero retention by default for Model APIs'],
-      no_training: 'not_confirmed',
+      no_training: 'yes',
       dpa: 'not_confirmed',
     },
   },
@@ -2555,6 +2613,42 @@ const REWORD = {
   'deepinfra.baa':
     'vendor’s trust center lists HIPAA; whether it signs a BAA is not in the fetched text',
 };
+// No-training facts re-read on the cited page (or the vendor's page that answers it) on
+// 2026-12-08, where the research left the answer unknown or incomplete.
+const RECHECKED = '2026-12-08';
+const NO_TRAINING_FIX = {
+  'mistral-api': {
+    value:
+      'Studio free mode: may be used for training, opt-out available; pay-as-you-go: customers keep control and can opt out at any time (default not stated)',
+  },
+  'aws-bedrock': {
+    value:
+      'yes — AWS and third-party model providers do not use Bedrock inputs or outputs to train Amazon Nova, Amazon Titan or third-party models',
+    source: 'https://aws.amazon.com/bedrock/faqs/',
+  },
+  'cohere-api': {
+    value:
+      'opt out at any time in Data Controls (toggle off); the default is not stated on the page',
+  },
+  'nebius-token-factory': {
+    value:
+      'yes — content is not used to train, fine-tune or improve any model, with or without zero retention; without it, data is kept for speculative decoding',
+  },
+  baseten: { value: 'yes — Baseten does not use customer content to train or fine-tune models' },
+  cerebras: {
+    value:
+      'training not stated; the page says prompts, requests, responses and model output are not retained',
+  },
+};
+
+// What the API plan says about training by default ('off' | 'on' | 'user_choice' | 'unknown'):
+// the curated value, else the no_training outcome ('yes' → off, 'no' → on). Note: its scope.
+function trainingOf(cur) {
+  const [value, note] = [cur.training].flat();
+  if (value) return { value, ...(note ? { note } : {}) };
+  const outcome = [cur.meets.no_training ?? 'not_confirmed'].flat()[0];
+  return { value: { yes: 'off', no: 'on' }[outcome] ?? 'unknown' };
+}
 
 function buildCompliance(teamRecords) {
   const teamById = new Map(teamRecords.map((t) => [t.id, t]));
@@ -2574,13 +2668,16 @@ function buildCompliance(teamRecords) {
         fedramp: fedrampFact(r.id),
         residency: rf(r.residency),
         retention_controls: rf(r.zero_retention),
-        no_training: rf(r.no_training_default),
+        no_training: NO_TRAINING_FIX[r.id]
+          ? rf(r.no_training_default, 'sourced', { ...NO_TRAINING_FIX[r.id], checked: RECHECKED })
+          : rf(r.no_training_default),
         dpa: rf(r.dpa),
         certifications: team
           ? { ...team.admin.certifications }
           : certFact(cur.certs, r.certifications),
       },
       meets: outcomes(cur.meets, r.id),
+      training: trainingOf(cur),
       trustCenter: r.trust_center
         ? { url: r.trust_center.url ?? null, note: r.trust_center.note ?? null }
         : null,
@@ -2630,6 +2727,13 @@ const ONPREM = {
   },
   'dell-pro-max-gb300': {
     title: 'Dell Pro Max with GB300 (DGX Station class)',
+    // Read during a sale (the page's 'Cyber Week' banner): never ranked as a regular price.
+    promo: {
+      status: 'possible',
+      until: null,
+      regular: null,
+      note: "the page showed a 'Cyber Week' sale banner when the price was read; whether this price is discounted, its regular price and the sale's end date were not recorded",
+    },
     gpus: 1,
     memoryGb: 252,
     memoryKind: 'gpu',
@@ -2739,6 +2843,7 @@ function buildOnprem() {
       quote,
       from: from && !quote,
       asOf: quote ? null : `as of ${p.checked_at}, US online price`,
+      ...(cur.promo && !quote ? { promo: cur.promo } : {}),
     };
     const gpuSrc = typeof pv === 'object' && pv?.gpus ? p.source_url : s.memory?.source_url;
     const rack = typeof s.rack_units?.value === 'number' ? s.rack_units.value : null;
@@ -2966,7 +3071,9 @@ const RIGHTS_COMMON =
   'Facts copied from the providers’ own published pages or official price APIs, with attribution; list prices as of the checked date; no endorsement implied.';
 const header = (extra) => ({ snapshot: SNAPSHOT, market: 'US', currency: 'USD', ...extra });
 
-const { plans, excluded: planExcluded } = buildPlans();
+const { plans: researched, excluded: planExcluded } = buildPlans();
+// The dated re-check of team and enterprise plan prices (price-audit.mjs) over the research.
+const plans = applyPriceAudit(researched);
 const api = buildApi();
 const ep = buildEndpoints();
 const rent = buildRentals();

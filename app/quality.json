@@ -156,6 +156,7 @@
       "label": "Conversation",
       "short": "Conversation",
       "ask": "which answers people prefer in blind side-by-side chats",
+      "plain": "chatting, answering questions, giving advice",
       "independent": ["LMArena text – overall"],
       "vendor": ["Arena Hard v2", "Arena-Hard v2*", "Arena Hard", "MultiChallenge", "Wildbench v2"]
     },
@@ -164,6 +165,7 @@
       "label": "Following instructions",
       "short": "Instructions",
       "ask": "doing what it is told: format, length and other constraints",
+      "plain": "keeping to the format, length or style you ask for",
       "independent": ["LMArena text – instruction_following"],
       "vendor": ["IFBench", "IFBench (AllenAI)", "IFEval", "MultiIF", "IF (Internal; accuracy)"]
     },
@@ -172,6 +174,7 @@
       "label": "Reasoning",
       "short": "Reasoning",
       "ask": "graduate-level science questions",
+      "plain": "hard problems in maths, science or planning",
       "independent": ["GPQA diamond"],
       "vendor": [
         "GPQA Diamond",
@@ -186,6 +189,7 @@
       "label": "Coding",
       "short": "Coding",
       "ask": "writing and fixing code",
+      "plain": "writing and fixing code",
       "independent": [
         "LMArena text – coding",
         "Aider polyglot",
@@ -206,6 +210,7 @@
       "label": "Using tools",
       "short": "Tools",
       "ask": "calling functions and APIs correctly",
+      "plain": "acting through other apps and your own code: search, calendars, databases",
       "independent": [],
       "vendor": [
         "BFCL-V4",
@@ -225,6 +230,7 @@
       "label": "Speech in",
       "short": "Speech in",
       "ask": "translating and transcribing speech it hears",
+      "plain": "turning speech into text, or into another language",
       "extra": true,
       "independent": [],
       "vendor": ["FLEURS (lower is better)", "CoVoST"]

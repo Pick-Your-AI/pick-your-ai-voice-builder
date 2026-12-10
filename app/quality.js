@@ -11,19 +11,37 @@
 // models, labelled as such, plus what a quant publisher measured for this model where it did.
 // quantStudiesFor gives studies of one specific model (quant.studies), only for that model.
 import Q from './quality.json' with { type: 'json' };
+import { whenIn } from './late-data.js';
 import { allowed } from './rights.js';
+import { dayText } from './offers/sources.js';
 
-export const QUALITY_CREDIT = Q.credit;
-export const QUALITY_CHECKED = Q.checked;
-export const QUALITY_TASKS = Q.tasks;
-export const ECI_CAPTION = Q.eci.caption;
-export const EXCLUDED_SOURCES = Q.excluded;
-
-const BY_MODEL = new Map();
-for (const r of Q.records) {
-  if (!allowed(r)) continue;
-  if (!BY_MODEL.has(r.model)) BY_MODEL.set(r.model, []);
-  BY_MODEL.get(r.model).push(r);
+// Set once quality.json is in (late-data.js: after the first question in the page).
+export let QUALITY_CREDIT = '';
+export let QUALITY_CHECKED = '';
+export let QUALITY_TASKS = [];
+export let ECI_CAPTION = '';
+export let EXCLUDED_SOURCES = [];
+let QT = null; // the quantization ladder (Q.quant)
+let byModel = null;
+whenIn(() => {
+  QUALITY_CREDIT = Q.credit;
+  QUALITY_CHECKED = Q.checked;
+  QUALITY_TASKS = Q.tasks;
+  ECI_CAPTION = Q.eci.caption;
+  EXCLUDED_SOURCES = Q.excluded;
+  QT = Q.quant;
+  byModel = null;
+}, Q);
+/** The records each model may show (rights.js), made on first use. */
+function BY_MODEL() {
+  if (byModel) return byModel;
+  byModel = new Map();
+  for (const r of Q.records ?? []) {
+    if (!allowed(r)) continue;
+    if (!byModel.has(r.model)) byModel.set(r.model, []);
+    byModel.get(r.model).push(r);
+  }
+  return byModel;
 }
 /** Order of precedence among independent sources: own runs with logs, human preference, leaderboards. */
 const RANK = { epoch: 0, lmarena: 1, aider: 2, swebench: 2 };
@@ -67,6 +85,22 @@ function effortWords(effort) {
   if (/^\d+K$/.test(effort)) return `${effort} thinking budget`;
   return `reasoning effort ${effort}`;
 }
+const EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+/**
+ * The reasoning setting a score was measured at: the record's effort, else the one its leaderboard
+ * entry names ("Claude Haiku 5.5 (High)", "(High, 20260813)"); null when none is stated or none
+ * was used. A model run with reasoning bills those tokens, which a reply-length cost leaves out.
+ */
+function reasoningOf(r) {
+  if (r.effort) return r.effort === 'none' ? null : r.effort;
+  const tail = /\(([^)]*)\)\s*$/.exec(r.entry ?? '')?.[1] ?? '';
+  return (
+    tail
+      .split(',')
+      .map((x) => x.trim().toLowerCase())
+      .find((x) => EFFORTS.has(x)) ?? null
+  );
+}
 
 /** One record as a score: value, setting, labels and its source, ready for a cell or a popover. */
 function scoreOf(r, { matched = null, others = [] } = {}) {
@@ -101,6 +135,8 @@ function scoreOf(r, { matched = null, others = [] } = {}) {
     setting,
     effort: r.effort ?? null,
     effortWords: effortWords(r.effort),
+    // The reasoning setting the score was measured at (record or leaderboard entry), or null.
+    reasoning: reasoningOf(r),
     matched,
     ci: r.ci ?? null,
     ciText,
@@ -184,7 +220,7 @@ function taskOf(task, rows, reasoning) {
  * - gap: why evidence is missing, when known; related: related-model entries named, never scored.
  */
 export function qualityFor(modelId, { reasoning = null } = {}) {
-  const rows = BY_MODEL.get(modelId) ?? [];
+  const rows = BY_MODEL().get(modelId) ?? [];
   const own = rows.filter((r) => !r.related);
   const eciRow = own.find((r) => r.by === 'eci') ?? null;
   const all = Object.fromEntries(Q.tasks.map((t) => [t.id, taskOf(t, own, reasoning)]));
@@ -219,7 +255,6 @@ export function qualityFor(modelId, { reasoning = null } = {}) {
 }
 
 // ---------- quantization: the general ladder for a version ----------
-const QT = Q.quant;
 const lower = (s) => String(s ?? '').toLowerCase();
 const isReference = (q) => QT.reference.some((x) => lower(x) === lower(q));
 
@@ -563,6 +598,6 @@ export function qualityHtml(modelId, opts) {
       : '') +
     `<dl class="q-dl">${rows}</dl>` +
     (x.gap ? `<p class="q-gap">${esc(x.gap)}</p>` : '') +
-    `<p class="q-credit">${esc(x.credit)} Checked ${esc(x.checked)}.</p></div>`
+    `<p class="q-credit">${esc(x.credit)} Checked ${esc(dayText(x.checked) ?? x.checked)}.</p></div>`
   );
 }

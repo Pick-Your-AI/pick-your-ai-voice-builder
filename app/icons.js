@@ -33,6 +33,9 @@ export const ICONS = {
   // ----- actions -----
   pick: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  // Two columns side by side: a comparison (never a check mark, which reads as done).
+  compare:
+    '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M5.5 9h2M5.5 12.5h2M16.5 9h2M16.5 12.5h2"/>',
   overview:
     '<circle cx="5.5" cy="6" r="1.5"/><circle cx="5.5" cy="12" r="1.5"/><circle cx="5.5" cy="18" r="1.5"/><path d="M10 6h10M10 12h10M10 18h10"/>',
   remove: '<path d="M4 7h16M10 7V4h4v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
@@ -71,6 +74,24 @@ export function iconSvg(name, size = 18) {
     `fill="none" stroke="currentColor" stroke-width="${+((1.5 * 24) / size).toFixed(2)}" ` +
     `stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`
   );
+}
+
+// Status marks (✓ likely fits, ◐ partly, ✗ does not), drawn rather than set as text: the system UI
+// font has none of the three, and finding a fallback font for them costs text shaping on every
+// new list. The words beside a mark (and the labels) still say the status.
+const MARKS = {
+  '✓': '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  '◐': '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>',
+  '✗': '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+};
+
+/** A status mark as an inline icon one em square, or null for a shape that stays text ("?"). */
+export function markSvg(shape) {
+  const d = MARKS[shape];
+  return d
+    ? `<svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" ` +
+        `stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+    : null;
 }
 
 /** Put (or swap) an element's icon: its first `svg.ic`, drawn from `data-icon` or `name`. */

@@ -10,3 +10,5 @@ package-lock.json
 contracts/v1/
 # Managed by Pullfrog ("DO NOT EDIT EXCEPT WHERE INDICATED").
 .github/workflows/pullfrog.yml
+# Vendored, unmodified brand kit release file (pick-your-ai-brand-kit); update through its release PRs.
+app/brand/

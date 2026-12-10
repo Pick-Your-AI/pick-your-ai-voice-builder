@@ -205,9 +205,9 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `Access JWT gate` (alt: `Cloudflare Access verification`)
 - **Upper class:** `upper.Rule`
-- **Definition:** Fail-closed Worker authentication check (`worker/src/access.js`) verifying `Cf-Access-Jwt-Assertion` RS256 JWKS signatures (`iss`, `aud`, `exp`, `nbf`) alongside same-origin checks before proxying paid ElevenLabs STT/TTS or TypeSafe Jev calls.
+- **Definition:** Optional Worker authentication check (`worker/src/access.js`), on when `REQUIRE_ACCESS` is not `false` (off for the public demo), then fail-closed: verifies `Cf-Access-Jwt-Assertion` RS256 JWKS signatures (`iss`, `aud`, `exp`, `nbf`) alongside same-origin checks before proxying paid ElevenLabs STT/TTS or TypeSafe Jev calls.
 - **Datatype:** `concept`
-- **Cite:** `worker/src/access.js:71-182`, `worker/src/index.js:204-220`, `docs/DEPLOYMENT.md:18-26,81`
+- **Cite:** `worker/src/access.js:71-182`, `worker/src/index.js:204-220`, `docs/DEPLOYMENT.md:19-26,80-97`
 
 ### `term.voice_builder.provenance_manifest`
 
