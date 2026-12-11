@@ -70,6 +70,7 @@ import {
 import { loadPartsLines, popoverLines } from './popover-facts.js';
 import { offerChartable } from './candidate-view.js';
 import { createRecording } from './recording.js';
+import { newSessionId } from './recording-policy.js';
 
 const $ = (id) => document.getElementById(id);
 // Developer tools only with ?debug: turn corrections ("That's wrong") and Diagnostics (backend
@@ -168,15 +169,15 @@ installTips();
 // lands sooner is in the first render).
 let started = false;
 const livePrices = createLivePrices({ onUpdate: () => started && render() });
+// One recording file per conversation, renewed on page load and after each start over.
+let session = newSessionId();
 // Opt-in recording (recording.js): asked the first time the visitor talks or types.
 const recording = createRecording({
   config: () => config,
+  conversationId: () => session,
   onChange: () => showSession(),
   onError: (message) => showError(message),
 });
-// One recording file per conversation: a new id on page load and after every "start over".
-const newSession = () => new Date().toISOString().replace(/[:.]/g, '-');
-let session = newSession();
 
 // The profile (e.g. "read the options out loud") is about the person, so it survives reloads.
 const PROFILE_KEY = 'voice-builder.profile';
@@ -2388,7 +2389,7 @@ function finishTurn(
   else if (correcting && JSON.stringify(after) !== JSON.stringify(snap(before)))
     endCorrection(true, { shown: text });
   if (events.some((e) => e.type === 'reset')) {
-    session = newSession();
+    session = newSessionId();
     turnNo = 0;
     lastTurn = null;
     showSession();
@@ -2589,9 +2590,11 @@ function onFinal(raw, kind) {
     replaced: heard.replaced,
     echoSources: heard.echoSources,
   };
+  // Keep the original question and conversation even if the visitor moves on during interpretation.
+  const attempted = { session, step: vm.displayed[0] ?? null, input, before: snap(state) };
   if (!heard.text) {
     showHeard(`Ignored (my own voice): "${raw}"`);
-    record({ type: 'ignored', reason: 'echo', input, before: snap(state) });
+    record({ ...attempted, type: 'ignored', reason: 'echo' });
     return orb.setTranscript(transcript.committed, '');
   }
   transcript.committed = heard.text;
@@ -2644,7 +2647,7 @@ function onFinal(raw, kind) {
         // The build changed while Jev read this (a click, start over, undo): its answer was read
         // against a conversation that is gone, so it is dropped rather than applied to the new one.
         showHeard(`Not applied: "${heard.text}" (the build changed while I was reading it)`);
-        record({ type: 'discarded', reason: 'state changed', input, before: snap(state) });
+        record({ ...attempted, type: 'discarded', reason: 'state changed' });
         return;
       }
       showJev(data, heard.text, false, request, routed);
@@ -2660,7 +2663,7 @@ function onFinal(raw, kind) {
         state = { ...state, hints: {} };
         render();
         showHeard(`Not for me: "${heard.text}"`);
-        record({ type: 'ignored', reason: 'not addressed', input, jev, before: snap(state) });
+        record({ ...attempted, type: 'ignored', reason: 'not addressed', jev });
         return;
       }
       const turnBefore = turnNo;
@@ -2676,7 +2679,7 @@ function onFinal(raw, kind) {
       // The build changed meanwhile: what this sentence names may no longer be on screen.
       if (revision === asked) readWithoutJev(heard.text, input, error);
       else showTrouble('understand', error);
-      record({ type: 'error', input, message: error.message });
+      record({ ...attempted, type: 'error', message: error.message });
     }
   });
 }

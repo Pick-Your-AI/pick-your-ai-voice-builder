@@ -736,23 +736,40 @@ function fakeD1() {
   assert.equal((await call('POST', '/api/trace', turn(7))).status, 403);
   console.log('ok   recording: DELETE /api/session/:id removes that session and nothing else');
 
-  // Retention: even with a recent turn, an expired session refuses writes and is deleted.
+  // Retention starts at first consent, including turns written just before expiry.
   const now = Date.now();
   const old = newSessionId();
   db.sqlite
     .prepare('INSERT INTO sessions (id, created, consent_version) VALUES (?, ?, ?)')
-    .run(old, now - RETENTION_MS - 1000, CONSENT_VERSION);
+    .run(old, now - RETENTION_MS, CONSENT_VERSION);
   db.sqlite
     .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 1, ?), (?, 2, ?)')
     .run(old, now - RETENTION_MS - 1000, old, now - 60_000);
-  const expiredGrant = await call('POST', '/api/consent', {
-    session: old,
-    granted: true,
-    version: CONSENT_VERSION,
-  });
-  assert.equal(expiredGrant.status, 409);
-  assert.equal((await expiredGrant.json()).expired, true);
-  assert.equal((await call('POST', '/api/trace', { ...turn(3), sid: old })).status, 403);
+  const realNow = Date.now;
+  const grant = { session: old, granted: true, version: CONSENT_VERSION };
+  let clock = now - 1;
+  Date.now = () => clock;
+  try {
+    const justBeforeExpiry = await call('POST', '/api/consent', grant);
+    assert.equal(justBeforeExpiry.status, 200);
+    assert.equal((await justBeforeExpiry.json()).expiresAt, now, 'grant preserves first consent');
+    assert.equal((await call('POST', '/api/trace', turn(3, { sid: old }))).status, 200);
+    assert.equal(
+      db.rows('SELECT ts FROM turns WHERE session_id = ? AND seq = 3', old)[0].ts,
+      now - 1,
+    );
+    clock = now;
+    const expiredGrant = await call('POST', '/api/consent', grant);
+    assert.equal(expiredGrant.status, 409);
+    assert.equal((await expiredGrant.json()).expired, true);
+    assert.equal((await call('POST', '/api/trace', turn(4, { sid: old }))).status, 403);
+    assert.equal(
+      (await call('POST', '/api/trace', turn(5, { sid: old, type: 'timing', ref: 3 }))).status,
+      403,
+    );
+  } finally {
+    Date.now = realNow;
+  }
   db.sqlite
     .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 9, ?)')
     .run(other, now - RETENTION_MS - 5);
@@ -766,7 +783,7 @@ function fakeD1() {
       .rows('SELECT session_id, seq FROM turns ORDER BY session_id, seq')
       .map((r) => [r.session_id, r.seq]),
     [[other, 1]],
-    'the old turn and all turns under the expired session are deleted',
+    'the purge removes every turn under the expired session, including the last millisecond',
   );
   assert.equal(
     db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', old)[0].n,

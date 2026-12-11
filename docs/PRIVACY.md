@@ -88,3 +88,4 @@ you say yes to saving; the yes only decides whether **we** keep the text.
   repository (see AGENTS.md).
 - Locally, `npm start` asks the same question and writes to `app/sessions/` (gitignored);
   `VOICE_RECORD_WITHOUT_CONSENT=1` records without asking, for development on your own speech.
+  In that mode, **Delete this conversation** removes the current conversation file.

@@ -79,17 +79,17 @@ async function startServer() {
 }
 
 /** A fresh visitor: their own storage, the hosted API answered by the check, every call logged. */
-async function visitor(browser, viewport) {
+async function visitor(browser, viewport, config = CONFIG) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const calls = [];
   await context.route('**/api/**', async (route) => {
     const req = route.request();
-    const path = new URL(req.url()).pathname;
+    const { pathname: path, search } = new URL(req.url());
     const body = req.postData() ? JSON.parse(req.postData()) : null;
-    if (path === '/api/config') return route.fulfill({ json: CONFIG });
+    if (path === '/api/config') return route.fulfill({ json: config });
     if (path === '/api/dictionary') return route.fallback();
-    calls.push({ method: req.method(), path, body });
+    calls.push({ method: req.method(), path, search, body });
     if (path === '/api/consent') return route.fulfill({ json: { ok: true } });
     if (path === '/api/trace') return route.fulfill({ json: { ok: true, stored: true } });
     if (path.startsWith('/api/session/'))
@@ -286,6 +286,44 @@ try {
     await v.context.close();
   }
   console.log('ok   concurrent tabs, withdrawal, deletion, and fresh opt-in after expiry');
+
+  {
+    const v = await visitor(browser, { width: 1100, height: 900 }, { ...CONFIG, jev: true });
+    await v.type('sort ambient observations');
+    const failure = v.page.waitForRequest((req) => {
+      return new URL(req.url()).pathname === '/api/trace' && req.postDataJSON().type === 'error';
+    });
+    await v.page.locator('#recording[open] [data-choice="yes"]').click();
+    const trace = (await failure).postDataJSON();
+    assert.equal(typeof trace.step, 'string', 'a failed attempt includes the question on screen');
+    assert.equal(trace.input.kind, 'typed');
+    assert.equal(trace.input.text, 'sort ambient observations');
+    await v.context.close();
+  }
+  console.log('ok   recording a failed attempt preserves its question and input');
+
+  {
+    const v = await visitor(
+      browser,
+      { width: 1100, height: 900 },
+      { ...CONFIG, mode: 'local', recording: true },
+    );
+    await v.clickOption();
+    const [trace] = v.traces();
+    assert.ok(trace?.body.session);
+    assert.equal(trace.body.sid, undefined);
+    await v.page.click('#more-tools');
+    await v.page.click('#recording-settings');
+    await v.page.getByRole('button', { name: 'Delete this conversation' }).click();
+    await v.page
+      .getByText('Deleted: 1 saved record. Local development saves each new turn.')
+      .waitFor();
+    const deletion = v.calls.find((call) => call.method === 'DELETE');
+    assert.equal(deletion.path, `/api/session/${trace.body.session}`);
+    assert.equal(deletion.search, '?conversation=1');
+    await v.context.close();
+  }
+  console.log('ok   local override can delete its current recording file without a consent ID');
 } finally {
   await browser.close();
   server.kill();

@@ -43,10 +43,16 @@ function load() {
 
 /**
  * `config()`: app.js's current config; its `recording` is 'opt-in' (ask), true (the local-dev
- * override: always record) or false (this deployment stores nothing). `onChange` runs after the
- * answer changes; `onError(message)` shows a failure.
+ * override: always record) or false (this deployment stores nothing). `conversationId()` names
+ * the current local recording file. `onChange` runs after the answer changes; `onError(message)`
+ * shows a failure.
  */
-export function createRecording({ config, onChange = () => {}, onError = () => {} }) {
+export function createRecording({
+  config,
+  conversationId,
+  onChange = () => {},
+  onError = () => {},
+}) {
   let saved = load(); // { id, choice: 'yes' | 'no', version, expiresAt }
   let asking = null; // the pending ready() promise while the question is open
   let dialog = null;
@@ -54,6 +60,7 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
   const turnSeq = new Map(); // `${conversation}#${turn}` → seq of its stored turn
 
   const mode = () => config().recording;
+  const deletionId = () => (mode() === true ? conversationId() : saved.id);
   function store(next) {
     saved = next;
     try {
@@ -110,21 +117,20 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
   }
 
   async function deleteData() {
-    if (!saved.id) return { turns: 0 };
-    const { ok, status, data } = await request(
-      'DELETE',
-      `/api/session/${encodeURIComponent(saved.id)}`,
-    );
+    const id = deletionId();
+    if (!id) return { turns: 0 };
+    const local = mode() === true;
+    const path = `/api/session/${encodeURIComponent(id)}${local ? '?conversation=1' : ''}`;
+    const { ok, status, data } = await request('DELETE', path);
     if (!ok && status !== 404) throw new Error(data.error ?? `Delete failed (${status})`);
-    // A later yes starts over with a new random ID.
-    store({ choice: 'no', version: CONSENT_VERSION });
+    if (!local) store({ choice: 'no', version: CONSENT_VERSION });
     turnSeq.clear();
     return data.deleted ?? { turns: 0 };
   }
 
   /** Stamp each tab's trace independently and retain the matching turn ID for timings. */
   function stamp(record) {
-    if (!saved.id || saved.choice !== 'yes') return record;
+    if (mode() === true || !saved.id || saved.choice !== 'yes') return record;
     const seq = newTraceSequence();
     const key = `${record.session}#${record.turn}`;
     if (record.type === 'turn') turnSeq.set(key, seq);
@@ -203,8 +209,13 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
     }
     q('.rec-manage').hidden = !settings;
     // The ID a deletion or access request by email can name.
-    q('.rec-id').textContent = settings && saved.id ? `Your session ID: ${saved.id}` : '';
-    q('[data-act="delete"]').disabled = !saved.id;
+    const id = deletionId();
+    const local = mode() === true;
+    const idLabel = local ? 'conversation' : 'session';
+    q('.rec-id').textContent = settings && id ? `Your ${idLabel} ID: ${id}` : '';
+    const deleteButton = q('[data-act="delete"]');
+    deleteButton.textContent = local ? 'Delete this conversation' : 'Delete my data';
+    deleteButton.disabled = !id;
     if (settings)
       say(
         mode() === true
@@ -268,8 +279,12 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
     try {
       const deleted = await deleteData();
       render('settings');
+      const count = deleted.turns ?? 0;
+      const plural = count === 1 ? '' : 's';
       say(
-        `Deleted: ${deleted.turns ?? 0} saved turn${deleted.turns === 1 ? '' : 's'} and your session ID. Recording is off.`,
+        mode() === true
+          ? `Deleted: ${count} saved record${plural}. Local development saves each new turn.`
+          : `Deleted: ${count} saved turn${plural} and your session ID. Recording is off.`,
       );
     } catch (error) {
       button.disabled = false;

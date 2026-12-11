@@ -201,10 +201,22 @@ console.log('ok   consent, trace key, session ID, device and country rules');
   const ignored = storedRecord({
     type: 'ignored',
     reason: 'not addressed',
+    step: 'route',
     input: { kind: 'speech', text: 'hello there' },
   });
   assert.equal(ignored.row.error, 'ignored: not addressed');
-  assert.equal(storedRecord({ type: 'error', message: 'Jev failed' }).row.error, 'Jev failed');
+  assert.equal(ignored.row.step, 'route');
+  assert.equal(ignored.row.input_mode, 'speech');
+  const error = storedRecord({
+    type: 'error',
+    message: 'Jev failed',
+    step: 'route',
+    input: { kind: 'typed', text: 'hello there' },
+  });
+  assert.equal(error.row.error, 'Jev failed');
+  assert.equal(error.row.step, 'route');
+  assert.equal(error.row.input_mode, 'typed');
+  assert.equal(error.row.input_text, 'hello there');
   const correction = storedRecord({
     type: 'correction',
     ref: 4,
@@ -300,6 +312,9 @@ try {
 
   // Withdraw: refused at once.
   await store.consent({ session: sid, granted: false });
+  const withdrawn = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[sid];
+  assert.equal(withdrawn.device, null);
+  assert.ok(withdrawn.withdrawnAt);
   assert.equal(await refused(store.trace(record({ seq: 2 }))), 403);
   assert.equal((await lines()).length, 1);
 
@@ -322,8 +337,27 @@ try {
   // The local-dev override records without asking, still scrubbed.
   const dev = createRecordingStore({ dir, withoutConsent: true });
   assert.equal(dev.recording, true);
-  await dev.trace({ session: 'dev', type: 'turn', input: { text: 'call 020 123 4567' } });
-  assert.equal(JSON.parse((await lines('dev'))[0]).input.text, 'call [phone]');
+  const conversation = newSessionId();
+  await dev.trace({ session: conversation, type: 'turn', input: { text: 'call 020 123 4567' } });
+  assert.equal(JSON.parse((await lines(conversation))[0]).input.text, 'call [phone]');
+  await store.trace(record({ session: conversation, sid: other }));
+  await dev.trace({ session: '2026-12-08T10-00-01-000Z', type: 'turn' });
+  assert.equal(await refused(store.removeConversation(conversation)), 403);
+  assert.deepEqual(await dev.removeConversation(conversation), {
+    ok: true,
+    deleted: { turns: 2, session: 0 },
+  });
+  assert.deepEqual(await lines(conversation), []);
+  assert.equal((await lines()).length, 1, 'a separate conversation is kept');
+  assert.equal(
+    JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[other].version,
+    CONSENT_VERSION,
+  );
+  assert.deepEqual(await dev.removeConversation('2026-12-08T10-00-01-000Z'), {
+    ok: true,
+    deleted: { turns: 1, session: 0 },
+  });
+  assert.equal(await refused(dev.removeConversation('review-labels')), 400);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

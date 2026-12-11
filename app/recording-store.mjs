@@ -15,6 +15,9 @@ import {
   traceKey,
 } from './recording-policy.js';
 
+// Conversation files from the original local recorder used this timestamp as their name.
+const LEGACY_CONVERSATION = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
+
 function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -61,8 +64,10 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
             device: deviceClass(userAgent),
             withdrawnAt: null,
           };
-        else if (all[session] && all[session].withdrawnAt == null)
-          all[session].withdrawnAt = Date.now();
+        else if (all[session]) {
+          all[session].withdrawnAt ??= Date.now();
+          all[session].device = null;
+        }
         await writeConsents(all);
         return { ok: true, recording: granted, version: CONSENT_VERSION };
       }),
@@ -115,6 +120,23 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
           await writeConsents(all);
         }
         return { ok: true, deleted: { turns, session } };
+      }),
+
+    /** Local override records belong to the conversation file. */
+    removeConversation: (id) =>
+      serial(async () => {
+        if (!withoutConsent) throw httpError(403, 'Local development recording is off');
+        if (!isSessionId(id) && !LEGACY_CONVERSATION.test(id))
+          throw httpError(400, 'Invalid conversation id');
+        const path = join(dir, `${id}.jsonl`);
+        let turns = 0;
+        try {
+          turns = (await readFile(path, 'utf8')).split('\n').filter(Boolean).length;
+          await unlink(path);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        return { ok: true, deleted: { turns, session: 0 } };
       }),
   };
 }

@@ -336,7 +336,7 @@ async function serveStatic(req, res, pathname) {
 }
 
 createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'GET' && pathname === '/api/dictionary')
       return send(res, 200, await readDictionary());
@@ -356,7 +356,12 @@ createServer(async (req, res) => {
     if (req.method === 'DELETE' && pathname.startsWith('/api/session/')) {
       if (!req.headers.origin || !isSameOrigin(req))
         return send(res, 403, { error: 'Same-origin requests only' });
-      return send(res, 200, await recordings.remove(pathname.slice('/api/session/'.length)));
+      const id = pathname.slice('/api/session/'.length);
+      const result =
+        searchParams.get('conversation') === '1'
+          ? await recordings.removeConversation(id)
+          : await recordings.remove(id);
+      return send(res, 200, result);
     }
     if (req.method === 'POST' && pathname.startsWith('/api/')) {
       if (!isSameOrigin(req)) return send(res, 403, { error: 'Cross-origin request refused' });
