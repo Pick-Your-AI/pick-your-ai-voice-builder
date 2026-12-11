@@ -1,0 +1,42 @@
+{
+  "repository": "Pick-Your-AI/pick-your-ai-website",
+  "pull_request": 365,
+  "pull_request_url": "https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365",
+  "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+  "commit_time": "2026-12-04T00:20:16Z",
+  "files": {
+    "catalog": {
+      "path": "demo/voice-builder/catalog.json",
+      "git_blob": "e955ad9a730563e4ee552271e2ad077517cbbae0",
+      "sha256": "7d30ef8f87fc2219e1327d3f6999ca728508d2a0597c38006cdbf4b7693e43d6"
+    },
+    "electricity": {
+      "path": "demo/voice-builder/electricity.json",
+      "git_blob": "2b3e89cfe222e58acb2c59a54f016b494ab72d01",
+      "sha256": "01471de9af18ed35164e83512f31acc7b75f768de72537d1ff3ccb9cdbde15f9"
+    }
+  },
+  "expected_counts": {
+    "catalog.families": 7,
+    "catalog.needs": 6,
+    "catalog.devices": 5,
+    "catalog.models": 20,
+    "catalog.models.artifacts": 116,
+    "catalog.hardware": 12,
+    "catalog.hosts": 6,
+    "catalog.ram": 5,
+    "catalog.contexts": 4,
+    "catalog.engines": 5,
+    "catalog.usageProfiles": 5,
+    "catalog.assumptions.keys": 71,
+    "electricity.sources": 3,
+    "electricity.sources.entries": 95,
+    "electricity.zones": 88
+  },
+  "contract": {
+    "repository": "Pick-Your-AI/pick-your-ai-research",
+    "commit": "01608126652bd67bafd61763039a2e2d9ffaf8e1",
+    "path": "contracts/v1",
+    "schema_version": "1.0.0"
+  }
+}

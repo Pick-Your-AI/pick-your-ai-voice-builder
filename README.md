@@ -72,6 +72,13 @@ With the visitor's consent (asked the first time they talk or type; see [docs/PR
 
 `npm run eval` calls the paid Jev API for every turn it replays. Keep labelled recordings in a **private** evals directory outside this public repository and point the eval at it with `npm run eval -- --evals <dir>` or `VOICE_EVALS_DIR` (it reads `<dir>/sessions/*.jsonl`).
 
+## Catalog import
+
+[`catalog_import/`](catalog_import/) converts the prototype's `catalog.json` and `electricity.json`
+(pinned to PR #365 commit `c920729b`) into contract v1 records, with a proposed next-version sidecar for
+everything v1 cannot hold yet. See [catalog_import/README.md](catalog_import/README.md) and
+[catalog_import/MAPPING.md](catalog_import/MAPPING.md).
+
 ## Related
 
 - History: [pick-your-ai-website#365](https://github.com/Pick-Your-AI/pick-your-ai-website/pull/365), where the prototype was developed.
