@@ -44,14 +44,17 @@ evaluation data from real conversations. The legal basis is your consent.
 
 ## How long
 
-Twelve months. A scheduled job runs every day and deletes turns older than 365 days, and consent
-records older than that with no turns left. Deleted data can remain in Cloudflare D1's
-point-in-time recovery (Time Travel) for up to 30 days, after which it is gone.
+Up to 365 days from the first consent for a hosted recording session. Recording stops when the
+session expires. A daily job removes the expired session, its country and device details, and
+all of its turns. You can start a new session by choosing Yes again. Deleted data can remain in
+Cloudflare D1's point-in-time recovery (Time Travel) for up to 30 days.
 
 ## Your choices
 
 - **Say no, or change your mind:** More → Recording and privacy → _No, don't save_. Saving stops
   at once (your browser stops sending, and the server refuses further turns for your ID).
+  Withdrawing also clears the hosted session's country and device details. You can still delete
+  the retained turns.
 - **Delete:** More → Recording and privacy → _Delete my data_ removes every turn and the consent
   record stored under your session ID (`DELETE /api/session/<id>`). After that, a new yes starts
   with a new ID.

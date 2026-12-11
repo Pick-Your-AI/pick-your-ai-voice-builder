@@ -161,7 +161,7 @@ npx cf d1 migrations list d3c38117-6a0e-438f-bdd2-f964c4a72c44
 npx cf d1 migrations apply d3c38117-6a0e-438f-bdd2-f964c4a72c44
 ```
 
-`cf deploy` never runs migrations. The daily cron trigger (`17 3 * * *` UTC) deletes turns older than 365 days; its runs appear in Workers Logs as `training_purge` with counts only.
+`cf deploy` never runs migrations. The daily cron trigger (`17 3 * * *` UTC) deletes sessions and their turns 365 days after first consent. The Worker refuses new turns once consent expires. Purge runs appear in Workers Logs as `training_purge` with counts only.
 
 ---
 

@@ -141,7 +141,18 @@ assert.equal(
   400,
 );
 assert.deepEqual(traceKey({ sid, seq: 3 }), { session: sid, seq: 3 });
-for (const bad of [{ seq: 1 }, { sid, seq: 0 }, { sid, seq: 1.5 }, { sid, seq: '2' }, null])
+assert.deepEqual(traceKey({ sid, seq: Number.MAX_SAFE_INTEGER }), {
+  session: sid,
+  seq: Number.MAX_SAFE_INTEGER,
+});
+for (const bad of [
+  { seq: 1 },
+  { sid, seq: 0 },
+  { sid, seq: 1.5 },
+  { sid, seq: '2' },
+  { sid, seq: Number.MAX_SAFE_INTEGER + 1 },
+  null,
+])
   assert.equal(
     status(() => traceKey(bad)),
     400,

@@ -530,8 +530,10 @@ function fakeD1() {
     endOfSpeech: 'mic level',
   });
   assert.ok(Math.abs(row.ts - Date.now()) < 60_000, 'ts is the server clock');
-  // A repeated seq (another tab) is ignored rather than failing.
-  assert.equal((await (await call('POST', '/api/trace', turn(1))).json()).stored, false);
+  // A repeated ID preserves the existing turn and reports the collision.
+  const duplicate = await call('POST', '/api/trace', turn(1));
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).stored, false);
   console.log(
     'ok   recording: a consenting turn is stored scrubbed, with reply, spoken line and timings',
   );
@@ -563,10 +565,18 @@ function fakeD1() {
   // Withdrawing stops recording at once; granting again resumes under the same ID.
   res = await call('POST', '/api/consent', { session: sid, granted: false });
   assert.equal(res.status, 200);
-  assert.notEqual(db.rows('SELECT withdrawn_at FROM sessions')[0].withdrawn_at, null);
+  const [withdrawn] = db.rows('SELECT withdrawn_at, country, device FROM sessions');
+  assert.notEqual(withdrawn.withdrawn_at, null);
+  assert.equal(withdrawn.country, null);
+  assert.equal(withdrawn.device, null);
   assert.equal((await call('POST', '/api/trace', turn(6))).status, 403);
   assert.equal(db.rows('SELECT COUNT(*) AS n FROM turns WHERE seq = 6')[0].n, 0);
-  await call('POST', '/api/consent', { session: sid, granted: true, version: CONSENT_VERSION });
+  const renewed = await call('POST', '/api/consent', {
+    session: sid,
+    granted: true,
+    version: CONSENT_VERSION,
+  });
+  assert.equal((await renewed.json()).expiresAt, session.created + RETENTION_MS);
   assert.equal((await call('POST', '/api/trace', turn(6))).status, 200);
   console.log('ok   recording: withdrawing consent stops writes immediately');
 
@@ -584,7 +594,7 @@ function fakeD1() {
   assert.equal((await call('POST', '/api/trace', turn(7))).status, 403);
   console.log('ok   recording: DELETE /api/session/:id removes that session and nothing else');
 
-  // Retention: the cron deletes turns older than 365 days, and old sessions left without turns.
+  // Retention: even with a recent turn, an expired session refuses writes and is deleted.
   const now = Date.now();
   const old = newSessionId();
   db.sqlite
@@ -592,7 +602,15 @@ function fakeD1() {
     .run(old, now - RETENTION_MS - 1000, CONSENT_VERSION);
   db.sqlite
     .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 1, ?), (?, 2, ?)')
-    .run(old, now - RETENTION_MS - 1000, old, now - RETENTION_MS + 60_000);
+    .run(old, now - RETENTION_MS - 1000, old, now - 60_000);
+  const expiredGrant = await call('POST', '/api/consent', {
+    session: old,
+    granted: true,
+    version: CONSENT_VERSION,
+  });
+  assert.equal(expiredGrant.status, 409);
+  assert.equal((await expiredGrant.json()).expired, true);
+  assert.equal((await call('POST', '/api/trace', { ...turn(3), sid: old })).status, 403);
   db.sqlite
     .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 9, ?)')
     .run(other, now - RETENTION_MS - 5);
@@ -605,25 +623,13 @@ function fakeD1() {
     db
       .rows('SELECT session_id, seq FROM turns ORDER BY session_id, seq')
       .map((r) => [r.session_id, r.seq]),
-    [
-      [old, 2],
-      [other, 1],
-    ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
-    'only turns older than 365 days are deleted',
+    [[other, 1]],
+    'the old turn and all turns under the expired session are deleted',
   );
-  assert.equal(
-    db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', old)[0].n,
-    1,
-    'kept: has a recent turn',
-  );
-  await worker.scheduled({ scheduledTime: now + 120_000, cron: '17 3 * * *' }, recEnv, {
-    waitUntil: (p) => waits.push(p),
-  });
-  await Promise.all(waits);
   assert.equal(
     db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', old)[0].n,
     0,
-    'old and empty: deleted',
+    'the expired session is deleted even when it had a recent turn',
   );
   assert.equal(db.rows('SELECT COUNT(*) AS n FROM sessions WHERE id = ?', other)[0].n, 1);
   // Without the database the cron does nothing.
@@ -634,5 +640,5 @@ function fakeD1() {
       waitUntil: () => assert.fail('no database: nothing to purge'),
     },
   );
-  console.log('ok   recording: the daily cron deletes text older than 365 days');
+  console.log('ok   recording: expired sessions refuse traces and are purged with their turns');
 }

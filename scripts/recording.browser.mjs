@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CONSENT_VERSION } from '../app/recording-policy.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.RECORDING_CHECK_PORT || 5323);
@@ -82,7 +83,7 @@ async function visitor(browser, viewport) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const calls = [];
-  await page.route('**/api/**', async (route) => {
+  await context.route('**/api/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const body = req.postData() ? JSON.parse(req.postData()) : null;
@@ -210,9 +211,33 @@ try {
     assert.ok(trace, 'a trace after consent');
     assert.equal(trace.body.sid, consent.body.session);
     assert.equal(trace.body.type, 'turn');
-    assert.equal(trace.body.seq, 1);
+    assert.ok(Number.isSafeInteger(trace.body.seq) && trace.body.seq > 2 ** 31);
     assert.equal(trace.body.input.kind, 'click');
     assert.ok('reply' in trace.body && 'spoken' in trace.body && 'step' in trace.body);
+
+    // Two tabs with the same consent each send a turn without sharing a counter.
+    const tab = await v.context.newPage();
+    await tab.goto(URL_, { waitUntil: 'load' });
+    await tab.locator(OPTION).first().waitFor({ state: 'visible' });
+    const start = v.traces().length;
+    const traceResponse = (page) =>
+      page.waitForResponse((response) => new URL(response.url()).pathname === '/api/trace');
+    const [first, second] = await Promise.all([
+      traceResponse(v.page),
+      traceResponse(tab),
+      v.clickOption(),
+      tab.evaluate(pickFirst, OPTION).then((clicked) => assert.ok(clicked)),
+    ]);
+    assert.equal(first.status(), 200);
+    assert.equal(second.status(), 200);
+    const [a, b] = v
+      .traces()
+      .slice(start)
+      .map(({ body }) => body);
+    assert.equal(a.sid, trace.body.sid);
+    assert.equal(b.sid, trace.body.sid);
+    assert.notEqual(a.seq, b.seq);
+    await tab.close();
 
     // 5. More → Recording and privacy: No withdraws at once and offers deletion.
     await v.page.click('#more-tools');
@@ -240,9 +265,27 @@ try {
     const before = v.traces().length;
     await v.clickOption();
     assert.equal(v.traces().length, before, 'withdrawn: no more traces');
+
+    await v.page.evaluate(
+      ({ id, version }) =>
+        localStorage.setItem(
+          'vb.recording',
+          JSON.stringify({ id, choice: 'yes', version, expiresAt: Date.now() - 1000 }),
+        ),
+      { id: consent.body.session, version: CONSENT_VERSION },
+    );
+    await v.page.reload({ waitUntil: 'load' });
+    await v.page.locator(OPTION).first().waitFor({ state: 'visible' });
+    const startRenewal = v.calls.length;
+    await v.type('hello');
+    await v.page.locator('#recording[open] [data-choice="yes"]').click();
+    await v.page.waitForFunction(() => !document.querySelector('#recording[open]'));
+    const renewal = v.calls.slice(startRenewal).find(({ path }) => path === '/api/consent');
+    assert.equal(renewal?.body.granted, true);
+    assert.notEqual(renewal.body.session, consent.body.session, 'expired consent gets a fresh ID');
     await v.context.close();
   }
-  console.log('ok   Yes sends consent then turns; withdrawing stops them and deletes on request');
+  console.log('ok   concurrent tabs, withdrawal, deletion, and fresh opt-in after expiry');
 } finally {
   await browser.close();
   server.kill();
