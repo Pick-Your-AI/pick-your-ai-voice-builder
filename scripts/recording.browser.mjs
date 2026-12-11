@@ -339,6 +339,48 @@ try {
   console.log('ok   recording a failed attempt preserves its question and input');
 
   {
+    const v = await visitor(browser, { width: 1100, height: 900 }, { ...CONFIG, jev: true });
+    const delayed = Promise.withResolvers();
+    const sent = [];
+    await v.context.route('**/api/decide', (route) =>
+      route.fulfill({
+        json: {
+          model: 'fixture',
+          ms: 1,
+          answers: { intent_more_detail: { type: 'noul', noul: 1 } },
+        },
+      }),
+    );
+    await v.context.route('**/api/trace', async (route) => {
+      const trace = route.request().postDataJSON();
+      sent.push(trace);
+      if (trace.type === 'turn') await delayed.promise;
+      await route.fulfill({ json: { ok: true, stored: true } });
+    });
+    try {
+      await v.type('sort ambient observations');
+      await v.page.locator('#recording[open] [data-choice="yes"]').click();
+      await v.page.waitForFunction(() =>
+        document.querySelector('#latency')?.textContent.startsWith('Last turn:'),
+      );
+      assert.deepEqual(
+        sent.map((trace) => trace.type),
+        ['turn'],
+      );
+      const timing = v.page.waitForRequest(
+        (req) =>
+          new URL(req.url()).pathname === '/api/trace' && req.postDataJSON().type === 'timing',
+      );
+      delayed.resolve();
+      assert.equal((await timing).postDataJSON().ref, sent[0].seq);
+    } finally {
+      delayed.resolve();
+      await v.context.close();
+    }
+  }
+  console.log('ok   timings wait for their exact turn to be stored');
+
+  {
     const v = await visitor(
       browser,
       { width: 1100, height: 900 },

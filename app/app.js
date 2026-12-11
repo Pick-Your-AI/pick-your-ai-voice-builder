@@ -222,7 +222,7 @@ let turnNo = 0;
 // Bumped by every change to the conversation that does not come from the turn being interpreted
 // (a click, start over, undo, a correction): an interpretation that started before it is stale.
 let revision = 0;
-let lastTurn = null; // { turn, before }
+let lastTurn = null; // { turn, before, conversation, stored }
 // The last turn's reply: its text on screen and its voice (speech.js voiceOf).
 let lastReply = { text: '', voice: null };
 // A click's turn waits to be narrated until its next question is on screen (commit, flushTurn).
@@ -286,7 +286,7 @@ let tourQuiet = false;
 const speech = { first: null, last: null, voice: null };
 let spoken = null; // promise of the reply's playback timings, set by reply()
 
-function timeTurn(t, calls, turn) {
+function timeTurn(t, calls, { turn, conversation, stored }) {
   const sum = (k) => calls.reduce((a, c) => a + c[k], 0);
   const jev = sum('ms');
   const out = {
@@ -305,7 +305,7 @@ function timeTurn(t, calls, turn) {
   };
   const playing = spoken ?? Promise.resolve(null);
   spoken = null;
-  playing.then((v) => {
+  playing.then(async (v) => {
     if (v)
       Object.assign(out, {
         ttsFirstByte: v.firstByte,
@@ -324,7 +324,7 @@ function timeTurn(t, calls, turn) {
     ].filter(Boolean);
     $('latency').textContent =
       `Last turn: ${out.total} ms from ${t.heardLast != null ? 'end of speech' : 'sending'} to ${v ? 'voice' : 'reply'} · ${parts.join(' · ')} (ms)`;
-    record({ type: 'timing', turn, ...out });
+    if (await stored) record({ type: 'timing', session: conversation, turn, ...out });
   });
 }
 
@@ -2365,24 +2365,30 @@ function finishTurn(
   const after = snap(shown);
   const turn = turnNo;
   const corrected = correcting?.turn ?? null;
+  const conversation = session;
   // Sent once the frame that shows the reply is on screen, so it carries what the UI did.
-  afterFrame(() =>
-    record({
-      type: 'turn',
-      turn,
-      input,
-      before: snap(before),
-      jev,
-      actions,
-      events,
-      after,
-      reply: text,
-      spoken,
-      step,
-      correcting: corrected,
-    }),
+  const stored = new Promise((resolve) =>
+    afterFrame(() =>
+      resolve(
+        record({
+          type: 'turn',
+          session: conversation,
+          turn,
+          input,
+          before: snap(before),
+          jev,
+          actions,
+          events,
+          after,
+          reply: text,
+          spoken,
+          step,
+          correcting: corrected,
+        }),
+      ),
+    ),
   );
-  lastTurn = { turn: turnNo, before };
+  lastTurn = { turn, before, conversation, stored };
   // Correcting: starting over drops the correction; an answer that changes the build re-answers
   // the corrected turn, so it is saved as the correction and the mode ends (QA 51).
   if (correcting && events.some((e) => e.type === 'reset')) endCorrection(false);
@@ -2672,7 +2678,7 @@ function onFinal(raw, kind) {
       state = { ...state, hints };
       render();
       t.done = performance.now();
-      if (turnNo > turnBefore) timeTurn(t, calls, turnNo);
+      if (turnNo > turnBefore) timeTurn(t, calls, lastTurn);
     } catch (error) {
       mode.jev = false;
       syncMode();
