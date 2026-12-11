@@ -21,7 +21,7 @@ How the local voice demo (`app/`) is put together: which parts run where, which 
 ![One spoken turn: speak, hear, clean, ask, interpret, resolve, apply, answer](turn-pipeline.svg)
 
 1. **Speak.** `mic-worklet.js` (an AudioWorklet) downsamples the microphone to 16 kHz PCM16. The browser's echo cancellation and noise suppression are on; push-to-talk (hold Space) sends silence unless the key is held.
-2. **Hear.** `stt.js` streams the audio to ElevenLabs realtime speech to text (`scribe_v2_realtime`) over a WebSocket opened with a single-use token. Recognizer hints (`keyterms`) come from the dictionary and the catalog. Partial transcripts arrive while the user talks; voice activity detection commits a segment after 0.7 s of silence.
+2. **Hear.** `stt.js` streams the audio to ElevenLabs realtime speech to text (`scribe_v3_live`) over a WebSocket opened with a single-use token. Recognizer hints (`keyterms`) come from the dictionary and the catalog. Partial transcripts arrive while the user talks; voice activity detection commits a segment after 0.7 s of silence.
 3. **Clean.** `hearing.js` drops what the microphone picked up from the assistant's own voice (echo), filler, and applies "heard → meant" replacements.
 4. **Ask.** `engine.js` builds one Jev request: the utterance, the labels on screen and the decided steps, plus about 30 multiple-choice questions generated from `schema.json` and the options in `catalog.json`. Requests over the token budget are routed first: a small Jev call picks the relevant steps, then the full request asks only about those.
 5. **Interpret.** The request goes through `POST /api/decide` to TypeSafe Jev (`/v1/systemone`), which returns a probability for every option of every question.
@@ -56,6 +56,7 @@ Partial transcripts run steps 3–6 as a preview only: matching options are high
 | `lab.js`                                         | Beside the speedometer: how the speed is worked out (term by term, with sources and the measured run), what-if sliders that preview on the gauge and map until applied, untested launch commands, a link and JSON of the build; the peak-load card on the bench          |
 | `datasheet.js`                                   | Printable build data sheet (A4, Letter, square): views, specifications marked est./source, block diagram, key features, sources and assumptions                                                                                                                          |
 | `tts.js`                                         | Plays replies, stops on barge-in, remembers what was cut off for "go on"                                                                                                                                                                                                 |
+| `loudness.js`, `limiter-worklet.js`              | The voice's output chain: steady loudness, the volume control, and a brick-wall limiter that keeps every peak under -1 dBFS                                                                                                                                              |
 | `schema.json`, `phrasebook.json`, `catalog.json` | The domain as data: steps and rules, all wording, the catalog with sources                                                                                                                                                                                               |
 
 The engine is generic: changing the domain means editing the JSON files, not the code.
@@ -102,14 +103,16 @@ Tailnet access is optional: `tailscale serve --bg --https=5180 http://127.0.0.1:
 | Route offers             | `offers/*.json` (via `offers.js`)                | Yes    | Demo-only snapshots (US), field-level sources and check dates                                          |
 | Dictionary (seed)        | `dictionary.json`                                | Yes    | Reviewed shared seed, read-only for the server; entries are promoted into it by a reviewed manual edit |
 | Dictionary (learned)     | `dictionary.local.json`                          | No     | "Heard → meant" pairs saved on this machine (may hold personal speech); merged over the seed when read |
-| Session recordings       | `sessions/*.jsonl`                               | No     | Speech transcripts, Jev answers, before/after state per turn                                           |
+| Session recordings       | `sessions/*.jsonl` (+ `sessions/consent.json`)   | No     | Opt-in (`recording.js`): scrubbed transcripts, Jev answers, before/after state per turn                |
+| Hosted recordings        | Cloudflare D1 `voicedemo-training` (EU)          | —      | Opt-in, text only, scrubbed, 12-month retention; see [PRIVACY.md](PRIVACY.md)                          |
 | Review labels            | `sessions/review-labels.jsonl`                   | No     | Expected outcomes for replay evaluation                                                                |
-| Listener profile         | Browser `localStorage`                           | —      | Only "read the options aloud"; nothing else is kept between visits                                     |
+| Listener profile         | Browser `localStorage`                           | —      | "Read the options aloud", and the recording answer with its random session ID (`vb.recording`)         |
 
 ## 7. Security and privacy
 
 - Keys stay on the server. The browser never receives them; the only token it sees is single-use and only opens one speech-to-text session.
 - The server binds to loopback; remote access goes through Tailscale, which keeps it inside the tailnet.
+- Recording is opt-in, locally and hosted: the page asks the first time someone talks or types, and nothing is stored without a yes (`recording-policy.js`, [PRIVACY.md](PRIVACY.md)). `VOICE_RECORD_WITHOUT_CONSENT=1` records locally without asking, for development on your own speech.
 - Recordings contain what people said and are gitignored. They are the raw material for evaluation, so delete them before sharing a machine or a checkout.
 - Audio goes to ElevenLabs and text to TypeSafe. Anyone demoing it should know that their speech leaves the machine.
 
@@ -138,6 +141,8 @@ Measured on 2026-12-02 (local PC, home connection, Chrome). Speech to text: five
 | **Spoken: end of speech → voice** (sum) | **≈ 1.6–2.0 s** | final transcript + Jev + local + streamed speech                                     |
 
 Playback streams through MediaSource where it takes mp3 (Chrome, Edge, Firefox). Safari and iOS, or a stream that fails or stays silent for 2.5 s before the sound starts, fall back to downloading the whole mp3 (a copy of the stream is kept for that). The largest remaining wait is the recognizer's silence wait: a shorter `vad_silence_threshold_secs` answers sooner but cuts people off mid-pause.
+
+Every reply plays through one Web Audio chain, streamed or not: level gain → compressor (−18 dB, 3:1, 12 dB knee, 3 ms attack, 150 ms release) → makeup gain → lookahead peak limiter (an AudioWorklet: −1 dBTP ceiling from a 4× oversampled true-peak detector plus a 0.56 dB margin for peaks between its points, holding for content up to 0.45 of the sample rate; 5 ms lookahead, 80 ms release) → volume trim → speakers, with the voice band's analyser after the limiter. After each phrase the limiter's reports move the level gain toward about −16 dBFS RMS (≈ −16 LUFS short-term), at most 1 dB down or 0.5 dB up, and down whenever the limiter worked hard. The volume control (More → Volume, remembered in the browser) turns the voice down after the limiter; above its default (70%) it makes the voice louder by compressing harder with makeup gain, never by clipping. The page can only guarantee the signal it hands to the system: the operating system's volume, its effects and the speakers come after it.
 
 ## 10. Known limits
 

@@ -1,0 +1,4720 @@
+{
+  "schema_version": "voice-import-vnext-0.1",
+  "contract_status": "proposed",
+  "kind": "electricity_tariff_set",
+  "record_class": "real_record",
+  "id": "voice-builder.electricity",
+  "version": "2026-12-02",
+  "source": {
+    "repository": "Pick-Your-AI/pick-your-ai-website",
+    "pull_request": 365,
+    "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+    "path": "demo/voice-builder/electricity.json",
+    "pointer": ""
+  },
+  "about": "Household (residential) electricity prices per kWh, from official statistics only, for the comparison strip's running costs (compare.js, electricity.js). Residential, not commercial or industrial: businesses usually pay less per kWh. A region without a sourced price is shown as unknown, never guessed. Time zones map to a region where one zone means one place; the browser's language only breaks ties between candidates.",
+  "default_region": "US",
+  "proposals": [
+    "V-ENERGY"
+  ],
+  "sources": [
+    {
+      "id": "eia",
+      "source_pointer": "/sources/0",
+      "name": "EIA",
+      "title": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column",
+      "url": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+      "released": "2026-11-24",
+      "period": "September 2026",
+      "periodShort": "Sep 2026",
+      "sector": "residential",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "note": "One month (September 2026, preliminary); monthly prices move with the season.",
+      "currency": "USD",
+      "unit": "US cents per kWh",
+      "scale": 0.01,
+      "entry_count": 52
+    },
+    {
+      "id": "eurostat",
+      "source_pointer": "/sources/1",
+      "name": "Eurostat",
+      "title": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR",
+      "url": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+      "data": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/nrg_pc_204?format=JSON&lang=EN&siec=E7000&nrg_cons=KWH2500-4999&unit=KWH&tax=I_TAX&currency=EUR&lastTimePeriod=1",
+      "released": "2026-10-19",
+      "period": "first half of 2026 (2026-S1)",
+      "periodShort": "H1 2026",
+      "sector": "residential",
+      "taxes": "all taxes and levies included",
+      "note": "Prices in euro as published by Eurostat (converted by Eurostat for countries outside the euro area).",
+      "currency": "EUR",
+      "unit": "EUR per kWh",
+      "scale": 1,
+      "entry_count": 41
+    },
+    {
+      "id": "ofgem",
+      "source_pointer": "/sources/2",
+      "name": "Ofgem",
+      "title": "Ofgem energy price cap, average electricity unit rate for Direct Debit customers in England, Scotland and Wales",
+      "url": "https://www.ofgem.gov.uk/your-energy-supply/your-energy-bill/energy-price-cap-unit-rates-and-standing-charges",
+      "sector": "residential",
+      "taxes": "no VAT on electricity from 1 October 2026 to 30 June 2027 (Ofgem); the daily standing charge is not included",
+      "note": "The cap on the unit rate of standard variable tariffs; fixed tariffs differ. Northern Ireland is not covered.",
+      "currency": "GBP",
+      "unit": "pence per kWh",
+      "scale": 0.01,
+      "entry_count": 2
+    }
+  ],
+  "tariffs": [
+    {
+      "id": "voice-builder.electricity.eia.us",
+      "meter": "electricity_kwh",
+      "region_code": "US",
+      "label": "United States (average)",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1817",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 18.17,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/0; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/0",
+        "source_id": "US"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ct",
+      "meter": "electricity_kwh",
+      "region_code": "US-CT",
+      "label": "Connecticut",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2709",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 27.09,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/1; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/1",
+        "source_id": "US-CT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-me",
+      "meter": "electricity_kwh",
+      "region_code": "US-ME",
+      "label": "Maine",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3129",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 31.29,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/2; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/2",
+        "source_id": "US-ME"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ma",
+      "meter": "electricity_kwh",
+      "region_code": "US-MA",
+      "label": "Massachusetts",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3097",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 30.97,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/3; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/3",
+        "source_id": "US-MA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nh",
+      "meter": "electricity_kwh",
+      "region_code": "US-NH",
+      "label": "New Hampshire",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2917",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 29.17,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/4; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/4",
+        "source_id": "US-NH"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ri",
+      "meter": "electricity_kwh",
+      "region_code": "US-RI",
+      "label": "Rhode Island",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2993",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 29.93,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/5; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/5",
+        "source_id": "US-RI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-vt",
+      "meter": "electricity_kwh",
+      "region_code": "US-VT",
+      "label": "Vermont",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2483",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 24.83,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/6; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/6",
+        "source_id": "US-VT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nj",
+      "meter": "electricity_kwh",
+      "region_code": "US-NJ",
+      "label": "New Jersey",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2464",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 24.64,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/7; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/7",
+        "source_id": "US-NJ"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ny",
+      "meter": "electricity_kwh",
+      "region_code": "US-NY",
+      "label": "New York",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2842",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 28.42,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/8; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/8",
+        "source_id": "US-NY"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-pa",
+      "meter": "electricity_kwh",
+      "region_code": "US-PA",
+      "label": "Pennsylvania",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.222",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 22.2,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/9; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/9",
+        "source_id": "US-PA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-il",
+      "meter": "electricity_kwh",
+      "region_code": "US-IL",
+      "label": "Illinois",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1914",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 19.14,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/10; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/10",
+        "source_id": "US-IL"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-in",
+      "meter": "electricity_kwh",
+      "region_code": "US-IN",
+      "label": "Indiana",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1705",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 17.05,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/11; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/11",
+        "source_id": "US-IN"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-mi",
+      "meter": "electricity_kwh",
+      "region_code": "US-MI",
+      "label": "Michigan",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2317",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 23.17,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/12; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/12",
+        "source_id": "US-MI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-oh",
+      "meter": "electricity_kwh",
+      "region_code": "US-OH",
+      "label": "Ohio",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1909",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 19.09,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/13; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/13",
+        "source_id": "US-OH"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-wi",
+      "meter": "electricity_kwh",
+      "region_code": "US-WI",
+      "label": "Wisconsin",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1942",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 19.42,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/14; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/14",
+        "source_id": "US-WI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ia",
+      "meter": "electricity_kwh",
+      "region_code": "US-IA",
+      "label": "Iowa",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1499",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.99,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/15; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/15",
+        "source_id": "US-IA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ks",
+      "meter": "electricity_kwh",
+      "region_code": "US-KS",
+      "label": "Kansas",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1583",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.83,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/16; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/16",
+        "source_id": "US-KS"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-mn",
+      "meter": "electricity_kwh",
+      "region_code": "US-MN",
+      "label": "Minnesota",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1737",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 17.37,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/17; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/17",
+        "source_id": "US-MN"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-mo",
+      "meter": "electricity_kwh",
+      "region_code": "US-MO",
+      "label": "Missouri",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1601",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.01,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/18; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/18",
+        "source_id": "US-MO"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ne",
+      "meter": "electricity_kwh",
+      "region_code": "US-NE",
+      "label": "Nebraska",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1387",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.87,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/19; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/19",
+        "source_id": "US-NE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nd",
+      "meter": "electricity_kwh",
+      "region_code": "US-ND",
+      "label": "North Dakota",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1429",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.29,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/20; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/20",
+        "source_id": "US-ND"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-sd",
+      "meter": "electricity_kwh",
+      "region_code": "US-SD",
+      "label": "South Dakota",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1631",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.31,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/21; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/21",
+        "source_id": "US-SD"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-de",
+      "meter": "electricity_kwh",
+      "region_code": "US-DE",
+      "label": "Delaware",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1889",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 18.89,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/22; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/22",
+        "source_id": "US-DE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-dc",
+      "meter": "electricity_kwh",
+      "region_code": "US-DC",
+      "label": "District of Columbia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2582",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 25.82,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/23; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/23",
+        "source_id": "US-DC"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-fl",
+      "meter": "electricity_kwh",
+      "region_code": "US-FL",
+      "label": "Florida",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1474",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.74,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/24; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/24",
+        "source_id": "US-FL"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ga",
+      "meter": "electricity_kwh",
+      "region_code": "US-GA",
+      "label": "Georgia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1627",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.27,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/25; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/25",
+        "source_id": "US-GA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-md",
+      "meter": "electricity_kwh",
+      "region_code": "US-MD",
+      "label": "Maryland",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2154",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 21.54,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/26; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/26",
+        "source_id": "US-MD"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nc",
+      "meter": "electricity_kwh",
+      "region_code": "US-NC",
+      "label": "North Carolina",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1541",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.41,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/27; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/27",
+        "source_id": "US-NC"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-sc",
+      "meter": "electricity_kwh",
+      "region_code": "US-SC",
+      "label": "South Carolina",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.165",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.5,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/28; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/28",
+        "source_id": "US-SC"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-va",
+      "meter": "electricity_kwh",
+      "region_code": "US-VA",
+      "label": "Virginia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1774",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 17.74,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/29; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/29",
+        "source_id": "US-VA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-wv",
+      "meter": "electricity_kwh",
+      "region_code": "US-WV",
+      "label": "West Virginia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1623",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.23,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/30; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/30",
+        "source_id": "US-WV"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-al",
+      "meter": "electricity_kwh",
+      "region_code": "US-AL",
+      "label": "Alabama",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1664",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.64,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/31; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/31",
+        "source_id": "US-AL"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ky",
+      "meter": "electricity_kwh",
+      "region_code": "US-KY",
+      "label": "Kentucky",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1354",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.54,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/32; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/32",
+        "source_id": "US-KY"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ms",
+      "meter": "electricity_kwh",
+      "region_code": "US-MS",
+      "label": "Mississippi",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1447",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.47,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/33; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/33",
+        "source_id": "US-MS"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-tn",
+      "meter": "electricity_kwh",
+      "region_code": "US-TN",
+      "label": "Tennessee",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1329",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.29,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/34; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/34",
+        "source_id": "US-TN"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ar",
+      "meter": "electricity_kwh",
+      "region_code": "US-AR",
+      "label": "Arkansas",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1454",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.54,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/35; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/35",
+        "source_id": "US-AR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-la",
+      "meter": "electricity_kwh",
+      "region_code": "US-LA",
+      "label": "Louisiana",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1333",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.33,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/36; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/36",
+        "source_id": "US-LA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ok",
+      "meter": "electricity_kwh",
+      "region_code": "US-OK",
+      "label": "Oklahoma",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1522",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.22,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/37; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/37",
+        "source_id": "US-OK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-tx",
+      "meter": "electricity_kwh",
+      "region_code": "US-TX",
+      "label": "Texas",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1591",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.91,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/38; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/38",
+        "source_id": "US-TX"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-az",
+      "meter": "electricity_kwh",
+      "region_code": "US-AZ",
+      "label": "Arizona",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1492",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.92,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/39; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/39",
+        "source_id": "US-AZ"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-co",
+      "meter": "electricity_kwh",
+      "region_code": "US-CO",
+      "label": "Colorado",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1788",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 17.88,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/40; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/40",
+        "source_id": "US-CO"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-id",
+      "meter": "electricity_kwh",
+      "region_code": "US-ID",
+      "label": "Idaho",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1439",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.39,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/41; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/41",
+        "source_id": "US-ID"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-mt",
+      "meter": "electricity_kwh",
+      "region_code": "US-MT",
+      "label": "Montana",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1569",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.69,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/42; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/42",
+        "source_id": "US-MT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nv",
+      "meter": "electricity_kwh",
+      "region_code": "US-NV",
+      "label": "Nevada",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1325",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.25,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/43; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/43",
+        "source_id": "US-NV"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-nm",
+      "meter": "electricity_kwh",
+      "region_code": "US-NM",
+      "label": "New Mexico",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1696",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 16.96,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/44; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/44",
+        "source_id": "US-NM"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ut",
+      "meter": "electricity_kwh",
+      "region_code": "US-UT",
+      "label": "Utah",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1341",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 13.41,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/45; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/45",
+        "source_id": "US-UT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-wy",
+      "meter": "electricity_kwh",
+      "region_code": "US-WY",
+      "label": "Wyoming",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1496",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 14.96,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/46; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/46",
+        "source_id": "US-WY"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ca",
+      "meter": "electricity_kwh",
+      "region_code": "US-CA",
+      "label": "California",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3086",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 30.86,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/47; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/47",
+        "source_id": "US-CA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-or",
+      "meter": "electricity_kwh",
+      "region_code": "US-OR",
+      "label": "Oregon",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1573",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15.73,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/48; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/48",
+        "source_id": "US-OR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-wa",
+      "meter": "electricity_kwh",
+      "region_code": "US-WA",
+      "label": "Washington",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.15",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 15,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/49; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/49",
+        "source_id": "US-WA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-ak",
+      "meter": "electricity_kwh",
+      "region_code": "US-AK",
+      "label": "Alaska",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.28",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 28,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/50; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/50",
+        "source_id": "US-AK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eia.us-hi",
+      "meter": "electricity_kwh",
+      "region_code": "US-HI",
+      "label": "Hawaii",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.4831",
+        "currency": "USD"
+      },
+      "source_value": {
+        "value": 48.31,
+        "unit": "US cents per kWh"
+      },
+      "period": {
+        "start": "2026-09-01",
+        "end": "2026-09-30",
+        "label": "September 2026"
+      },
+      "price_basis": "official_statistic_average_revenue",
+      "taxes": "average revenue per kWh sold to residential customers, as reported on Form EIA-861M",
+      "provenance": {
+        "source_uri": "https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=table_5_06_a",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "U.S. Energy Information Administration, Electric Power Monthly, Table 5.6.A (Average Price of Electricity to Ultimate Customers by End-Use Sector, by State), residential column; imported from demo/voice-builder/electricity.json#/sources/0/entries/51; released 2026-11-24"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/0/entries/51",
+        "source_id": "US-HI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.eu",
+      "meter": "electricity_kwh",
+      "region_code": "EU",
+      "label": "European Union (average of 27)",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2832",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2832,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/0; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/0",
+        "source_id": "EU"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ea",
+      "meter": "electricity_kwh",
+      "region_code": "EA",
+      "label": "Euro area (average)",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2851",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2851,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/1; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/1",
+        "source_id": "EA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.be",
+      "meter": "electricity_kwh",
+      "region_code": "BE",
+      "label": "Belgium",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3575",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.3575,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/2; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/2",
+        "source_id": "BE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.bg",
+      "meter": "electricity_kwh",
+      "region_code": "BG",
+      "label": "Bulgaria",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1341",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1341,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/3; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/3",
+        "source_id": "BG"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.cz",
+      "meter": "electricity_kwh",
+      "region_code": "CZ",
+      "label": "Czechia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2884",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2884,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/4; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/4",
+        "source_id": "CZ"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.dk",
+      "meter": "electricity_kwh",
+      "region_code": "DK",
+      "label": "Denmark",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2375",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2375,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/5; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/5",
+        "source_id": "DK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.de",
+      "meter": "electricity_kwh",
+      "region_code": "DE",
+      "label": "Germany",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3618",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.3618,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/6; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/6",
+        "source_id": "DE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ee",
+      "meter": "electricity_kwh",
+      "region_code": "EE",
+      "label": "Estonia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2118",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2118,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/7; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/7",
+        "source_id": "EE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ie",
+      "meter": "electricity_kwh",
+      "region_code": "IE",
+      "label": "Ireland",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3871",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.3871,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/8; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/8",
+        "source_id": "IE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.gr",
+      "meter": "electricity_kwh",
+      "region_code": "GR",
+      "label": "Greece",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2401",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2401,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/9; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/9",
+        "source_id": "GR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.es",
+      "meter": "electricity_kwh",
+      "region_code": "ES",
+      "label": "Spain",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2509",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2509,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/10; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/10",
+        "source_id": "ES"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.fr",
+      "meter": "electricity_kwh",
+      "region_code": "FR",
+      "label": "France",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2485",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2485,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/11; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/11",
+        "source_id": "FR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.hr",
+      "meter": "electricity_kwh",
+      "region_code": "HR",
+      "label": "Croatia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1816",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1816,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/12; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/12",
+        "source_id": "HR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.it",
+      "meter": "electricity_kwh",
+      "region_code": "IT",
+      "label": "Italy",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3142",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.3142,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/13; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/13",
+        "source_id": "IT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.cy",
+      "meter": "electricity_kwh",
+      "region_code": "CY",
+      "label": "Cyprus",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2688",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2688,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/14; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/14",
+        "source_id": "CY"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.lv",
+      "meter": "electricity_kwh",
+      "region_code": "LV",
+      "label": "Latvia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2415",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2415,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/15; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/15",
+        "source_id": "LV"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.lt",
+      "meter": "electricity_kwh",
+      "region_code": "LT",
+      "label": "Lithuania",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2162",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2162,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/16; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/16",
+        "source_id": "LT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.lu",
+      "meter": "electricity_kwh",
+      "region_code": "LU",
+      "label": "Luxembourg",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2023",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2023,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/17; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/17",
+        "source_id": "LU"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.hu",
+      "meter": "electricity_kwh",
+      "region_code": "HU",
+      "label": "Hungary",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1139",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1139,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/18; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/18",
+        "source_id": "HU"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.mt",
+      "meter": "electricity_kwh",
+      "region_code": "MT",
+      "label": "Malta",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1268",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1268,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/19; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/19",
+        "source_id": "MT"
+      },
+      "source_flag": "provisional"
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.nl",
+      "meter": "electricity_kwh",
+      "region_code": "NL",
+      "label": "Netherlands",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.244",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.244,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/20; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/20",
+        "source_id": "NL"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.at",
+      "meter": "electricity_kwh",
+      "region_code": "AT",
+      "label": "Austria",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.326",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.326,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/21; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/21",
+        "source_id": "AT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.pl",
+      "meter": "electricity_kwh",
+      "region_code": "PL",
+      "label": "Poland",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2999",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2999,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/22; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/22",
+        "source_id": "PL"
+      },
+      "source_flag": "provisional"
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.pt",
+      "meter": "electricity_kwh",
+      "region_code": "PT",
+      "label": "Portugal",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2367",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2367,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/23; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/23",
+        "source_id": "PT"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ro",
+      "meter": "electricity_kwh",
+      "region_code": "RO",
+      "label": "Romania",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2836",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2836,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/24; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/24",
+        "source_id": "RO"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.si",
+      "meter": "electricity_kwh",
+      "region_code": "SI",
+      "label": "Slovenia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2118",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2118,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/25; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/25",
+        "source_id": "SI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.sk",
+      "meter": "electricity_kwh",
+      "region_code": "SK",
+      "label": "Slovakia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1985",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1985,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/26; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/26",
+        "source_id": "SK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.fi",
+      "meter": "electricity_kwh",
+      "region_code": "FI",
+      "label": "Finland",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2694",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2694,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/27; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/27",
+        "source_id": "FI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.se",
+      "meter": "electricity_kwh",
+      "region_code": "SE",
+      "label": "Sweden",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3062",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.3062,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/28; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/28",
+        "source_id": "SE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.is",
+      "meter": "electricity_kwh",
+      "region_code": "IS",
+      "label": "Iceland",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2076",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2076,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/29; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/29",
+        "source_id": "IS"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.li",
+      "meter": "electricity_kwh",
+      "region_code": "LI",
+      "label": "Liechtenstein",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2988",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.2988,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/30; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/30",
+        "source_id": "LI"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.no",
+      "meter": "electricity_kwh",
+      "region_code": "NO",
+      "label": "Norway",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1993",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1993,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/31; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/31",
+        "source_id": "NO"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ba",
+      "meter": "electricity_kwh",
+      "region_code": "BA",
+      "label": "Bosnia and Herzegovina",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.0995",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.0995,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/32; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/32",
+        "source_id": "BA"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.me",
+      "meter": "electricity_kwh",
+      "region_code": "ME",
+      "label": "Montenegro",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1039",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1039,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/33; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/33",
+        "source_id": "ME"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.md",
+      "meter": "electricity_kwh",
+      "region_code": "MD",
+      "label": "Moldova",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1872",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1872,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/34; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/34",
+        "source_id": "MD"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.mk",
+      "meter": "electricity_kwh",
+      "region_code": "MK",
+      "label": "North Macedonia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1168",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1168,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/35; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/35",
+        "source_id": "MK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.ge",
+      "meter": "electricity_kwh",
+      "region_code": "GE",
+      "label": "Georgia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.0731",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.0731,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/36; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/36",
+        "source_id": "GE"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.al",
+      "meter": "electricity_kwh",
+      "region_code": "AL",
+      "label": "Albania",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.119",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.119,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/37; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/37",
+        "source_id": "AL"
+      },
+      "source_flag": "estimated"
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.rs",
+      "meter": "electricity_kwh",
+      "region_code": "RS",
+      "label": "Serbia",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.1197",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.1197,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/38; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/38",
+        "source_id": "RS"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.tr",
+      "meter": "electricity_kwh",
+      "region_code": "TR",
+      "label": "Türkiye",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.0657",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.0657,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/39; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/39",
+        "source_id": "TR"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.eurostat.xk",
+      "meter": "electricity_kwh",
+      "region_code": "XK",
+      "label": "Kosovo",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.0869",
+        "currency": "EUR"
+      },
+      "source_value": {
+        "value": 0.0869,
+        "unit": "EUR per kWh"
+      },
+      "period": {
+        "start": "2026-01-01",
+        "end": "2026-06-30",
+        "label": "first half of 2026 (2026-S1)"
+      },
+      "price_basis": "official_statistic_consumption_band",
+      "taxes": "all taxes and levies included",
+      "provenance": {
+        "source_uri": "https://ec.europa.eu/eurostat/databrowser/view/nrg_pc_204/default/table?lang=en",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Eurostat nrg_pc_204, electricity prices for household consumers, band DC (2,500–4,999 kWh a year), all taxes and levies included, EUR; imported from demo/voice-builder/electricity.json#/sources/1/entries/40; released 2026-10-19"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/1/entries/40",
+        "source_id": "XK"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.ofgem.gb.2026-10-01",
+      "meter": "electricity_kwh",
+      "region_code": "GB",
+      "label": "Great Britain (price cap)",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.2632",
+        "currency": "GBP"
+      },
+      "source_value": {
+        "value": 26.32,
+        "unit": "pence per kWh"
+      },
+      "period": {
+        "start": "2026-10-01",
+        "end": "2026-12-31",
+        "label": "1 October to 31 December 2026"
+      },
+      "price_basis": "regulated_unit_rate_cap",
+      "taxes": "no VAT on electricity from 1 October 2026 to 30 June 2027 (Ofgem); the daily standing charge is not included",
+      "provenance": {
+        "source_uri": "https://www.ofgem.gov.uk/your-energy-supply/your-energy-bill/energy-price-cap-unit-rates-and-standing-charges",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Ofgem energy price cap, average electricity unit rate for Direct Debit customers in England, Scotland and Wales; imported from demo/voice-builder/electricity.json#/sources/2/entries/0"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/2/entries/0",
+        "source_id": "GB"
+      }
+    },
+    {
+      "id": "voice-builder.electricity.ofgem.gb.2027-01-01",
+      "meter": "electricity_kwh",
+      "region_code": "GB",
+      "label": "Great Britain (price cap)",
+      "sector": "residential",
+      "unit_price": {
+        "amount": "0.3269",
+        "currency": "GBP"
+      },
+      "source_value": {
+        "value": 32.69,
+        "unit": "pence per kWh"
+      },
+      "period": {
+        "start": "2027-01-01",
+        "end": "2027-03-31",
+        "label": "1 January to 31 March 2027"
+      },
+      "price_basis": "regulated_unit_rate_cap",
+      "taxes": "no VAT on electricity from 1 October 2026 to 30 June 2027 (Ofgem); the daily standing charge is not included",
+      "provenance": {
+        "source_uri": "https://www.ofgem.gov.uk/your-energy-supply/your-energy-bill/energy-price-cap-unit-rates-and-standing-charges",
+        "checked_at": "2026-12-02T00:00:00Z",
+        "verification_status": "unverified",
+        "notes": "Ofgem energy price cap, average electricity unit rate for Direct Debit customers in England, Scotland and Wales; imported from demo/voice-builder/electricity.json#/sources/2/entries/1"
+      },
+      "source": {
+        "repository": "Pick-Your-AI/pick-your-ai-website",
+        "pull_request": 365,
+        "commit": "c920729b48b5c2c664f97e90a70829f09976bc5e",
+        "path": "demo/voice-builder/electricity.json",
+        "pointer": "/sources/2/entries/1",
+        "source_id": "GB"
+      }
+    }
+  ],
+  "zones": [
+    {
+      "zone": "America/New_York",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1New_York"
+    },
+    {
+      "zone": "America/Chicago",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Chicago"
+    },
+    {
+      "zone": "America/Denver",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Denver"
+    },
+    {
+      "zone": "America/Los_Angeles",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Los_Angeles"
+    },
+    {
+      "zone": "US/Eastern",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Eastern"
+    },
+    {
+      "zone": "US/Central",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Central"
+    },
+    {
+      "zone": "US/Mountain",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Mountain"
+    },
+    {
+      "zone": "US/Pacific",
+      "candidates": [
+        {
+          "region_code": "US",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Pacific"
+    },
+    {
+      "zone": "America/Phoenix",
+      "candidates": [
+        {
+          "region_code": "US-AZ",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-az"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Phoenix"
+    },
+    {
+      "zone": "US/Arizona",
+      "candidates": [
+        {
+          "region_code": "US-AZ",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-az"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Arizona"
+    },
+    {
+      "zone": "Pacific/Honolulu",
+      "candidates": [
+        {
+          "region_code": "US-HI",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-hi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Pacific~1Honolulu"
+    },
+    {
+      "zone": "US/Hawaii",
+      "candidates": [
+        {
+          "region_code": "US-HI",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-hi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Hawaii"
+    },
+    {
+      "zone": "America/Anchorage",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Anchorage"
+    },
+    {
+      "zone": "America/Juneau",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Juneau"
+    },
+    {
+      "zone": "America/Sitka",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Sitka"
+    },
+    {
+      "zone": "America/Yakutat",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Yakutat"
+    },
+    {
+      "zone": "America/Nome",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Nome"
+    },
+    {
+      "zone": "America/Metlakatla",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Metlakatla"
+    },
+    {
+      "zone": "America/Adak",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Adak"
+    },
+    {
+      "zone": "US/Alaska",
+      "candidates": [
+        {
+          "region_code": "US-AK",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ak"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Alaska"
+    },
+    {
+      "zone": "America/Boise",
+      "candidates": [
+        {
+          "region_code": "US-ID",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-id"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Boise"
+    },
+    {
+      "zone": "America/Detroit",
+      "candidates": [
+        {
+          "region_code": "US-MI",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-mi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Detroit"
+    },
+    {
+      "zone": "America/Menominee",
+      "candidates": [
+        {
+          "region_code": "US-MI",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-mi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Menominee"
+    },
+    {
+      "zone": "US/Michigan",
+      "candidates": [
+        {
+          "region_code": "US-MI",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-mi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1Michigan"
+    },
+    {
+      "zone": "America/Indiana/Indianapolis",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Indianapolis"
+    },
+    {
+      "zone": "America/Indianapolis",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indianapolis"
+    },
+    {
+      "zone": "America/Fort_Wayne",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Fort_Wayne"
+    },
+    {
+      "zone": "US/East-Indiana",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/US~1East-Indiana"
+    },
+    {
+      "zone": "America/Indiana/Knox",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Knox"
+    },
+    {
+      "zone": "America/Indiana/Marengo",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Marengo"
+    },
+    {
+      "zone": "America/Indiana/Petersburg",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Petersburg"
+    },
+    {
+      "zone": "America/Indiana/Tell_City",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Tell_City"
+    },
+    {
+      "zone": "America/Indiana/Vevay",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Vevay"
+    },
+    {
+      "zone": "America/Indiana/Vincennes",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Vincennes"
+    },
+    {
+      "zone": "America/Indiana/Winamac",
+      "candidates": [
+        {
+          "region_code": "US-IN",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-in"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Indiana~1Winamac"
+    },
+    {
+      "zone": "America/Kentucky/Louisville",
+      "candidates": [
+        {
+          "region_code": "US-KY",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ky"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Kentucky~1Louisville"
+    },
+    {
+      "zone": "America/Louisville",
+      "candidates": [
+        {
+          "region_code": "US-KY",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ky"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Louisville"
+    },
+    {
+      "zone": "America/Kentucky/Monticello",
+      "candidates": [
+        {
+          "region_code": "US-KY",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-ky"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1Kentucky~1Monticello"
+    },
+    {
+      "zone": "America/North_Dakota/Center",
+      "candidates": [
+        {
+          "region_code": "US-ND",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-nd"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1North_Dakota~1Center"
+    },
+    {
+      "zone": "America/North_Dakota/New_Salem",
+      "candidates": [
+        {
+          "region_code": "US-ND",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-nd"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1North_Dakota~1New_Salem"
+    },
+    {
+      "zone": "America/North_Dakota/Beulah",
+      "candidates": [
+        {
+          "region_code": "US-ND",
+          "tariff_refs": [
+            "voice-builder.electricity.eia.us-nd"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/America~1North_Dakota~1Beulah"
+    },
+    {
+      "zone": "Europe/London",
+      "candidates": [
+        {
+          "region_code": "GB",
+          "tariff_refs": [
+            "voice-builder.electricity.ofgem.gb.2026-10-01",
+            "voice-builder.electricity.ofgem.gb.2027-01-01"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1London"
+    },
+    {
+      "zone": "Europe/Dublin",
+      "candidates": [
+        {
+          "region_code": "IE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ie"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Dublin"
+    },
+    {
+      "zone": "Europe/Vienna",
+      "candidates": [
+        {
+          "region_code": "AT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.at"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Vienna"
+    },
+    {
+      "zone": "Europe/Brussels",
+      "candidates": [
+        {
+          "region_code": "BE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.be"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "NL",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.nl"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "LU",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.lu"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Brussels"
+    },
+    {
+      "zone": "Europe/Amsterdam",
+      "candidates": [
+        {
+          "region_code": "NL",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.nl"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Amsterdam"
+    },
+    {
+      "zone": "Europe/Luxembourg",
+      "candidates": [
+        {
+          "region_code": "LU",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.lu"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Luxembourg"
+    },
+    {
+      "zone": "Europe/Sofia",
+      "candidates": [
+        {
+          "region_code": "BG",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.bg"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Sofia"
+    },
+    {
+      "zone": "Europe/Prague",
+      "candidates": [
+        {
+          "region_code": "CZ",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.cz"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Prague"
+    },
+    {
+      "zone": "Europe/Copenhagen",
+      "candidates": [
+        {
+          "region_code": "DK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.dk"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Copenhagen"
+    },
+    {
+      "zone": "Europe/Berlin",
+      "candidates": [
+        {
+          "region_code": "DE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.de"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "DK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.dk"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "NO",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.no"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "SE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.se"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Berlin"
+    },
+    {
+      "zone": "Europe/Busingen",
+      "candidates": [
+        {
+          "region_code": "DE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.de"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Busingen"
+    },
+    {
+      "zone": "Europe/Tallinn",
+      "candidates": [
+        {
+          "region_code": "EE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ee"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Tallinn"
+    },
+    {
+      "zone": "Europe/Athens",
+      "candidates": [
+        {
+          "region_code": "GR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.gr"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Athens"
+    },
+    {
+      "zone": "Europe/Madrid",
+      "candidates": [
+        {
+          "region_code": "ES",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.es"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Madrid"
+    },
+    {
+      "zone": "Africa/Ceuta",
+      "candidates": [
+        {
+          "region_code": "ES",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.es"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Africa~1Ceuta"
+    },
+    {
+      "zone": "Atlantic/Canary",
+      "candidates": [
+        {
+          "region_code": "ES",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.es"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Atlantic~1Canary"
+    },
+    {
+      "zone": "Europe/Paris",
+      "candidates": [
+        {
+          "region_code": "FR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.fr"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Paris"
+    },
+    {
+      "zone": "Europe/Zagreb",
+      "candidates": [
+        {
+          "region_code": "HR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.hr"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Zagreb"
+    },
+    {
+      "zone": "Europe/Rome",
+      "candidates": [
+        {
+          "region_code": "IT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.it"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Rome"
+    },
+    {
+      "zone": "Asia/Nicosia",
+      "candidates": [
+        {
+          "region_code": "CY",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.cy"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Asia~1Nicosia"
+    },
+    {
+      "zone": "Asia/Famagusta",
+      "candidates": [
+        {
+          "region_code": "CY",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.cy"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Asia~1Famagusta"
+    },
+    {
+      "zone": "Europe/Nicosia",
+      "candidates": [
+        {
+          "region_code": "CY",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.cy"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Nicosia"
+    },
+    {
+      "zone": "Europe/Riga",
+      "candidates": [
+        {
+          "region_code": "LV",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.lv"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Riga"
+    },
+    {
+      "zone": "Europe/Vilnius",
+      "candidates": [
+        {
+          "region_code": "LT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.lt"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Vilnius"
+    },
+    {
+      "zone": "Europe/Budapest",
+      "candidates": [
+        {
+          "region_code": "HU",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.hu"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Budapest"
+    },
+    {
+      "zone": "Europe/Malta",
+      "candidates": [
+        {
+          "region_code": "MT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.mt"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Malta"
+    },
+    {
+      "zone": "Europe/Warsaw",
+      "candidates": [
+        {
+          "region_code": "PL",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.pl"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Warsaw"
+    },
+    {
+      "zone": "Europe/Lisbon",
+      "candidates": [
+        {
+          "region_code": "PT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.pt"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Lisbon"
+    },
+    {
+      "zone": "Atlantic/Madeira",
+      "candidates": [
+        {
+          "region_code": "PT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.pt"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Atlantic~1Madeira"
+    },
+    {
+      "zone": "Atlantic/Azores",
+      "candidates": [
+        {
+          "region_code": "PT",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.pt"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Atlantic~1Azores"
+    },
+    {
+      "zone": "Europe/Bucharest",
+      "candidates": [
+        {
+          "region_code": "RO",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ro"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Bucharest"
+    },
+    {
+      "zone": "Europe/Ljubljana",
+      "candidates": [
+        {
+          "region_code": "SI",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.si"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Ljubljana"
+    },
+    {
+      "zone": "Europe/Bratislava",
+      "candidates": [
+        {
+          "region_code": "SK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.sk"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Bratislava"
+    },
+    {
+      "zone": "Europe/Helsinki",
+      "candidates": [
+        {
+          "region_code": "FI",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.fi"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Helsinki"
+    },
+    {
+      "zone": "Europe/Stockholm",
+      "candidates": [
+        {
+          "region_code": "SE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.se"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Stockholm"
+    },
+    {
+      "zone": "Atlantic/Reykjavik",
+      "candidates": [
+        {
+          "region_code": "IS",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.is"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Atlantic~1Reykjavik"
+    },
+    {
+      "zone": "Europe/Vaduz",
+      "candidates": [
+        {
+          "region_code": "LI",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.li"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Vaduz"
+    },
+    {
+      "zone": "Europe/Oslo",
+      "candidates": [
+        {
+          "region_code": "NO",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.no"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Oslo"
+    },
+    {
+      "zone": "Europe/Sarajevo",
+      "candidates": [
+        {
+          "region_code": "BA",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ba"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Sarajevo"
+    },
+    {
+      "zone": "Europe/Podgorica",
+      "candidates": [
+        {
+          "region_code": "ME",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.me"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Podgorica"
+    },
+    {
+      "zone": "Europe/Chisinau",
+      "candidates": [
+        {
+          "region_code": "MD",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.md"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Chisinau"
+    },
+    {
+      "zone": "Europe/Skopje",
+      "candidates": [
+        {
+          "region_code": "MK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.mk"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Skopje"
+    },
+    {
+      "zone": "Asia/Tbilisi",
+      "candidates": [
+        {
+          "region_code": "GE",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ge"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Asia~1Tbilisi"
+    },
+    {
+      "zone": "Europe/Tirane",
+      "candidates": [
+        {
+          "region_code": "AL",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.al"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Tirane"
+    },
+    {
+      "zone": "Europe/Belgrade",
+      "candidates": [
+        {
+          "region_code": "RS",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.rs"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "XK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.xk"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "BA",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.ba"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "HR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.hr"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "ME",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.me"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "MK",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.mk"
+          ],
+          "state": "known"
+        },
+        {
+          "region_code": "SI",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.si"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Belgrade"
+    },
+    {
+      "zone": "Europe/Istanbul",
+      "candidates": [
+        {
+          "region_code": "TR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.tr"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Europe~1Istanbul"
+    },
+    {
+      "zone": "Asia/Istanbul",
+      "candidates": [
+        {
+          "region_code": "TR",
+          "tariff_refs": [
+            "voice-builder.electricity.eurostat.tr"
+          ],
+          "state": "known"
+        }
+      ],
+      "source_pointer": "/zones/Asia~1Istanbul"
+    }
+  ]
+}

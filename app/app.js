@@ -1,7 +1,7 @@
 // Voice builder demo: live mic → ElevenLabs realtime STT → hearing (echo + dictionary) → Jev → slot
-// engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. Every turn is
-// recorded (raw and cleaned transcript, Jev answers, what the UI did) so wrong turns can be corrected
-// by demonstration and replayed by eval.mjs.
+// engine → build figure, option rail and voice band + spoken reply. Speech and clicks produce the same engine actions. With the
+// visitor's consent (recording.js) every turn is recorded (raw and cleaned transcript, Jev answers,
+// what the UI did) so wrong turns can be corrected by demonstration and replayed by eval.mjs.
 import { SLOT, hearingTerms, phrases } from './domain.js';
 import { CATALOG, catalogChecked, coverage } from './providers.js';
 import { capacityOf } from './capacity.js';
@@ -37,6 +37,7 @@ import { DEFAULTED, screenOf, withDefaults } from './turns.js';
 import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
 import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
+import { DEFAULT_VOLUME } from './loudness.js';
 import { chunksOf, spokenLine, voiceOfText } from './speech.js';
 import { createRail } from './rail.js';
 import { createOrb } from './orb.js';
@@ -68,14 +69,8 @@ import {
 } from './providers.js';
 import { loadPartsLines, popoverLines } from './popover-facts.js';
 import { offerChartable } from './candidate-view.js';
-import {
-  RECORD_KEY,
-  createRecorder,
-  recordNotice,
-  recordStatus,
-  records,
-  visitorRecords,
-} from './session-log.js';
+import { createRecording } from './recording.js';
+import { newSessionId } from './recording-policy.js';
 
 const $ = (id) => document.getElementById(id);
 // Developer tools only with ?debug: turn corrections ("That's wrong") and Diagnostics (backend
@@ -174,9 +169,15 @@ installTips();
 // lands sooner is in the first render).
 let started = false;
 const livePrices = createLivePrices({ onUpdate: () => started && render() });
-// One recording file per conversation: a new id on page load and after every "start over".
-const newSession = () => new Date().toISOString().replace(/[:.]/g, '-');
-let session = newSession();
+// One recording file per conversation, renewed on page load and after each start over.
+let session = newSessionId();
+// Opt-in recording (recording.js): asked the first time the visitor talks or types.
+const recording = createRecording({
+  config: () => config,
+  conversationId: () => session,
+  onChange: () => showSession(),
+  onError: (message) => showError(message),
+});
 
 // The profile (e.g. "read the options out loud") is about the person, so it survives reloads.
 const PROFILE_KEY = 'voice-builder.profile';
@@ -221,7 +222,7 @@ let turnNo = 0;
 // Bumped by every change to the conversation that does not come from the turn being interpreted
 // (a click, start over, undo, a correction): an interpretation that started before it is stale.
 let revision = 0;
-let lastTurn = null; // { turn, before }
+let lastTurn = null; // { turn, before, conversation, stored }
 // The last turn's reply: its text on screen and its voice (speech.js voiceOf).
 let lastReply = { text: '', voice: null };
 // A click's turn waits to be narrated until its next question is on screen (commit, flushTurn).
@@ -285,7 +286,7 @@ let tourQuiet = false;
 const speech = { first: null, last: null, voice: null };
 let spoken = null; // promise of the reply's playback timings, set by reply()
 
-function timeTurn(t, calls, turn) {
+function timeTurn(t, calls, { turn, conversation, stored }) {
   const sum = (k) => calls.reduce((a, c) => a + c[k], 0);
   const jev = sum('ms');
   const out = {
@@ -304,7 +305,7 @@ function timeTurn(t, calls, turn) {
   };
   const playing = spoken ?? Promise.resolve(null);
   spoken = null;
-  playing.then((v) => {
+  playing.then(async (v) => {
     if (v)
       Object.assign(out, {
         ttsFirstByte: v.firstByte,
@@ -323,7 +324,7 @@ function timeTurn(t, calls, turn) {
     ].filter(Boolean);
     $('latency').textContent =
       `Last turn: ${out.total} ms from ${t.heardLast != null ? 'end of speech' : 'sending'} to ${v ? 'voice' : 'reply'} · ${parts.join(' · ')} (ms)`;
-    record({ type: 'timing', turn, ...out });
+    if (await stored) record({ type: 'timing', session: conversation, turn, ...out });
   });
 }
 
@@ -352,33 +353,16 @@ const snap = (s) => ({
   dep: s.dep ?? 0,
 });
 
-// Recording (session-log.js): sent only while the server records (VOICE_DEMO_RECORD; never on the
-// hosted demo) and the visitor's "Record this session" (More menu, remembered in localStorage)
-// are both on.
-let recordOn = visitorRecords(localStorage.getItem(RECORD_KEY));
-let saveFailed = null; // why the last save failed: told only in the Diagnostics drawer
 /**
- * Append one record to the session file: true once stored, false if the save failed, null when
- * recording is off (nothing is sent). The first stored turn shows what is saved and where.
+ * Send one record when recording is on; resolves true once the server stored it, false when it is
+ * off (nothing is sent) or the save failed.
  */
-const record = createRecorder({
-  post: (entry) =>
-    postJson('/api/trace', { session, at: new Date().toISOString(), ...entry }).then((r) => {
-      if (saveFailed) {
-        saveFailed = null;
-        showSession();
-      }
-      return r;
-    }),
-  on: () => records(config.recording, recordOn),
-  onFailed: (error) => {
-    saveFailed = error.message;
-    showSession();
-  },
-  onFirstTurn: () => {
-    $('record-note').textContent = recordNotice(session);
-  },
-});
+function record(entry) {
+  return recording.send({ session, at: new Date().toISOString(), ...entry }).catch((error) => {
+    showError(`Could not save the recording: ${error.message}`);
+    return false;
+  });
+}
 
 // ---------- view: build figure (centre), option rail (right), voice band (bottom) ----------
 // A part picked in the rail flies from its tile into the figure: `arrivals` carries the tile's rect
@@ -2052,6 +2036,25 @@ const voice = createVoice({
   },
 });
 
+// Voice volume 0..100 (loudness.js: louder than the default compresses, never clips), remembered
+// in localStorage `vb.volume`.
+const volumeInput = $('voice-volume');
+function setVolume(value) {
+  volumeInput.value = value;
+  const shown = `${volumeInput.value}%`;
+  volumeInput.setAttribute('aria-valuetext', shown);
+  $('voice-volume-value').textContent = shown;
+  voice.setVolume(volumeInput.value / 100);
+}
+// A stored value that is not a whole number (corrupt, an older format) is the default; the slider
+// itself clamps the rest to 0..100 in its steps of 5.
+const storedVolume = localStorage.getItem('vb.volume');
+setVolume(/^\d+$/.test(storedVolume) ? storedVolume : DEFAULT_VOLUME * 100);
+volumeInput.addEventListener('input', () => {
+  setVolume(volumeInput.value);
+  localStorage.setItem('vb.volume', volumeInput.value);
+});
+
 function syncVoiceButton() {
   const button = $('voice-toggle');
   const word = [...button.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
@@ -2092,13 +2095,14 @@ function lineOf(words) {
 /**
  * A reply: `text` on screen, and what the voice says of it (speech.js): from `words` (narrate's
  * voice) or worked out from the text, or `said` word for word ("go on"). The band shows the
- * spoken words, "Read more" the whole text, with the voice on or off, and `choices` to tap.
+ * spoken words, "Read more" the whole text, with the voice on or off, and `choices` to tap. Returns
+ * the line it says (`null` when there is nothing to say), which the recording keeps as `spoken`.
  */
 function reply(text, { quietTurn = false, words = null, said = null, choices = [] } = {}) {
   if (!text) {
     showReply(text);
     syncVoiceButton();
-    return;
+    return null;
   }
   lastVoice = words ?? voiceOfText(text);
   moreChunks = null;
@@ -2108,6 +2112,7 @@ function reply(text, { quietTurn = false, words = null, said = null, choices = [
   showReply(text, line, choices);
   syncVoiceButton();
   afterFrame(() => speak(line, { quietTurn }));
+  return config.tts && !tourQuiet && !voiceDown && !state.muted ? line : null;
 }
 /** Says `line`, or keeps it for "go on" while the assistant is told to be quiet. */
 function speak(line, { quietTurn = false } = {}) {
@@ -2196,6 +2201,9 @@ function commit(input, actions, jev, before = state, ahead = null) {
   if (!lateIn()) return void afterLate.add(() => commit(input, actions, jev));
   flushClick();
   flushTurn();
+  // The question the turn was taken at, kept before the new one is applied: spoken and typed turns
+  // can render the next question before the turn is finished (the deferred trace).
+  const step = vm.displayed[0] ?? null;
   // Worked out ahead for this state and turn (speculation), else now.
   ahead ??= speculated(input, actions);
   // The words of this turn (template.js): the question it answers and its number.
@@ -2249,7 +2257,7 @@ function commit(input, actions, jev, before = state, ahead = null) {
   const shown = state;
   const picks = needsPick;
   pendingTurn = () =>
-    finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, ahead?.reply);
+    finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, ahead?.reply, step);
   if (ahead) {
     // Finished in the click itself: the voice starting and the recording wait for its frame.
     painting = true;
@@ -2288,7 +2296,18 @@ function flushAfter() {
   for (const fn of run) fn();
 }
 
-function finishTurn(input, actions, jev, before, shown, picks, events, replayOnly, aheadReply) {
+function finishTurn(
+  input,
+  actions,
+  jev,
+  before,
+  shown,
+  picks,
+  events,
+  replayOnly,
+  aheadReply,
+  step,
+) {
   // A confirmed mishearing ("chatter up" → "Chat app"): pre-fill the dictionary form, the user decides.
   const learned = events.find((e) => e.type === 'learn');
   if (learned) {
@@ -2334,38 +2353,49 @@ function finishTurn(input, actions, jev, before, shown, picks, events, replayOnl
     unheard = '';
   }
   if (!replayOnly && text) lastReply = { text, voice: words };
-  if (text != null) reply(text, { quietTurn: voiceEvent?.on === false, words, said, choices });
+  // What the voice says of it (null when muted, or no voice): the recording keeps that line.
+  const spoken =
+    text != null
+      ? reply(text, { quietTurn: voiceEvent?.on === false, words, said, choices })
+      : null;
   // Only a changed decision is a step to undo: help, a term, a crumb opened or the same answer
   // again leave the history as it was.
   if (decisionOf(shown) !== decisionOf(before)) pushFrame(input.text ?? '', text, shown, picks);
   turnNo += 1;
   const after = snap(shown);
-  // The one-time recording notice stays for the turn after the one it told about.
-  $('record-note').textContent = '';
   const turn = turnNo;
   const corrected = correcting?.turn ?? null;
-  afterFrame(() =>
-    record({
-      type: 'turn',
-      turn,
-      input,
-      before: snap(before),
-      jev,
-      actions,
-      events,
-      after,
-      reply: text,
-      correcting: corrected,
-    }),
+  const conversation = session;
+  // Sent once the frame that shows the reply is on screen, so it carries what the UI did.
+  const stored = new Promise((resolve) =>
+    afterFrame(() =>
+      resolve(
+        record({
+          type: 'turn',
+          session: conversation,
+          turn,
+          input,
+          before: snap(before),
+          jev,
+          actions,
+          events,
+          after,
+          reply: text,
+          spoken,
+          step,
+          correcting: corrected,
+        }),
+      ),
+    ),
   );
-  lastTurn = { turn: turnNo, before };
+  lastTurn = { turn, before, conversation, stored };
   // Correcting: starting over drops the correction; an answer that changes the build re-answers
   // the corrected turn, so it is saved as the correction and the mode ends (QA 51).
   if (correcting && events.some((e) => e.type === 'reset')) endCorrection(false);
   else if (correcting && JSON.stringify(after) !== JSON.stringify(snap(before)))
     endCorrection(true, { shown: text });
   if (events.some((e) => e.type === 'reset')) {
-    session = newSession();
+    session = newSessionId();
     turnNo = 0;
     lastTurn = null;
     showSession();
@@ -2566,9 +2596,11 @@ function onFinal(raw, kind) {
     replaced: heard.replaced,
     echoSources: heard.echoSources,
   };
+  // Keep the original question and conversation even if the visitor moves on during interpretation.
+  const attempted = { session, step: vm.displayed[0] ?? null, input, before: snap(state) };
   if (!heard.text) {
     showHeard(`Ignored (my own voice): "${raw}"`);
-    record({ type: 'ignored', reason: 'echo', input, before: snap(state) });
+    record({ ...attempted, type: 'ignored', reason: 'echo' });
     return orb.setTranscript(transcript.committed, '');
   }
   transcript.committed = heard.text;
@@ -2621,7 +2653,7 @@ function onFinal(raw, kind) {
         // The build changed while Jev read this (a click, start over, undo): its answer was read
         // against a conversation that is gone, so it is dropped rather than applied to the new one.
         showHeard(`Not applied: "${heard.text}" (the build changed while I was reading it)`);
-        record({ type: 'discarded', reason: 'state changed', input, before: snap(state) });
+        record({ ...attempted, type: 'discarded', reason: 'state changed' });
         return;
       }
       showJev(data, heard.text, false, request, routed);
@@ -2637,7 +2669,7 @@ function onFinal(raw, kind) {
         state = { ...state, hints: {} };
         render();
         showHeard(`Not for me: "${heard.text}"`);
-        record({ type: 'ignored', reason: 'not addressed', input, jev, before: snap(state) });
+        record({ ...attempted, type: 'ignored', reason: 'not addressed', jev });
         return;
       }
       const turnBefore = turnNo;
@@ -2646,13 +2678,14 @@ function onFinal(raw, kind) {
       state = { ...state, hints };
       render();
       t.done = performance.now();
-      if (turnNo > turnBefore) timeTurn(t, calls, turnNo);
+      if (turnNo > turnBefore) timeTurn(t, calls, lastTurn);
     } catch (error) {
       mode.jev = false;
       syncMode();
       // The build changed meanwhile: what this sentence names may no longer be on screen.
       if (revision === asked) readWithoutJev(heard.text, input, error);
       else showTrouble('understand', error);
+      record({ ...attempted, type: 'error', message: error.message });
     }
   });
 }
@@ -2693,7 +2726,7 @@ async function endCorrection(save, { shown = null } = {}) {
   flushTurn();
   const current = correcting;
   if (!current || current.saving) return;
-  if (save && config.recording) {
+  if (save && recording.allowed()) {
     const button = $('correction-save');
     button.disabled = true;
     current.saving = true;
@@ -2713,7 +2746,7 @@ async function endCorrection(save, { shown = null } = {}) {
     if (shown == null) reply(thanks);
     else showReply(shown ? `${shown} ${thanks}` : thanks);
   } else if (save) {
-    const applied = 'Updated your build. Recordings are off on the hosted demo.';
+    const applied = 'Updated your build. Recording is off, so the correction was not saved.';
     if (shown == null) reply(applied);
     else showReply(shown ? `${shown} ${applied}` : applied);
   }
@@ -2816,8 +2849,10 @@ const mic = createMic({
   onStatus: setMicStatus,
   onError: (error) => showTrouble('mic', error),
 });
-micBtn.addEventListener('click', () => {
+micBtn.addEventListener('click', async () => {
   showError('');
+  // The first time: the recording question comes before anything is heard (recording.js).
+  if (micBtn.getAttribute('aria-pressed') !== 'true') await recording.ready();
   mic.toggle({
     onPartial,
     onCommitted: (t) => onFinal(t, 'speech'),
@@ -2842,12 +2877,13 @@ document.addEventListener('keydown', (e) => ptt.keydown(e, typing(e)) && e.preve
 document.addEventListener('keyup', (e) => ptt.keyup(e) && e.preventDefault());
 addEventListener('blur', () => ptt.blur());
 
-$('type-form').addEventListener('submit', (event) => {
+$('type-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = $('type-input');
   const text = input.value;
   input.value = '';
   showError('');
+  if (text.trim()) await recording.ready();
   onFinal(text, 'typed');
 });
 
@@ -3014,15 +3050,16 @@ function setMore(open, focus = false) {
   if (open && focus) morePanel.querySelector('.mi')?.focus();
 }
 moreBtn.addEventListener('click', (e) => setMore(morePanel.hidden, e.detail === 0));
-// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) stay.
-// It closes first (capture), with the focus on More: the item is hidden at once, so what it opens
-// returns the focus there when it closes (lab.js, the tour), and so does Escape (below).
+// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) and
+// the volume stay. It closes first (capture), with the focus on More: the item is hidden at once,
+// so what it opens returns the focus there when it closes (lab.js, the tour), and so does Escape
+// (below).
 let menuOpened = false;
 morePanel.addEventListener(
   'click',
   (e) => {
     const item = e.target.closest('.mi');
-    if (!item || item.hasAttribute('aria-pressed') || item.classList.contains('ptt')) return;
+    if (!item || item.hasAttribute('aria-pressed') || item.matches('.ptt, .vol')) return;
     setMore(false);
     moreBtn.focus({ preventScroll: true });
     menuOpened = true;
@@ -3105,12 +3142,6 @@ drawer.addEventListener('toggle', () => {
 $('flag').addEventListener('click', () => startCorrection('button'));
 $('correction-save').addEventListener('click', () => endCorrection(true));
 $('correction-cancel').addEventListener('click', () => endCorrection(false));
-$('record-toggle').addEventListener('click', () => {
-  recordOn = !recordOn;
-  localStorage.setItem(RECORD_KEY, recordOn ? '1' : '0');
-  if (!recordOn) $('record-note').textContent = '';
-  showSession();
-});
 
 const [loadedConfig, loadedDictionary] = await settings;
 config = {
@@ -3143,20 +3174,13 @@ $('jev-status').textContent = config.jev
   : config.mode === 'hosted'
     ? 'Voice interpretation unavailable (clicks and tour still work)'
     : 'Jev disabled: add TYPESAFE_API_KEY to .env and restart (clicks still work)';
-/** The Diagnostics line about recording, and the More menu's switch (shown when the server records). */
+/** Show recording status and hosted voice selection in Diagnostics. */
 function showSession() {
-  $('session').textContent =
-    config.mode === 'hosted'
-      ? 'Hosted demo: conversations are not recorded on the server.'
-      : recordStatus({
-          server: config.recording,
-          visitor: recordOn,
-          session,
-          failed: saveFailed,
-        });
-  const toggle = $('record-toggle');
-  toggle.hidden = !config.recording;
-  toggle.setAttribute('aria-pressed', String(recordOn));
+  const voiceNotice =
+    config.mode === 'hosted' && config.tts
+      ? ' Cloudflare supplies your country to help choose the voice’s accent.'
+      : '';
+  $('session').textContent = recording.status(session) + voiceNotice;
 }
 showSession();
 // A shared build link (#b=…): its decided values become the first frame of the history.

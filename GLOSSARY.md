@@ -1,5 +1,7 @@
 # Domain Glossary — `pick-your-ai-voice-builder`
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/c6cd5f81e179522db2175c6f0fab26e8d67bb80c/documents/glossaries/voice-builder)
+
 **Status:** `draft` (repo-local glossary aligned to `Pick-Your-AI/Knowledge-Base` pinned commit `2927363c509d91bd800086ca124be5f181ae9a02`).
 
 Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Canonical definitions from `Pick-Your-AI/Knowledge-Base` (`dictionary/terms.json`) are reused wherever the meaning matches; repo-specific terms use `term.voice_builder.*` IDs attached to `upper.*` classes from `dictionary/upper.json`.
@@ -146,9 +148,9 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `session recording` (alt: `turn trace`)
 - **Upper class:** `upper.Evidence`
-- **Definition:** Gitignored local JSONL log (`app/sessions/<id>.jsonl`) capturing per-turn transcript text, Jev answers, latency timings, and before/after build state for offline replay evaluation (`npm run eval`); disabled on hosted deployments.
+- **Definition:** Per-turn text record (transcript or typed text, written and spoken reply, step, choices, latency timings) kept only with the visitor's opt-in consent and scrubbed of PII: locally as gitignored JSONL (`app/sessions/<id>.jsonl`) for replay evaluation (`npm run eval`), on the hosted demo as rows in the D1 database `voicedemo-training` for 12 months.
 - **Datatype:** `object`
-- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:79,105-113`, `worker/src/index.js:197-202`, `AGENTS.md:13`
+- **Cite:** `docs/PRIVACY.md`, `app/recording-policy.js`, `worker/src/training.js`, `worker/migrations/0001_training.sql`
 
 ### `term.voice_builder.decode_efficiency`
 

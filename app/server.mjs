@@ -4,7 +4,7 @@
 // Run: npm start   (keys in the repository's gitignored .env)
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
@@ -14,8 +14,17 @@ import { brotliCompress, constants as zlib, gzipSync } from 'node:zlib';
 import { compressBest, createBundler, pageOf } from './bundle.mjs';
 import { encodingFor } from './encoding.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
-import { recordFlag } from './session-log.js';
+import { LIMITS } from './recording-policy.js';
+import { createRecordingStore } from './recording-store.mjs';
+import { requestSpeech, ttsFormat } from './tts-upstream.mjs';
 import { TTS_MAX_CHARS } from './tts.js';
+import {
+  DEFAULT_STT_MODEL,
+  normalizeCountry,
+  ttsModel,
+  ttsSelection,
+  voiceMap,
+} from './voice-locale.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -29,15 +38,27 @@ const HOST = '127.0.0.1';
 const PORT = Number(process.env.VOICE_DEMO_PORT || 5180);
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || '';
 const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY || '';
-const STT_MODEL = process.env.ELEVENLABS_STT_MODEL || 'scribe_v2_realtime';
+const STT_MODEL = process.env.ELEVENLABS_STT_MODEL || DEFAULT_STT_MODEL;
 const JEV_MODEL = process.env.JEV_MODEL || 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
-// "River" (ElevenLabs premade voice: relaxed, neutral, informative). Override in .env.
-const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || 'SAz9YHcvj6GT2YYXdXww';
-const TTS_MODEL = process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5';
+// The voice follows the visitor's locale (voice-locale.mjs, voices.json; Elowen is the fallback).
+// Locally there is no Cloudflare country: an X-Debug-Country header or VOICE_DEBUG_COUNTRY stands
+// in for it, else the browser's Accept-Language decides. Built now so a bad override fails here.
+voiceMap(process.env);
+const TTS_MODEL = ttsModel(process.env);
+// VOICE_DEBUG_TTS=1 logs the voice, model and format chosen for the reply.
+const DEBUG_TTS = Boolean(process.env.VOICE_DEBUG_TTS);
+// mp3 only (tts-upstream.mjs): anything else falls back to the default, mp3_44100_128.
+const TTS_FORMAT = ttsFormat(process.env.ELEVENLABS_TTS_FORMAT);
+if (process.env.ELEVENLABS_TTS_FORMAT && process.env.ELEVENLABS_TTS_FORMAT !== TTS_FORMAT)
+  console.warn(`ELEVENLABS_TTS_FORMAT is not an mp3 format; using ${TTS_FORMAT}`);
 const SESSIONS_DIR = join(here, 'sessions');
-// Recording every turn to SESSIONS_DIR: on for the local demo; VOICE_DEMO_RECORD=0 turns it off.
-const RECORD = recordFlag(process.env.VOICE_DEMO_RECORD);
+// Recording is opt-in, as on the hosted demo (recording-store.mjs); VOICE_RECORD_WITHOUT_CONSENT=1
+// is the local-dev override that keeps every turn without asking.
+const recordings = createRecordingStore({
+  dir: SESSIONS_DIR,
+  withoutConsent: process.env.VOICE_RECORD_WITHOUT_CONSENT === '1',
+});
 // The dictionary: the reviewed seed is tracked in git and only read here; what the page learns
 // goes to a gitignored local file (corrections may hold personal speech). Promoting an entry into
 // the seed is a reviewed edit of dictionary.json by hand.
@@ -68,12 +89,12 @@ function httpError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-async function readJson(req) {
+async function readJson(req, limit = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw httpError(413, 'Request body too large');
+    if (size > limit) throw httpError(413, 'Request body too large');
     chunks.push(chunk);
   }
   try {
@@ -139,18 +160,29 @@ async function decide(req, res) {
 
 async function speak(req, res) {
   if (!ELEVENLABS_API_KEY) return send(res, 503, { error: 'ELEVENLABS_API_KEY is empty in .env' });
-  const { text } = await readJson(req);
+  const { text, fast } = await readJson(req);
   if (typeof text !== 'string' || !text.trim() || text.length > TTS_MAX_CHARS) {
     throw httpError(400, `Expected { text } with 1 to ${TTS_MAX_CHARS} characters`);
   }
-  const upstream = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/stream?output_format=mp3_44100_64`,
-    {
-      method: 'POST',
-      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ text, model_id: TTS_MODEL }),
-    },
+  const country = req.headers['x-debug-country'] || process.env.VOICE_DEBUG_COUNTRY;
+  const { voice, model } = ttsSelection(
+    { fast: fast === true, country, acceptLanguage: req.headers['accept-language'] },
+    process.env,
   );
+  if (DEBUG_TTS) {
+    const { voiceId, name = '', locale } = voice;
+    console.log(
+      `tts → model=${model} format=${TTS_FORMAT} voice=${voiceId} "${name}" ` +
+        `locale=${locale ?? 'fallback'} country=${normalizeCountry(country) ?? '-'} chars=${text.length}`,
+    );
+  }
+  const upstream = await requestSpeech(fetch, {
+    apiKey: ELEVENLABS_API_KEY,
+    voiceId: voice.voiceId,
+    model,
+    format: TTS_FORMAT,
+    text,
+  });
   if (!upstream.ok) {
     const detail = (await upstream.text()).slice(0, 500);
     return send(res, 502, {
@@ -195,16 +227,10 @@ async function addToDictionary(req, res) {
   send(res, 200, await readDictionary());
 }
 
-// One JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl), while
-// VOICE_DEMO_RECORD is on (the page also stops sending once the visitor turns recording off).
+// One scrubbed JSON line per turn or correction, in a gitignored folder (sessions/<session>.jsonl),
+// only for a session that said yes (or with the local-dev override).
 async function saveTrace(req, res) {
-  if (!RECORD) throw httpError(403, 'Recording is off on this server (VOICE_DEMO_RECORD)');
-  const record = await readJson(req);
-  if (!/^[\w-]{1,64}$/.test(record.session ?? '')) throw httpError(400, 'Invalid session id');
-  await mkdir(SESSIONS_DIR, { recursive: true });
-  const line = JSON.stringify({ ...record, savedAt: new Date().toISOString() });
-  await appendFile(join(SESSIONS_DIR, `${record.session}.jsonl`), `${line}\n`);
-  send(res, 200, { ok: true });
+  send(res, 200, await recordings.trace(await readJson(req, LIMITS.traceBytes)));
 }
 
 const fold = (p) => (sep === '\\' ? resolve(p).toLowerCase() : resolve(p));
@@ -310,14 +336,14 @@ async function serveStatic(req, res, pathname) {
 }
 
 createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'GET' && pathname === '/api/dictionary')
       return send(res, 200, await readDictionary());
     if (req.method === 'GET' && pathname === '/api/config') {
       return send(res, 200, {
         mode: 'local',
-        recording: RECORD,
+        recording: recordings.recording,
         dictionaryWritable: true,
         stt: Boolean(ELEVENLABS_API_KEY),
         tts: Boolean(ELEVENLABS_API_KEY),
@@ -327,12 +353,30 @@ createServer(async (req, res) => {
         jevModel: JEV_MODEL,
       });
     }
+    if (req.method === 'DELETE' && pathname.startsWith('/api/session/')) {
+      if (!req.headers.origin || !isSameOrigin(req))
+        return send(res, 403, { error: 'Same-origin requests only' });
+      const id = pathname.slice('/api/session/'.length);
+      const result =
+        searchParams.get('conversation') === '1'
+          ? await recordings.removeConversation(id)
+          : await recordings.remove(id);
+      return send(res, 200, result);
+    }
     if (req.method === 'POST' && pathname.startsWith('/api/')) {
       if (!isSameOrigin(req)) return send(res, 403, { error: 'Cross-origin request refused' });
       if (pathname === '/api/stt-token') return await createSttToken(res);
       if (pathname === '/api/decide') return await decide(req, res);
       if (pathname === '/api/tts') return await speak(req, res);
       if (pathname === '/api/trace') return await saveTrace(req, res);
+      if (pathname === '/api/consent')
+        return send(
+          res,
+          200,
+          await recordings.consent(await readJson(req, LIMITS.consentBytes), {
+            userAgent: req.headers['user-agent'],
+          }),
+        );
       if (pathname === '/api/dictionary') return await addToDictionary(req, res);
       return send(res, 404, { error: 'Unknown endpoint' });
     }
@@ -344,9 +388,9 @@ createServer(async (req, res) => {
 }).listen(PORT, HOST, () => {
   console.log(`Voice builder demo: http://${HOST}:${PORT}`);
   console.log(
-    RECORD
-      ? `  Recording turns to ${SESSIONS_DIR} (VOICE_DEMO_RECORD=0 turns it off)`
-      : '  Recording off (VOICE_DEMO_RECORD)',
+    recordings.recording === true
+      ? `  Recording every conversation to ${SESSIONS_DIR} (VOICE_RECORD_WITHOUT_CONSENT=1)`
+      : `  Recording is opt-in, kept in ${SESSIONS_DIR}`,
   );
   if (!ELEVENLABS_API_KEY)
     console.warn('  ELEVENLABS_API_KEY is empty in .env: live microphone disabled');

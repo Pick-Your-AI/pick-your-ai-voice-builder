@@ -1755,7 +1755,7 @@ function inPage(only) {
   if (only.includes('notes')) {
     const band = document.querySelector('#orb');
     const b = band && visible(band) ? band.getBoundingClientRect() : null;
-    for (const id of ['error', 'record-note', 'voice-note', 'reader-note']) {
+    for (const id of ['error', 'voice-note', 'reader-note']) {
       const el = document.getElementById(id);
       if (!el || !b || !norm(el.textContent) || !visible(el)) continue;
       const range = document.createRange();

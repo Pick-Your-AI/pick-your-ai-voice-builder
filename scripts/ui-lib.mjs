@@ -136,7 +136,7 @@ export async function ensureServer() {
   if (await reachable(URL_)) return null;
   if (opt('url', null)) throw new Error(`${URL_} does not answer`);
   const server = spawn(process.execPath, [join(ROOT, 'app', 'server.mjs')], {
-    env: { ...process.env, VOICE_DEMO_PORT: String(PORT), VOICE_DEMO_RECORD: '0' },
+    env: { ...process.env, VOICE_DEMO_PORT: String(PORT), VOICE_RECORD_WITHOUT_CONSENT: '0' },
     stdio: 'ignore',
   });
   for (let i = 0; i < 100; i++) {
