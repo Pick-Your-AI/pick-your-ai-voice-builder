@@ -369,3 +369,50 @@ for (const [configured, refuse, expected] of [
   assert.deepEqual(ttsFormats, expected, configured);
 }
 console.log('ok   TTS format is mp3 only; a refused format falls back to mp3_44100_128');
+
+// 8. A refused format still falls back when cancelling the refused reply's body rejects, as it can
+// for a Response whose body is not a stream (the worker passes the platform fetch).
+{
+  const speak = async (fetchImpl, format) =>
+    createWorkerHandler({ fetchImpl, cache: null }).fetch(
+      new Request('https://voicedemo.pickyour.ai/api/tts', {
+        method: 'POST',
+        headers: {
+          origin: 'https://voicedemo.pickyour.ai',
+          'cf-access-jwt-assertion': validJwt,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ text: 'Hello.' }),
+      }),
+      { ...env, ELEVENLABS_TTS_FORMAT: format },
+    );
+  const formats = [];
+  // Access is verified first, then the refused reply, then the default format.
+  const refusingFetch = async (url) => {
+    if (String(url) === `${teamDomain}/cdn-cgi/access/certs`) {
+      return new Response(JSON.stringify({ keys: [publicJwk] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    const format = new URL(url).searchParams.get('output_format');
+    formats.push(format);
+    if (format === 'mp3_44100_192') {
+      const refused = new Response('{"detail":"plan"}', { status: 403 });
+      Object.defineProperty(refused, 'body', {
+        value: { cancel: () => Promise.reject(new TypeError('This ReadableStream is locked')) },
+      });
+      return refused;
+    }
+    return new Response(new Uint8Array([0x49, 0x44, 0x33]), {
+      status: 200,
+      headers: { 'content-type': 'audio/mpeg' },
+    });
+  };
+  const res = await speak(refusingFetch, 'mp3_44100_192');
+  assert.equal(res.status, 200, 'a rejected body.cancel() must not turn the retry into a 502');
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [0x49, 0x44, 0x33]);
+  assert.deepEqual(formats, ['mp3_44100_192', 'mp3_44100_128']);
+}
+console.log('ok   refused format falls back when the refused body will not cancel');
