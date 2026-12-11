@@ -182,12 +182,19 @@
         letter-spacing: 1.2px;
         font-size: 10px;
       }
-      /* Amber, darkened or lightened towards the text colour: stands apart from the mint fill
-         and the text colour, and still reads against both the card and the fill. */
-      .reserve {
-        stroke: color-mix(in srgb, var(--color-brand-dot) 65%, var(--color-text));
-        stroke-width: 2;
+      /* The dark outline reads over the mint bar and the light card. The amber center reads over
+         the dark card. Both strokes use the same dash pattern. */
+      .reserve,
+      .reserve-outline {
         stroke-dasharray: 3 2;
+      }
+      .reserve-outline {
+        stroke: var(--palette-navy-950);
+        stroke-width: 5;
+      }
+      .reserve {
+        stroke: var(--color-brand-dot);
+        stroke-width: 2;
       }
 
       #mic.live {
@@ -562,6 +569,11 @@
       const chip = (label, w) =>
         `<rect width="${w}" height="30" rx="15" class="chip"/>${txt(w / 2, 20, label, 't', 12, 'middle')}`;
 
+      const reserveMarker = `<g transform="translate(${16 + (168 * 28) / 32} 0)">
+        <line y1="100" y2="118" class="reserve-outline"/>
+        <line y1="100" y2="118" class="reserve"/>
+      </g>`;
+
       const recipe = (r) =>
         `<rect width="200" height="236" rx="16" class="card ${r.hl ? 'hl' : ''}"/>` +
         txt(16, 26, r.tag, 'a tag b') +
@@ -569,7 +581,7 @@
         txt(16, 68, r.sub, 'm', 11) +
         txt(16, 96, `GPU ${r.gpu.toFixed(1)} / 32 GB`, 't', 11) +
         bar(16, 104, 168, r.gpu / 32) +
-        `<line x1="${16 + (168 * 28) / 32}" y1="100" x2="${16 + (168 * 28) / 32}" y2="118" class="reserve"/>` +
+        reserveMarker +
         txt(16, 140, r.ram ? `RAM +${r.ram} GB of 64` : 'RAM: model not in RAM', 't', 11) +
         bar(16, 148, 168, r.ram / 64) +
         txt(16, 184, `Speed: ${r.speed}`, 't', 11) +
