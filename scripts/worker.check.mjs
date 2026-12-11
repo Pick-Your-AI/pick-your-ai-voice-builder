@@ -741,7 +741,7 @@ function fakeD1() {
   const old = newSessionId();
   db.sqlite
     .prepare('INSERT INTO sessions (id, created, consent_version) VALUES (?, ?, ?)')
-    .run(old, now - RETENTION_MS, CONSENT_VERSION);
+    .run(old, now - RETENTION_MS, 'previous notice');
   db.sqlite
     .prepare('INSERT INTO turns (session_id, seq, ts) VALUES (?, 1, ?), (?, 2, ?)')
     .run(old, now - RETENTION_MS - 1000, old, now - 60_000);
@@ -750,9 +750,14 @@ function fakeD1() {
   let clock = now - 1;
   Date.now = () => clock;
   try {
+    assert.equal((await call('POST', '/api/trace', turn(3, { sid: old }))).status, 403);
     const justBeforeExpiry = await call('POST', '/api/consent', grant);
     assert.equal(justBeforeExpiry.status, 200);
-    assert.equal((await justBeforeExpiry.json()).expiresAt, now, 'grant preserves first consent');
+    assert.equal(
+      (await justBeforeExpiry.json()).expiresAt,
+      now,
+      're-consenting to a new notice preserves first consent',
+    );
     assert.equal((await call('POST', '/api/trace', turn(3, { sid: old }))).status, 200);
     assert.equal(
       db.rows('SELECT ts FROM turns WHERE session_id = ? AND seq = 3', old)[0].ts,

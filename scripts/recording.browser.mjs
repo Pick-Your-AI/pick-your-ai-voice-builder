@@ -288,6 +288,42 @@ try {
   console.log('ok   concurrent tabs, withdrawal, deletion, and fresh opt-in after expiry');
 
   {
+    const v = await visitor(browser, { width: 1100, height: 900 });
+    const delayed = Promise.withResolvers();
+    await v.context.route('**/api/consent', async (route) => {
+      if (route.request().postDataJSON().granted) await delayed.promise;
+      await route.fulfill({ json: { ok: true } });
+    });
+    const consentRequest = (granted) =>
+      v.page.waitForRequest(
+        (req) =>
+          new URL(req.url()).pathname === '/api/consent' && req.postDataJSON().granted === granted,
+      );
+    try {
+      await v.type('hello');
+      const grant = consentRequest(true);
+      await v.page.locator('#recording[open] [data-choice="yes"]').click();
+      const requested = (await grant).postDataJSON();
+      await v.page.keyboard.press('Escape');
+      await v.page.locator('#recording[open]').waitFor({ state: 'hidden' });
+      const chosen = () =>
+        v.page.evaluate(() => JSON.parse(localStorage.getItem('vb.recording')).choice);
+      assert.equal(await chosen(), 'no');
+
+      const withdrawal = consentRequest(false);
+      delayed.resolve();
+      assert.equal((await withdrawal).postDataJSON().session, requested.session);
+      await v.clickOption();
+      assert.equal(await chosen(), 'no');
+      assert.equal(v.traces().length, 0, 'a cancelled grant never enables recording');
+    } finally {
+      delayed.resolve();
+      await v.context.close();
+    }
+  }
+  console.log('ok   Escape cancels a pending grant and withdraws its server-side consent');
+
+  {
     const v = await visitor(browser, { width: 1100, height: 900 }, { ...CONFIG, jev: true });
     await v.type('sort ambient observations');
     const failure = v.page.waitForRequest((req) => {

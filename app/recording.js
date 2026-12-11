@@ -55,6 +55,7 @@ export function createRecording({
 }) {
   let saved = load(); // { id, choice: 'yes' | 'no', version, expiresAt }
   let asking = null; // the pending ready() promise while the question is open
+  let choosing = null; // the choice whose server request is still pending
   let dialog = null;
   let opener = null;
   const turnSeq = new Map(); // `${conversation}#${turn}` → seq of its stored turn
@@ -88,7 +89,7 @@ export function createRecording({
     return { ok: res.ok, status: res.status, data };
   }
 
-  async function grant() {
+  async function grant(choice) {
     const grantFor = (id) =>
       request('POST', '/api/consent', {
         session: id,
@@ -96,10 +97,21 @@ export function createRecording({
         version: CONSENT_VERSION,
       });
     let id = expired() ? newSessionId() : (saved.id ?? newSessionId());
-    let result = await grantFor(id);
-    if (result.status === 409 && result.data.expired === true) {
-      id = newSessionId();
+    let result;
+    try {
       result = await grantFor(id);
+      if (!choice.cancelled && result.status === 409 && result.data.expired === true) {
+        id = newSessionId();
+        result = await grantFor(id);
+      }
+    } catch (error) {
+      if (!choice.cancelled) throw error;
+    }
+    if (choice.cancelled) {
+      const withdrawal = await request('POST', '/api/consent', { session: id, granted: false });
+      if (!withdrawal.ok)
+        throw new Error(withdrawal.data.error ?? 'Could not withdraw the cancelled consent');
+      return;
     }
     const { ok, data } = result;
     if (!ok) throw new Error(data.error ?? 'Could not turn recording on');
@@ -205,7 +217,7 @@ export function createRecording({
           String(answered() && (b.dataset.choice === 'yes') === (saved.choice === 'yes')),
         );
       else b.removeAttribute('aria-pressed');
-      b.disabled = settings && mode() !== 'opt-in';
+      b.disabled = Boolean(choosing) || (settings && mode() !== 'opt-in');
     }
     q('.rec-manage').hidden = !settings;
     // The ID a deletion or access request by email can name.
@@ -215,7 +227,7 @@ export function createRecording({
     q('.rec-id').textContent = settings && id ? `Your ${idLabel} ID: ${id}` : '';
     const deleteButton = q('[data-act="delete"]');
     deleteButton.textContent = local ? 'Delete this conversation' : 'Delete my data';
-    deleteButton.disabled = !id;
+    deleteButton.disabled = Boolean(choosing) || !id;
     if (settings)
       say(
         mode() === true
@@ -246,24 +258,48 @@ export function createRecording({
     opener = null;
   }
 
+  function finishQuestion() {
+    close();
+    const done = asking;
+    asking = null;
+    done?.resolve();
+  }
+
+  function cancelGrant() {
+    choosing.cancelled = true;
+    if (dialog.open && dialog.dataset.view === 'ask') finishQuestion();
+  }
+
   async function choose(yes) {
     const view = dialog.dataset.view;
+    if (choosing) {
+      if (!yes && choosing.yes && !choosing.cancelled && view === 'ask') {
+        store({ ...saved, choice: 'no', version: CONSENT_VERSION });
+        cancelGrant();
+      }
+      return;
+    }
+    const choice = { yes, cancelled: false };
+    choosing = choice;
     const wasOn = allowed();
     const buttons = dialog.querySelectorAll('button');
     buttons.forEach((b) => (b.disabled = true));
     try {
-      if (yes) await grant();
+      if (yes) await grant(choice);
       else await withdraw();
     } catch (error) {
       onError(error.message);
-      if (view === 'ask') store({ ...saved, choice: null });
+      if (view === 'ask' && !choice.cancelled) store({ ...saved, choice: null });
+    } finally {
+      choosing = null;
+      buttons.forEach((b) => (b.disabled = false));
     }
-    buttons.forEach((b) => (b.disabled = false));
+    if (choice.cancelled) {
+      if (dialog.open) render(dialog.dataset.view);
+      return;
+    }
     if (view === 'ask') {
-      close();
-      const done = asking;
-      asking = null;
-      done?.resolve();
+      finishQuestion();
       return;
     }
     render('settings');
@@ -298,6 +334,7 @@ export function createRecording({
     const updated = load();
     if (updated.id !== saved.id) turnSeq.clear();
     saved = updated;
+    if (updated.choice === 'no' && choosing?.yes && !choosing.cancelled) cancelGrant();
     onChange();
   });
 
