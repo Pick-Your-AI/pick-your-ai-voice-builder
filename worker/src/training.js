@@ -35,12 +35,14 @@ function fromThePage(request) {
   return Boolean(request.headers.get('origin')) && (!site || site === 'same-origin');
 }
 
-async function consented(db, session) {
+async function consented(db, session, cutoff) {
   const row = await db
-    .prepare('SELECT consent_version, withdrawn_at FROM sessions WHERE id = ?1')
-    .bind(session)
+    .prepare(
+      'SELECT id FROM sessions WHERE id = ?1 AND consent_version = ?2 AND withdrawn_at IS NULL AND created > ?3',
+    )
+    .bind(session, CONSENT_VERSION, cutoff)
     .first();
-  return Boolean(row && row.withdrawn_at == null && row.consent_version === CONSENT_VERSION);
+  return Boolean(row);
 }
 
 async function consent(request, db, { json, readBoundedJson }) {
@@ -49,12 +51,14 @@ async function consent(request, db, { json, readBoundedJson }) {
   );
   const now = Date.now();
   if (granted) {
-    await db
+    const row = await db
       .prepare(
         `INSERT INTO sessions (id, created, consent_version, country, device, withdrawn_at)
          VALUES (?1, ?2, ?3, ?4, ?5, NULL)
-         ON CONFLICT (id) DO UPDATE SET created = excluded.created,
-           consent_version = excluded.consent_version, withdrawn_at = NULL`,
+         ON CONFLICT (id) DO UPDATE SET consent_version = excluded.consent_version,
+           country = excluded.country, device = excluded.device, withdrawn_at = NULL
+         WHERE sessions.created > ?6
+         RETURNING created`,
       )
       .bind(
         session,
@@ -62,22 +66,34 @@ async function consent(request, db, { json, readBoundedJson }) {
         version,
         countryCode(request.cf?.country),
         deviceClass(request.headers.get('user-agent')),
+        now - RETENTION_MS,
       )
-      .run();
-  } else {
-    await db
-      .prepare('UPDATE sessions SET withdrawn_at = ?2 WHERE id = ?1 AND withdrawn_at IS NULL')
-      .bind(session, now)
-      .run();
+      .first();
+    if (!row) return json({ error: 'Recording consent expired', expired: true }, 409);
+    return json({
+      ok: true,
+      recording: true,
+      version: CONSENT_VERSION,
+      expiresAt: row.created + RETENTION_MS,
+    });
   }
-  return json({ ok: true, recording: granted, version: CONSENT_VERSION });
+  await db
+    .prepare(
+      'UPDATE sessions SET withdrawn_at = COALESCE(withdrawn_at, ?2), country = NULL, device = NULL WHERE id = ?1',
+    )
+    .bind(session, now)
+    .run();
+  return json({ ok: true, recording: false, version: CONSENT_VERSION });
 }
 
 async function trace(request, db, { json, readBoundedJson }) {
   const record = await readBoundedJson(request, LIMITS.traceBytes);
   const { session, seq } = traceKey(record);
-  if (!(await consented(db, session)))
-    return json({ error: 'No recording consent for this session', consent: false }, 403);
+  const now = Date.now();
+  const cutoff = now - RETENTION_MS;
+  const noConsent = () =>
+    json({ error: 'No recording consent for this session', consent: false }, 403);
+  if (!(await consented(db, session, cutoff))) return noConsent();
   const stored = storedRecord(record);
   if (stored.kind === 'turn') {
     const r = stored.row;
@@ -85,13 +101,14 @@ async function trace(request, db, { json, readBoundedJson }) {
       .prepare(
         `INSERT INTO turns (session_id, seq, ts, step, input_text, input_mode, reply_text,
            spoken_text, choices_json, timings_json, error)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 FROM sessions
+         WHERE id = ?1 AND consent_version = ?12 AND withdrawn_at IS NULL AND created > ?13
          ON CONFLICT (session_id, seq) DO NOTHING`,
       )
       .bind(
         session,
         seq,
-        Date.now(),
+        now,
         r.step,
         r.input_text,
         r.input_mode,
@@ -100,15 +117,26 @@ async function trace(request, db, { json, readBoundedJson }) {
         r.choices_json,
         r.timings_json,
         r.error,
+        CONSENT_VERSION,
+        cutoff,
       )
       .run();
-    return json({ ok: true, stored: result.meta.changes > 0 });
+    if (result.meta.changes > 0) return json({ ok: true, stored: true });
+    if (!(await consented(db, session, cutoff))) return noConsent();
+    return json({ error: 'This recording turn already exists', stored: false }, 409);
   }
   if (stored.kind === 'timing') {
     const result = await db
-      .prepare('UPDATE turns SET timings_json = ?3 WHERE session_id = ?1 AND seq = ?2')
-      .bind(session, stored.ref, stored.timings)
+      .prepare(
+        `UPDATE turns SET timings_json = ?3 WHERE session_id = ?1 AND seq = ?2
+         AND EXISTS (
+           SELECT 1 FROM sessions WHERE id = ?1 AND consent_version = ?4
+             AND withdrawn_at IS NULL AND created > ?5
+         )`,
+      )
+      .bind(session, stored.ref, stored.timings, CONSENT_VERSION, cutoff)
       .run();
+    if (!result.meta.changes && !(await consented(db, session, cutoff))) return noConsent();
     return json({ ok: true, stored: result.meta.changes > 0 });
   }
   return json({ ok: true, stored: false });
@@ -152,19 +180,19 @@ export async function handleTraining(request, env, pathname, deps) {
 }
 
 /**
- * The 12-month retention, run by the daily cron trigger: turns older than RETENTION_DAYS, then
- * sessions given consent before that which have no turns left. Returns the counts deleted.
+ * The daily purge removes expired sessions and all their turns. Older standalone turns also
+ * expire at their own cutoff. Delete turns explicitly to count them in the scheduled job.
  */
 export async function purgeExpired(db, now = Date.now()) {
   const cutoff = now - RETENTION_MS;
   const [turns, sessions] = await db.batch([
-    db.prepare('DELETE FROM turns WHERE ts < ?1').bind(cutoff),
     db
       .prepare(
-        `DELETE FROM sessions WHERE created < ?1
-           AND NOT EXISTS (SELECT 1 FROM turns WHERE turns.session_id = sessions.id)`,
+        `DELETE FROM turns WHERE ts <= ?1
+       OR session_id IN (SELECT id FROM sessions WHERE created <= ?1)`,
       )
       .bind(cutoff),
+    db.prepare('DELETE FROM sessions WHERE created <= ?1').bind(cutoff),
   ]);
   return { turns: turns.meta.changes, sessions: sessions.meta.changes };
 }

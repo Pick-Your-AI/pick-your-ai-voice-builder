@@ -4,7 +4,7 @@
 // a random session ID stay in this browser (localStorage `vb.recording`); More → Recording and
 // privacy changes the answer, deletes what was saved and shows the notice. No takes effect at once.
 // app.js hands every trace record to send(); nothing reaches /api/trace without a yes.
-import { CONSENT_VERSION, newSessionId } from './recording-policy.js';
+import { CONSENT_VERSION, newSessionId, newTraceSequence } from './recording-policy.js';
 
 const KEY = 'vb.recording';
 const NOTICE_URL =
@@ -20,7 +20,8 @@ const NOTICE = `
   <p><b>Why.</b> To improve and train the planner and the models behind it.</p>
   <p><b>Cleaned first.</b> Emails, phone numbers, card and bank account numbers and street
   addresses are removed from the text before it is stored, where they can be recognised.</p>
-  <p><b>How long.</b> 12 months, then it is deleted automatically.</p>
+  <p><b>How long.</b> On the hosted demo, up to 12 months from when you first said yes for that
+  session. The session and its recorded turns are then deleted automatically.</p>
   <p><b>Your choice.</b> No changes nothing else about the demo. You can change your answer here at
   any time: No stops saving at once, and Delete my data removes everything saved under your
   ID.</p>
@@ -46,7 +47,7 @@ function load() {
  * answer changes; `onError(message)` shows a failure.
  */
 export function createRecording({ config, onChange = () => {}, onError = () => {} }) {
-  let saved = load(); // { id, choice: 'yes' | 'no', version, seq }
+  let saved = load(); // { id, choice: 'yes' | 'no', version, expiresAt }
   let asking = null; // the pending ready() promise while the question is open
   let dialog = null;
   let opener = null;
@@ -62,7 +63,11 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
     }
     onChange();
   }
-  const answered = () => saved.version === CONSENT_VERSION && Boolean(saved.choice);
+  const expired = () => Number.isFinite(saved.expiresAt) && saved.expiresAt <= Date.now();
+  const answered = () =>
+    saved.version === CONSENT_VERSION &&
+    Boolean(saved.choice) &&
+    (saved.choice === 'no' || !expired());
   const allowed = () =>
     mode() === true || (mode() === 'opt-in' && answered() && saved.choice === 'yes');
 
@@ -77,14 +82,22 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
   }
 
   async function grant() {
-    const id = saved.id ?? newSessionId();
-    const { ok, data } = await request('POST', '/api/consent', {
-      session: id,
-      granted: true,
-      version: CONSENT_VERSION,
-    });
+    const grantFor = (id) =>
+      request('POST', '/api/consent', {
+        session: id,
+        granted: true,
+        version: CONSENT_VERSION,
+      });
+    let id = expired() ? newSessionId() : (saved.id ?? newSessionId());
+    let result = await grantFor(id);
+    if (result.status === 409 && result.data.expired === true) {
+      id = newSessionId();
+      result = await grantFor(id);
+    }
+    const { ok, data } = result;
     if (!ok) throw new Error(data.error ?? 'Could not turn recording on');
-    store({ ...saved, id, choice: 'yes', version: CONSENT_VERSION, seq: saved.seq ?? 0 });
+    if (id !== saved.id) turnSeq.clear();
+    store({ id, choice: 'yes', version: CONSENT_VERSION, expiresAt: data.expiresAt ?? null });
   }
 
   // No: recorded locally first, so nothing more is sent from this moment; then the server stops
@@ -104,19 +117,15 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
     );
     if (!ok && status !== 404) throw new Error(data.error ?? `Delete failed (${status})`);
     // A later yes starts over with a new random ID.
-    const rest = { ...saved };
-    delete rest.id;
-    delete rest.seq;
-    store({ ...rest, choice: 'no', version: CONSENT_VERSION });
+    store({ choice: 'no', version: CONSENT_VERSION });
     turnSeq.clear();
     return data.deleted ?? { turns: 0 };
   }
 
-  /** The record as sent: the session ID, a per-session sequence number, the turn it refers to. */
+  /** Stamp each tab's trace independently and retain the matching turn ID for timings. */
   function stamp(record) {
     if (!saved.id || saved.choice !== 'yes') return record;
-    const seq = (saved.seq ?? 0) + 1;
-    store({ ...saved, seq });
+    const seq = newTraceSequence();
     const key = `${record.session}#${record.turn}`;
     if (record.type === 'turn') turnSeq.set(key, seq);
     const ref = record.type === 'turn' ? undefined : turnSeq.get(key);
@@ -126,14 +135,15 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
   /** Send one trace record if recording is allowed; resolves true once the server stored it. */
   async function send(record) {
     if (!allowed()) return false;
-    const { ok, status, data } = await request('POST', '/api/trace', stamp(record));
+    const trace = stamp(record);
+    const { ok, status, data } = await request('POST', '/api/trace', trace);
     if (status === 403 && data.consent === false) {
       // The server no longer holds this consent (deleted, expired, withdrawn elsewhere): ask again.
-      store({ ...saved, choice: null });
+      if (trace.sid === saved.id) store({ ...saved, choice: null });
       return false;
     }
     if (!ok) throw new Error(data.error ?? `/api/trace failed (${status})`);
-    return true;
+    return data.stored !== false;
   }
 
   // ---------- the dialog: the first question, and More → Recording and privacy ----------
@@ -268,6 +278,13 @@ export function createRecording({ config, onChange = () => {}, onError = () => {
   }
 
   document.getElementById('recording-settings')?.addEventListener('click', () => open('settings'));
+  addEventListener('storage', (event) => {
+    if (event.key !== KEY && event.key !== null) return;
+    const updated = load();
+    if (updated.id !== saved.id) turnSeq.clear();
+    saved = updated;
+    onChange();
+  });
 
   return {
     allowed,

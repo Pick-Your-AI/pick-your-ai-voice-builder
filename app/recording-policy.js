@@ -5,7 +5,7 @@
 
 /** Bump when the notice changes what is stored or why: every visitor is asked again. */
 export const CONSENT_VERSION = '2026-12-08';
-/** Stored text lives this long, then the Worker's daily cron deletes it. */
+/** Maximum lifetime of a hosted recording session. */
 export const RETENTION_DAYS = 365;
 export const RETENTION_MS = RETENTION_DAYS * 86_400_000;
 
@@ -69,9 +69,14 @@ export function parseConsent(body) {
 export function traceKey(body) {
   if (!body || typeof body !== 'object') throw httpError(400, 'Expected a trace record');
   if (!isSessionId(body.sid)) throw httpError(400, 'Invalid session id');
-  if (!Number.isSafeInteger(body.seq) || body.seq < 1 || body.seq > 2 ** 31)
-    throw httpError(400, 'Invalid seq');
+  if (!Number.isSafeInteger(body.seq) || body.seq < 1) throw httpError(400, 'Invalid seq');
   return { session: body.sid, seq: body.seq };
+}
+
+/** A random turn identifier in the upper half of the safe integer range, above older counters. */
+export function newTraceSequence() {
+  const [high, low] = crypto.getRandomValues(new Uint32Array(2));
+  return (2 ** 20 + (high >>> 12)) * 2 ** 32 + low;
 }
 
 // ---------- PII scrubber ----------
