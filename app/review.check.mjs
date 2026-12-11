@@ -13,6 +13,7 @@ import { applyTurn, initialState } from './engine.js';
 import { clean, learnCorrection, mergeDictionaries } from './hearing.js';
 import { createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { splitSpeech, TTS_MAX_CHARS } from './tts.js';
+import { volumeSettings } from './loudness.js';
 import { startStt } from './stt.js';
 import catalog from './catalog.json' with { type: 'json' };
 
@@ -395,6 +396,91 @@ await check('stt: session_started during worklet load counts; socket close relea
   log.sockets[0].onclose({ code: 1006, reason: '' });
   assert.deepEqual([log.tracksStopped, log.contextsClosed], [1, 1]);
   assert.equal(statuses.at(-1), 'stopped');
+});
+
+// tts.js with a synthetic Web Audio graph: whatever fails while the voice's chain is built, the
+// element stays audible (rerouted into the graph only with a path on to the speakers).
+async function voiceGraph(fail) {
+  const handlers = {};
+  globalThis.addEventListener = (type, fn) => (handlers[type] = fn);
+  const audio = { volume: 1, rerouted: false, addEventListener() {} };
+  globalThis.Audio = class {
+    constructor() {
+      return audio;
+    }
+  };
+  const node = (extra) => {
+    const n = {
+      outs: new Set(),
+      connect: (to) => (n.outs.add(to), to),
+      disconnect: () => n.outs.clear(),
+      ...extra,
+    };
+    return n;
+  };
+  const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {} });
+  const graph = {};
+  globalThis.AudioContext = class {
+    state = 'running';
+    currentTime = 0;
+    audioWorklet = { addModule: async () => {} };
+    destination = node();
+    constructor() {
+      graph.destination = this.destination;
+    }
+    addEventListener() {}
+    createAnalyser = () => node({ fftSize: 0 });
+    createGain = () => node({ gain: param() });
+    createDynamicsCompressor = () =>
+      node({
+        threshold: param(),
+        knee: param(),
+        ratio: param(),
+        attack: param(),
+        release: param(),
+      });
+    createMediaElementSource(element) {
+      if (fail === 'source') throw new Error('InvalidStateError');
+      element.rerouted = true;
+      graph.source = node();
+      const connect = graph.source.connect;
+      if (fail === 'connect')
+        graph.source.connect = () => {
+          graph.source.connect = connect;
+          throw new Error('connect');
+        };
+      return graph.source;
+    }
+  };
+  globalThis.AudioWorkletNode = class {
+    constructor() {
+      if (fail === 'worklet') throw new Error('voice-limiter is not registered');
+      return node({ port: {} });
+    }
+  };
+  const { createVoice } = await import(`./tts.js?graph=${fail}`);
+  const voice = createVoice({ onState() {} });
+  handlers.pointerdown(); // the first gesture: the context, then the chain, after a paint
+  for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r));
+  const reaches = (from, seen = new Set()) =>
+    from === graph.destination ||
+    (!seen.has(from) && (seen.add(from), [...from.outs].some((n) => reaches(n, seen))));
+  return { audio, voice, heard: !audio.rerouted || reaches(graph.source) };
+}
+
+await check('tts: a failure while the chain is built never silences the voice', async () => {
+  for (const fail of [null, 'worklet', 'source', 'connect']) {
+    const { audio, voice, heard } = await voiceGraph(fail);
+    assert.ok(
+      heard,
+      `${fail}: the element is rerouted into a graph that never reaches the speakers`,
+    );
+    assert.equal(audio.rerouted, fail !== 'worklet' && fail !== 'source', String(fail));
+    // Not rerouted: the volume control turns the element itself down.
+    voice.setVolume(0.35);
+    assert.equal(audio.volume, audio.rerouted ? 1 : volumeSettings(0.35).trim, String(fail));
+  }
+  delete globalThis.addEventListener;
 });
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall review checks passed');

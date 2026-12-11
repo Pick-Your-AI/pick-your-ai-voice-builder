@@ -5,7 +5,8 @@
 // The text to speech voice follows the visitor's country from Cloudflare's own geolocation
 // (request.cf.country): used for that one request, never logged or stored.
 import seedDictionary from '../../app/dictionary.json' with { type: 'json' };
-import { DEFAULT_STT_MODEL, ttsModel, ttsRequest } from '../../app/voice-locale.mjs';
+import { requestSpeech, ttsFormat } from '../../app/tts-upstream.mjs';
+import { DEFAULT_STT_MODEL, ttsModel, ttsSelection } from '../../app/voice-locale.mjs';
 import { verifyAccessRequest } from './access.js';
 
 const DEFAULT_JEV_MODEL = 'jev-latest';
@@ -136,19 +137,20 @@ async function speak(request, env, fetchImpl) {
       status: 400,
     });
   }
-  const plan = ttsRequest(
+  const { voice, model } = ttsSelection(
     {
-      text,
       fast: fast === true,
       country: request.cf?.country ?? request.headers.get('cf-ipcountry'),
       acceptLanguage: request.headers.get('accept-language'),
     },
     env,
   );
-  const upstream = await fetchImpl(plan.url, {
-    method: 'POST',
-    headers: { 'xi-api-key': apiKey, 'content-type': 'application/json' },
-    body: plan.body,
+  const upstream = await requestSpeech(fetchImpl, {
+    apiKey,
+    voiceId: voice.voiceId,
+    model,
+    format: ttsFormat(env.ELEVENLABS_TTS_FORMAT),
+    text,
   });
   if (!upstream.ok) {
     const detail = (await upstream.text().catch(() => '')).slice(0, 500);

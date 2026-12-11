@@ -12,7 +12,7 @@ import {
   parseAcceptLanguage,
   pickVoice,
   ttsModel,
-  ttsRequest,
+  ttsSelection,
 } from './voice-locale.mjs';
 
 const FALLBACK = voices.fallback.voiceId;
@@ -149,14 +149,11 @@ assert.equal(
   'eleven_flash_v2_5',
 );
 {
-  const plan = ttsRequest({ text: 'Hi.', country: 'GB' }, {});
-  assert.equal(
-    plan.url,
-    `https://api.elevenlabs.io/v1/text-to-speech/${GB}/stream?output_format=mp3_44100_64`,
-  );
-  assert.deepEqual(JSON.parse(plan.body), { text: 'Hi.', model_id: 'eleven_v4' });
-  const fast = ttsRequest({ text: 'Hi.', fast: true }, {});
-  assert.equal(JSON.parse(fast.body).model_id, 'eleven_v4_turbo');
-  assert.ok(fast.url.includes(`/text-to-speech/${FALLBACK}/stream`));
+  const selected = ttsSelection({ country: 'GB' }, {});
+  assert.equal(selected.voice.voiceId, GB);
+  assert.equal(selected.model, 'eleven_v4');
+  const fast = ttsSelection({ fast: true }, {});
+  assert.equal(fast.voice.voiceId, FALLBACK);
+  assert.equal(fast.model, 'eleven_v4_turbo');
 }
-console.log('ok   eleven_v4 by default, eleven_v4_turbo on request, streamed mp3_44100_64');
+console.log('ok   locale voice and Eleven v4 default or Turbo selected together');

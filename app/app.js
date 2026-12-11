@@ -37,6 +37,7 @@ import { DEFAULTED, screenOf, withDefaults } from './turns.js';
 import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
 import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
+import { DEFAULT_VOLUME } from './loudness.js';
 import { chunksOf, spokenLine, voiceOfText } from './speech.js';
 import { createRail } from './rail.js';
 import { createOrb } from './orb.js';
@@ -2052,6 +2053,25 @@ const voice = createVoice({
   },
 });
 
+// Voice volume 0..100 (loudness.js: louder than the default compresses, never clips), remembered
+// in localStorage `vb.volume`.
+const volumeInput = $('voice-volume');
+function setVolume(value) {
+  volumeInput.value = value;
+  const shown = `${volumeInput.value}%`;
+  volumeInput.setAttribute('aria-valuetext', shown);
+  $('voice-volume-value').textContent = shown;
+  voice.setVolume(volumeInput.value / 100);
+}
+// A stored value that is not a whole number (corrupt, an older format) is the default; the slider
+// itself clamps the rest to 0..100 in its steps of 5.
+const storedVolume = localStorage.getItem('vb.volume');
+setVolume(/^\d+$/.test(storedVolume) ? storedVolume : DEFAULT_VOLUME * 100);
+volumeInput.addEventListener('input', () => {
+  setVolume(volumeInput.value);
+  localStorage.setItem('vb.volume', volumeInput.value);
+});
+
 function syncVoiceButton() {
   const button = $('voice-toggle');
   const word = [...button.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
@@ -3014,15 +3034,16 @@ function setMore(open, focus = false) {
   if (open && focus) morePanel.querySelector('.mi')?.focus();
 }
 moreBtn.addEventListener('click', (e) => setMore(morePanel.hidden, e.detail === 0));
-// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) stay.
-// It closes first (capture), with the focus on More: the item is hidden at once, so what it opens
-// returns the focus there when it closes (lab.js, the tour), and so does Escape (below).
+// A tool that opens something closes the menu; toggles (voice, push to talk, motion, theme) and
+// the volume stay. It closes first (capture), with the focus on More: the item is hidden at once,
+// so what it opens returns the focus there when it closes (lab.js, the tour), and so does Escape
+// (below).
 let menuOpened = false;
 morePanel.addEventListener(
   'click',
   (e) => {
     const item = e.target.closest('.mi');
-    if (!item || item.hasAttribute('aria-pressed') || item.classList.contains('ptt')) return;
+    if (!item || item.hasAttribute('aria-pressed') || item.matches('.ptt, .vol')) return;
     setMore(false);
     moreBtn.focus({ preventScroll: true });
     menuOpened = true;

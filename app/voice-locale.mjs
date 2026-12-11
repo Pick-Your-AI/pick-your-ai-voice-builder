@@ -1,8 +1,7 @@
 // Which ElevenLabs voice and model speak a reply. The visitor's country (and browser languages)
 // pick a voice from voices.json: an English voice with that country's accent where one exists,
 // else the fallback. The app's text is English, so the spoken language stays English everywhere.
-// Pure and shared: app/server.mjs (local) and worker/src/index.js (hosted) both build their
-// upstream text to speech request here. The country is only an input; nothing here keeps it.
+// Shared by app/server.mjs and worker/src/index.js. Country is used here only to pick the voice.
 import voices from './voices.json' with { type: 'json' };
 
 // Eleven v4: ElevenLabs' highest-quality model (1 credit per character, no published latency).
@@ -11,8 +10,6 @@ export const DEFAULT_TTS_MODEL = 'eleven_v4';
 export const DEFAULT_TTS_MODEL_FAST = 'eleven_v4_turbo';
 // Scribe v3 Live: same realtime WebSocket and parameters as scribe_v2_realtime, fewer errors.
 export const DEFAULT_STT_MODEL = 'scribe_v3_live';
-// tts.js streams this through MediaSource and estimates playback from its 64 kbit/s.
-const OUTPUT_FORMAT = 'mp3_44100_64';
 const VOICE_ID = /^[A-Za-z0-9]{10,40}$/;
 // Cloudflare's codes for "no country": unknown and Tor.
 const NOT_A_COUNTRY = new Set(['XX', 'T1']);
@@ -126,17 +123,10 @@ export function ttsModel(env, fast = false) {
     : env.ELEVENLABS_TTS_MODEL || DEFAULT_TTS_MODEL;
 }
 
-/**
- * The upstream ElevenLabs request for one reply part: the visitor's voice, the quality model
- * (the fast one when asked), streamed as the mp3 tts.js plays.
- */
-export function ttsRequest({ text, fast = false, country, acceptLanguage }, env) {
-  const voice = pickVoice({ country, acceptLanguage }, voiceMap(env));
-  const model = ttsModel(env, fast);
+/** Select the visitor's voice and the requested quality or fast model. */
+export function ttsSelection({ fast = false, country, acceptLanguage }, env) {
   return {
-    url: `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.voiceId)}/stream?output_format=${OUTPUT_FORMAT}`,
-    body: JSON.stringify({ text, model_id: model }),
-    voice,
-    model,
+    voice: pickVoice({ country, acceptLanguage }, voiceMap(env)),
+    model: ttsModel(env, fast),
   };
 }

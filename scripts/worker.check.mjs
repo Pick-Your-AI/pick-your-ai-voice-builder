@@ -68,6 +68,8 @@ const wrongAudJwt = await makeSignedJwt({
 });
 
 const calls = [];
+const ttsFormats = []; // output_format of every text-to-speech request, in order
+let refusedFormat = null;
 const mockFetch = async (url, init = {}) => {
   calls.push({ url: String(url), init });
   if (String(url) === `${teamDomain}/cdn-cgi/access/certs`) {
@@ -96,6 +98,10 @@ const mockFetch = async (url, init = {}) => {
     );
   }
   if (String(url).startsWith('https://api.elevenlabs.io/v1/text-to-speech/')) {
+    const format = new URL(url).searchParams.get('output_format');
+    ttsFormats.push(format);
+    // A plan without 192 kbps refuses it.
+    if (format === refusedFormat) return new Response('{"detail":"plan"}', { status: 403 });
     return new Response(new Uint8Array([0x49, 0x44, 0x33]), {
       status: 200,
       headers: { 'content-type': 'audio/mpeg' },
@@ -430,3 +436,38 @@ console.log('ok   oversized TTS payload rejected');
   assert.equal(body.sttModel, 'scribe_v3_live');
 }
 console.log('ok   TTS voice follows Cloudflare country; v4 default, v4 Turbo on fast; not logged');
+
+// 8. A format retry keeps the selected voice and model.
+for (const [configured, refuse, expected] of [
+  ['mp3_44100_192', false, ['mp3_44100_192']],
+  ['mp3_44100_192', true, ['mp3_44100_192', 'mp3_44100_128']],
+  ['pcm_44100', false, ['mp3_44100_128']],
+  ['mp3_44100_128&enable_logging=false', false, ['mp3_44100_128']],
+]) {
+  ttsFormats.length = 0;
+  const before = calls.length;
+  refusedFormat = refuse ? configured : null;
+  const res = await worker.fetch(
+    new Request('https://voicedemo.pickyour.ai/api/tts', {
+      method: 'POST',
+      headers: {
+        origin: 'https://voicedemo.pickyour.ai',
+        'cf-access-jwt-assertion': validJwt,
+        'cf-ipcountry': 'GB',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Hello.', fast: true }),
+    }),
+    { ...env, ELEVENLABS_TTS_FORMAT: configured },
+  );
+  assert.equal(res.status, 200, configured);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual(ttsFormats, expected, configured);
+  const upstream = calls.slice(before).filter((call) => call.url.includes('/v1/text-to-speech/'));
+  assert.equal(upstream.length, expected.length, configured);
+  for (const { url, init } of upstream) {
+    assert.ok(url.includes('/text-to-speech/ImnfuV8oxhB7ya99oJfc/stream'));
+    assert.deepEqual(JSON.parse(init.body), { text: 'Hello.', model_id: 'eleven_v4_turbo' });
+  }
+}
+console.log('ok   TTS format is mp3 only; a refused format falls back to mp3_44100_128');

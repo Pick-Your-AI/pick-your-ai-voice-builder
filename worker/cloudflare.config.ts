@@ -52,6 +52,8 @@ export default defineConfig({
       ELEVENLABS_VOICE_MAP: bindings.text(process.env.ELEVENLABS_VOICE_MAP ?? ''),
       ELEVENLABS_TTS_MODEL: bindings.text('eleven_v4'),
       ELEVENLABS_TTS_MODEL_FAST: bindings.text('eleven_v4_turbo'),
+      // 192 kbps needs the ElevenLabs Creator plan or above (the production account has it).
+      ELEVENLABS_TTS_FORMAT: bindings.text('mp3_44100_192'),
       JEV_MODEL: bindings.text('jev-latest'),
     },
   },

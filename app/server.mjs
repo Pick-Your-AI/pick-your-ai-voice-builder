@@ -15,12 +15,13 @@ import { compressBest, createBundler, pageOf } from './bundle.mjs';
 import { encodingFor } from './encoding.mjs';
 import { learnCorrection, mergeDictionaries } from './hearing.js';
 import { recordFlag } from './session-log.js';
+import { requestSpeech, ttsFormat } from './tts-upstream.mjs';
 import { TTS_MAX_CHARS } from './tts.js';
 import {
   DEFAULT_STT_MODEL,
   normalizeCountry,
   ttsModel,
-  ttsRequest,
+  ttsSelection,
   voiceMap,
 } from './voice-locale.mjs';
 
@@ -44,8 +45,12 @@ const MAX_BODY_BYTES = 1_000_000;
 // in for it, else the browser's Accept-Language decides. Built now so a bad override fails here.
 voiceMap(process.env);
 const TTS_MODEL = ttsModel(process.env);
-// VOICE_DEBUG_TTS=1 logs each upstream text to speech request (never the key).
+// VOICE_DEBUG_TTS=1 logs the voice, model and format chosen for the reply.
 const DEBUG_TTS = Boolean(process.env.VOICE_DEBUG_TTS);
+// mp3 only (tts-upstream.mjs): anything else falls back to the default, mp3_44100_128.
+const TTS_FORMAT = ttsFormat(process.env.ELEVENLABS_TTS_FORMAT);
+if (process.env.ELEVENLABS_TTS_FORMAT && process.env.ELEVENLABS_TTS_FORMAT !== TTS_FORMAT)
+  console.warn(`ELEVENLABS_TTS_FORMAT is not an mp3 format; using ${TTS_FORMAT}`);
 const SESSIONS_DIR = join(here, 'sessions');
 // Recording every turn to SESSIONS_DIR: on for the local demo; VOICE_DEMO_RECORD=0 turns it off.
 const RECORD = recordFlag(process.env.VOICE_DEMO_RECORD);
@@ -155,21 +160,23 @@ async function speak(req, res) {
     throw httpError(400, `Expected { text } with 1 to ${TTS_MAX_CHARS} characters`);
   }
   const country = req.headers['x-debug-country'] || process.env.VOICE_DEBUG_COUNTRY;
-  const plan = ttsRequest(
-    { text, fast: fast === true, country, acceptLanguage: req.headers['accept-language'] },
+  const { voice, model } = ttsSelection(
+    { fast: fast === true, country, acceptLanguage: req.headers['accept-language'] },
     process.env,
   );
   if (DEBUG_TTS) {
-    const { voiceId, name = '', locale } = plan.voice;
+    const { voiceId, name = '', locale } = voice;
     console.log(
-      `tts → POST ${plan.url} model=${plan.model} voice=${voiceId} "${name}" ` +
+      `tts → model=${model} format=${TTS_FORMAT} voice=${voiceId} "${name}" ` +
         `locale=${locale ?? 'fallback'} country=${normalizeCountry(country) ?? '-'} chars=${text.length}`,
     );
   }
-  const upstream = await fetch(plan.url, {
-    method: 'POST',
-    headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'content-type': 'application/json' },
-    body: plan.body,
+  const upstream = await requestSpeech(fetch, {
+    apiKey: ELEVENLABS_API_KEY,
+    voiceId: voice.voiceId,
+    model,
+    format: TTS_FORMAT,
+    text,
   });
   if (!upstream.ok) {
     const detail = (await upstream.text()).slice(0, 500);
