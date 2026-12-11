@@ -1,6 +1,6 @@
 # Roadmap — `pick-your-ai-voice-builder`
 
-**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/roadmaps/voice-builder)
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/c6cd5f81e179522db2175c6f0fab26e8d67bb80c/documents/roadmaps/voice-builder)
 
 Local delivery milestones for `Pick-Your-AI/pick-your-ai-voice-builder`, aligned with open issues (`#2`, `#5`, `#8`, `#9`–`#13`) and rolled up to `Pick-Your-AI/Knowledge-Base#10`.
 

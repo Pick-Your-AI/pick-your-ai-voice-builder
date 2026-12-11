@@ -1,6 +1,6 @@
 # Domain Glossary — `pick-your-ai-voice-builder`
 
-**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/glossaries/voice-builder)
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/c6cd5f81e179522db2175c6f0fab26e8d67bb80c/documents/glossaries/voice-builder)
 
 **Status:** `draft` (repo-local glossary aligned to `Pick-Your-AI/Knowledge-Base` pinned commit `2927363c509d91bd800086ca124be5f181ae9a02`).
 
