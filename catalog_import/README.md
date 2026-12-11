@@ -6,16 +6,16 @@ Converts the demo catalog of [website PR #365](https://github.com/Pick-Your-AI/p
 Records without a v1 home become proposed next-version records. [MAPPING.md](MAPPING.md) has the field
 mapping, the proposals with their migration impact, and the open decisions.
 
-| File | What |
-|---|---|
-| `source.json` | Pinned source commit, blob hashes and expected section counts (drift baseline) |
-| `voice_import.py` | Importer; Python 3.10+, standard library only |
-| `validate_v1.py` | Validates the outputs against a contracts/v1 checkout (needs `jsonschema>=4.20`) |
-| `out/v1/catalog-snapshot.json` | v1 CatalogSnapshot: 5 accelerators, 7 model publishers, 5 workload profiles |
-| `out/v1/pricebook.json` | v1 Pricebook: 3 GPU launch list prices |
-| `out/vnext/records.json` | 71 proposed records (models, engines, systems, hosts, vocabulary, estimator parameters), 5 proposed system prices, 4 explicit unknown prices |
-| `out/vnext/electricity.json` | 3 statistics sources, 95 regional tariffs, 88 time-zone mappings |
-| `out/import-report.json` | Source counts, per-section reconciliation, v1/vNext totals |
+| File                           | What                                                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source.json`                  | Pinned source commit, blob hashes and expected section counts (drift baseline)                                                               |
+| `voice_import.py`              | Importer; Python 3.10+, standard library only                                                                                                |
+| `validate_v1.py`               | Validates the outputs against a contracts/v1 checkout (needs `jsonschema>=4.20`)                                                             |
+| `out/v1/catalog-snapshot.json` | v1 CatalogSnapshot: 5 accelerators, 7 model publishers, 5 workload profiles                                                                  |
+| `out/v1/pricebook.json`        | v1 Pricebook: 3 GPU launch list prices                                                                                                       |
+| `out/vnext/records.json`       | 71 proposed records (models, engines, systems, hosts, vocabulary, estimator parameters), 5 proposed system prices, 4 explicit unknown prices |
+| `out/vnext/electricity.json`   | 3 statistics sources, 95 regional tariffs, 88 time-zone mappings                                                                             |
+| `out/import-report.json`       | Source counts, per-section reconciliation, v1/vNext totals                                                                                   |
 
 ## Run
 
