@@ -322,8 +322,8 @@
       #error:empty {
         display: none;
       }
-      /* The one-time recording notice (session-log.js), the one-time "voice is unavailable" notice
-         and the reader's "can't read whole sentences" line (app.js): plain status, not an error,
+      /* The one-time "voice is unavailable" notice and the reader's "can't read whole sentences"
+         line (app.js): plain status, not an error,
          centred under the reply band as one line where it fits, never small print at the
          screen's edge (r9 V-7, ui-walk notes). */
       .dock-notes {
@@ -341,7 +341,6 @@
       .dock-notes > p {
         margin: 0;
       }
-      #record-note,
       #voice-note,
       #reader-note {
         color: var(--muted);
@@ -349,7 +348,6 @@
       }
       #voice-note:empty,
       #reader-note:empty,
-      #record-note:empty,
       .mi[hidden],
       .drawer[hidden] {
         display: none;
@@ -830,7 +828,6 @@
         <div class="dock">
           <div class="dock-notes">
             <p id="error" role="alert"></p>
-            <p id="record-note" role="status"></p>
             <p id="voice-note" role="status"></p>
             <p id="reader-note" role="status"></p>
           </div>
@@ -1073,6 +1070,16 @@
                     hidden
                   >
                     Diagnostics
+                  </button>
+                  <button
+                    id="recording-settings"
+                    class="mi"
+                    type="button"
+                    aria-haspopup="dialog"
+                    data-icon="shield"
+                    data-icon-size="16"
+                  >
+                    Recording and privacy
                   </button>
                 </div>
               </div>

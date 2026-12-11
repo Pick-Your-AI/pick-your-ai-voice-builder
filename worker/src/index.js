@@ -1,13 +1,14 @@
 // Cloudflare Worker API proxy for voicedemo.pickyour.ai/api/*.
 // Keeps ELEVENLABS_API_KEY and TYPESAFE_API_KEY off the browser while GoDaddy serves the static
 // front end. Enforces same-origin checks (and Access JWTs when REQUIRE_ACCESS) before touching
-// any paid upstream service, and disables server-side session recording and dictionary writes.
-// The text to speech voice follows the visitor's country from Cloudflare's own geolocation
-// (request.cf.country): used for that one request, never logged or stored.
+// any paid upstream service. Conversations are recorded only with the visitor's consent, as
+// scrubbed text in D1 (training.js); dictionary writes stay disabled.
+// TTS uses Cloudflare's country to pick a voice for each request.
 import seedDictionary from '../../app/dictionary.json' with { type: 'json' };
 import { requestSpeech, ttsFormat } from '../../app/tts-upstream.mjs';
 import { DEFAULT_STT_MODEL, ttsModel, ttsSelection } from '../../app/voice-locale.mjs';
 import { verifyAccessRequest } from './access.js';
+import { handleTraining, isTrainingRoute, purgeExpired, routeName } from './training.js';
 
 const DEFAULT_JEV_MODEL = 'jev-latest';
 const MAX_BODY_BYTES = 1_000_000;
@@ -39,9 +40,9 @@ function isSameOrigin(request, env) {
   return allowed.has(origin.replace(/\/+$/, ''));
 }
 
-async function readBoundedJson(request) {
+async function readBoundedJson(request, limit = MAX_BODY_BYTES) {
   const declaredLength = Number(request.headers.get('content-length') || 0);
-  if (declaredLength > MAX_BODY_BYTES) {
+  if (declaredLength > limit) {
     throw Object.assign(new Error('Request body too large'), { status: 413 });
   }
   const reader = request.body?.getReader();
@@ -52,7 +53,7 @@ async function readBoundedJson(request) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > limit) {
       await reader.cancel().catch(() => {});
       throw Object.assign(new Error('Request body too large'), { status: 413 });
     }
@@ -175,6 +176,7 @@ export function createWorkerHandler({
     async fetch(request, env) {
       const url = new URL(request.url);
       const { pathname } = url;
+      const route = routeName(pathname);
       const requireAccess = String(env.REQUIRE_ACCESS ?? 'true').toLowerCase() !== 'false';
 
       try {
@@ -185,7 +187,7 @@ export function createWorkerHandler({
         if (request.method === 'GET' && pathname === '/api/config') {
           return json({
             mode: 'hosted',
-            recording: false,
+            recording: env.TRAINING_DB ? 'opt-in' : false,
             dictionaryWritable: false,
             stt: Boolean(env.ELEVENLABS_API_KEY),
             tts: Boolean(env.ELEVENLABS_API_KEY),
@@ -200,16 +202,16 @@ export function createWorkerHandler({
           return json(seedDictionary);
         }
 
-        if (
-          request.method === 'POST' &&
-          (pathname === '/api/trace' || pathname === '/api/dictionary')
-        ) {
+        if (request.method === 'POST' && pathname === '/api/dictionary') {
           return json({ error: 'Disabled on hosted demo' }, 405);
         }
 
-        if (request.method === 'POST' && pathname.startsWith('/api/')) {
+        if (
+          (request.method === 'POST' || request.method === 'DELETE') &&
+          pathname.startsWith('/api/')
+        ) {
           if (!isSameOrigin(request, env)) {
-            logEvent('error', { event: 'cross_origin_refused', path: pathname });
+            logEvent('error', { event: 'cross_origin_refused', path: route });
             return json({ error: 'Cross-origin request refused' }, 403);
           }
 
@@ -221,16 +223,19 @@ export function createWorkerHandler({
             cache,
           });
           if (!access.ok) {
-            logEvent('error', { event: 'access_denied', path: pathname, status: access.status });
+            logEvent('error', { event: 'access_denied', path: route, status: access.status });
             return json({ error: access.error }, access.status);
           }
 
           logEvent('info', {
             event: 'api_request',
-            path: pathname,
+            path: route,
             authMode: access.mode,
           });
 
+          if (isTrainingRoute(request.method, pathname))
+            return await handleTraining(request, env, pathname, { json, readBoundedJson });
+          if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
           if (pathname === '/api/stt-token') return await createSttToken(env, fetchImpl);
           if (pathname === '/api/decide') return await decide(request, env, fetchImpl);
           if (pathname === '/api/tts') return await speak(request, env, fetchImpl);
@@ -241,9 +246,18 @@ export function createWorkerHandler({
       } catch (error) {
         const status = error?.status || 500;
         const message = error instanceof Error ? error.message : 'Internal server error';
-        logEvent('error', { event: 'unhandled_error', path: pathname, status, error: message });
+        logEvent('error', { event: 'unhandled_error', path: route, status, error: message });
         return json({ error: status >= 500 ? 'Internal server error' : message }, status);
       }
+    },
+    // The 12-month retention: the daily cron trigger (cloudflare.config.ts) deletes older text.
+    async scheduled(controller, env, ctx) {
+      if (!env.TRAINING_DB) return;
+      ctx.waitUntil(
+        purgeExpired(env.TRAINING_DB, controller.scheduledTime).then((deleted) =>
+          logEvent('info', { event: 'training_purge', ...deleted }),
+        ),
+      );
     },
   };
 }

@@ -1,0 +1,120 @@
+// The local server's side of opt-in recording (server.mjs): the same consent rules and PII
+// scrubber as the hosted Worker (recording-policy.js), on files in the gitignored sessions folder.
+//   consent.json            session ID → { version, created, device, withdrawnAt }
+//   <conversation>.jsonl    one scrubbed JSON line per record, as eval.mjs reads them
+// `withoutConsent` is the local-dev override (VOICE_RECORD_WITHOUT_CONSENT=1): every record is
+// kept, as before opt-in existed.
+import { appendFile, mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  CONSENT_VERSION,
+  deviceClass,
+  isSessionId,
+  parseConsent,
+  scrubDeep,
+  traceKey,
+} from './recording-policy.js';
+
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+export function createRecordingStore({ dir, withoutConsent = false }) {
+  const consentFile = join(dir, 'consent.json');
+  // One write at a time: consent, traces and deletions read-modify-write the same files.
+  let queue = Promise.resolve();
+  const serial = (fn) => {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
+    return run;
+  };
+
+  async function consents() {
+    try {
+      return JSON.parse(await readFile(consentFile, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') return {};
+      throw error;
+    }
+  }
+  async function writeConsents(all) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(consentFile, `${JSON.stringify(all, null, 2)}\n`);
+  }
+  async function consented(id) {
+    const c = (await consents())[id];
+    return Boolean(c && c.withdrawnAt == null && c.version === CONSENT_VERSION);
+  }
+
+  return {
+    /** What /api/config reports: true with the override, otherwise 'opt-in'. */
+    recording: withoutConsent ? true : 'opt-in',
+
+    consent: (body, { userAgent } = {}) =>
+      serial(async () => {
+        const { session, granted, version } = parseConsent(body);
+        const all = await consents();
+        if (granted)
+          all[session] = {
+            version,
+            created: Date.now(),
+            device: deviceClass(userAgent),
+            withdrawnAt: null,
+          };
+        else if (all[session] && all[session].withdrawnAt == null)
+          all[session].withdrawnAt = Date.now();
+        await writeConsents(all);
+        return { ok: true, recording: granted, version: CONSENT_VERSION };
+      }),
+
+    trace: (record) =>
+      serial(async () => {
+        if (!/^[\w-]{1,64}$/.test(record?.session ?? ''))
+          throw httpError(400, 'Invalid session id');
+        if (!withoutConsent) {
+          const { session } = traceKey(record);
+          if (!(await consented(session)))
+            throw httpError(403, 'No recording consent for this session');
+        }
+        await mkdir(dir, { recursive: true });
+        const line = JSON.stringify(scrubDeep({ ...record, savedAt: new Date().toISOString() }));
+        await appendFile(join(dir, `${record.session}.jsonl`), `${line}\n`);
+        return { ok: true, stored: true };
+      }),
+
+    /** Every line recorded under session ID `id`, and its consent entry. */
+    remove: (id) =>
+      serial(async () => {
+        if (!isSessionId(id)) throw httpError(400, 'Invalid session id');
+        let turns = 0;
+        let files = [];
+        try {
+          files = (await readdir(dir)).filter((f) => f.endsWith('.jsonl'));
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        for (const f of files) {
+          const path = join(dir, f);
+          const lines = (await readFile(path, 'utf8')).split('\n').filter(Boolean);
+          const keep = lines.filter((l) => {
+            try {
+              return JSON.parse(l).sid !== id;
+            } catch {
+              return true;
+            }
+          });
+          if (keep.length === lines.length) continue;
+          turns += lines.length - keep.length;
+          if (keep.length) await writeFile(path, `${keep.join('\n')}\n`);
+          else await unlink(path);
+        }
+        const all = await consents();
+        const session = id in all ? 1 : 0;
+        if (session) {
+          delete all[id];
+          await writeConsents(all);
+        }
+        return { ok: true, deleted: { turns, session } };
+      }),
+  };
+}

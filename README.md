@@ -20,7 +20,7 @@ cp .env.example .env   # then fill in ELEVENLABS_API_KEY and TYPESAFE_API_KEY; .
 npm start              # http://127.0.0.1:5180 (VOICE_DEMO_PORT to change)
 ```
 
-The server saves every turn to `app/sessions/<session>.jsonl` (gitignored) for evals and timings; the page says so on the first recorded turn, and **More › Record this session** turns it off for that browser. `VOICE_DEMO_RECORD=0` turns recording off on the server.
+Recording is opt-in, as on the hosted demo: the first time you talk or type, the page asks whether it may save the conversation for training (text only, 12 months), and only after Yes are scrubbed turns written to `app/sessions/<session>.jsonl` (gitignored) for evals and timings. **More › Recording and privacy** changes the answer and deletes what was saved; `VOICE_RECORD_WITHOUT_CONSENT=1` is the local-dev override that records without asking ([docs/PRIVACY.md](docs/PRIVACY.md)).
 
 Open the page in Chrome or Edge and allow the microphone, or click and type. **Take the tour** (or `?tour=1`) runs the scripted demo; see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/CONCEPT.md §13](docs/CONCEPT.md#13-local-live-demo).
 
@@ -47,9 +47,9 @@ Open the page in Chrome or Edge and allow the microphone, or click and type. **T
 
 Replies are spoken by ElevenLabs **Eleven v4** (`eleven_v4`), its highest-quality model, in an English voice with the visitor's accent where one exists ([app/voices.json](app/voices.json), logic in [app/voice-locale.mjs](app/voice-locale.mjs), shared by `server.mjs` and the Worker):
 
-- Hosted, the country comes from Cloudflare's own geolocation (`request.cf.country`). It picks the voice for that one request and is never logged or stored. Locally there is no Cloudflare: `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header stands in for it, else the browser's `Accept-Language` decides.
+- Hosted, the country comes from Cloudflare's geolocation (`request.cf.country`) and helps select the voice for each request. Recording saves country only with consent ([privacy notice](docs/PRIVACY.md)). Locally, `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header stands in for Cloudflare, with the browser's `Accept-Language` as a fallback.
 - Countries with their own English accent (US, GB, AU, NZ, IE, IN, ZA, CA, NG, SG, PH) get that voice. Elsewhere an English browser language with a region (`en-GB`) picks its accent, else the fallback voice Elowen. The spoken language is English everywhere. No voice is an ElevenLabs Default voice: those (River, the old default, included) stop working on 2026-12-31.
-- Overrides: `ELEVENLABS_VOICE_MAP` (JSON, locale → voice id, `null` removes one; a language-only key such as `de` serves every visitor whose browser prefers that language), `ELEVENLABS_VOICE_ID` (the fallback), `ELEVENLABS_TTS_MODEL`, and `ELEVENLABS_TTS_MODEL_FAST` (default `eleven_v4_turbo`, used when a `/api/tts` request sends `"fast": true`). `VOICE_DEBUG_TTS=1` logs each upstream request locally.
+- Overrides: `ELEVENLABS_VOICE_MAP` (JSON, locale → voice id, `null` removes one; a language-only key such as `de` serves every visitor whose browser prefers that language), `ELEVENLABS_VOICE_ID` (the fallback), `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_TTS_MODEL_FAST` (used when a `/api/tts` request sends `"fast": true`), and `ELEVENLABS_TTS_FORMAT`. `VOICE_DEBUG_TTS=1` logs the selected voice, model, and format locally.
 - Cost: Eleven v4 costs 1 credit per character, twice the 0.5 of the previous `eleven_flash_v2_5` and of `eleven_v4_turbo`. ElevenLabs publishes no latency for v4 (Flash v2.5 and v4 Turbo: about 100 ms). For the fastest replies set `ELEVENLABS_TTS_MODEL=eleven_v4_turbo`. Details and sources: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#voice-locale-and-models).
 
 ## Layout
@@ -68,7 +68,7 @@ CI (`.github/workflows/ci.yml`) runs `npm ci`, `lint`, `format:check`, `contract
 
 ## Evals and recordings
 
-Every turn, clicked or spoken, is recorded as text to `app/sessions/<id>.jsonl`; learned dictionary corrections go to `app/dictionary.local.json`. Both are gitignored and never served: they hold real people's speech. `npm run eval` writes its report next to the recordings, in `app/sessions/`.
+With the visitor's consent (asked the first time they talk or type; see [docs/PRIVACY.md](docs/PRIVACY.md)), every turn, clicked or spoken, is recorded as scrubbed text to `app/sessions/<id>.jsonl`; `VOICE_RECORD_WITHOUT_CONSENT=1` in `.env` records without asking, for development on your own speech. Learned dictionary corrections go to `app/dictionary.local.json`. Both are gitignored and never served: they hold real people's speech. `npm run eval` writes its report next to the recordings, in `app/sessions/`. The hosted demo stores consenting conversations in Cloudflare D1 for 12 months.
 
 `npm run eval` calls the paid Jev API for every turn it replays. Keep labelled recordings in a **private** evals directory outside this public repository and point the eval at it with `npm run eval -- --evals <dir>` or `VOICE_EVALS_DIR` (it reads `<dir>/sessions/*.jsonl`).
 
