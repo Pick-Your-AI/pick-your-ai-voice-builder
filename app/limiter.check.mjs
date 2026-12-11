@@ -111,6 +111,14 @@ function hotSignal() {
   return x;
 }
 
+check('a full lookahead window retains the lowest live gain', () => {
+  const limiter = new PeakLimiter(RATE);
+  for (let n = 0; n <= limiter.window; n += 1) limiter.nextGain(0.1 + n / 1000);
+  assert.equal(limiter.minSize, limiter.window);
+  assert.equal(limiter.minValues[limiter.minHead], 0.101);
+  assert.ok(Math.abs(limiter.released - (0.1 + 0.001 * limiter.releaseCoef)) < 1e-12);
+});
+
 check('peaks at +6 dBFS come out at or under -1 dBFS, sample and true peak', () => {
   const x = hotSignal();
   assert.ok(dB(Math.max(...x.map(Math.abs))) > 5.9, 'the input really peaks at +6 dBFS');

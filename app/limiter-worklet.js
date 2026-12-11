@@ -130,16 +130,16 @@ export class PeakLimiter {
   nextGain(needed) {
     const { window, minValues, minIndex } = this;
     const n = this.count++;
+    if (this.minSize && minIndex[this.minHead] <= n - window) {
+      this.minHead = (this.minHead + 1) % window;
+      this.minSize--;
+    }
     while (this.minSize && minValues[(this.minHead + this.minSize - 1) % window] >= needed)
       this.minSize--;
     const tail = (this.minHead + this.minSize) % window;
     minValues[tail] = needed;
     minIndex[tail] = n;
     this.minSize++;
-    if (minIndex[this.minHead] <= n - window) {
-      this.minHead = (this.minHead + 1) % window;
-      this.minSize--;
-    }
     const held = minValues[this.minHead];
     // Down at once (the ramp below smooths it), back up over RELEASE_S; never above `held`.
     this.released =
