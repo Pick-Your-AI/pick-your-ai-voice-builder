@@ -12,3 +12,5 @@ contracts/v1/
 .github/workflows/pullfrog.yml
 # Vendored, unmodified brand kit release file (pick-your-ai-brand-kit); update through its release PRs.
 app/brand/
+# Same, for the fonts and logo files docs/storyboard.html uses.
+docs/brand/

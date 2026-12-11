@@ -4,49 +4,100 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Voice builder storyboard (mock)</title>
-    <style>
-      :root {
-        --bg: #f6f8f7;
-        --fg: #1f2a24;
-        --muted: #66756d;
-        --border: #c9d3cd;
-        --surface: #ffffff;
-        --accent: #1e6b52;
-        --ok: #1e7a3c;
-        --warn: #8a5d00;
-        --bad: #b3261e;
-        --fill: #3f8f5f;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #121815;
-          --fg: #e6ece8;
-          --muted: #9aa8a0;
-          --border: #34413a;
-          --surface: #1b231f;
-          --accent: #5fc49a;
-          --ok: #6fd08e;
-          --warn: #e0b052;
-          --bad: #ff8a80;
-          --fill: #5fc49a;
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" type="image/svg+xml" href="brand/logo/favicon.svg" />
+    <!-- Brand kit files, by relative path so the page also works opened from disk. The tokens are
+         the app's vendored copy. -->
+    <link rel="stylesheet" href="../app/brand/tokens.css" />
+    <link rel="stylesheet" href="brand/fonts/fonts.css" />
+    <script>
+      // Theme before first paint: the choice stored here or in the app, else the system's.
+      (() => {
+        let stored = null;
+        try {
+          stored = localStorage.getItem('vb.theme');
+        } catch {
+          // Storage can be blocked for pages opened from disk.
         }
+        document.documentElement.dataset.theme =
+          stored === 'light' || stored === 'dark'
+            ? stored
+            : matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark';
+      })();
+    </script>
+    <style>
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: system-ui, sans-serif;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font: var(--font-size-base) / var(--line-height-normal) var(--font-body);
       }
-      main {
+      main,
+      .bar {
         max-width: 1100px;
         margin: 0 auto;
         padding: 16px;
       }
+      header {
+        border-bottom: 1px solid var(--color-border);
+      }
+      .bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+      }
+      .logo {
+        display: block;
+        height: 32px;
+        width: auto;
+      }
+      :root[data-theme='light'] .on-dark,
+      :root[data-theme='dark'] .on-light {
+        display: none;
+      }
+      h1 {
+        margin: 16px 0;
+        font: var(--font-weight-bold) var(--font-size-4xl) / var(--line-height-tight)
+          var(--font-display);
+        letter-spacing: var(--letter-spacing-tight);
+      }
+      .mock {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 0 0 16px;
+        padding: 10px 16px;
+        border: 1px solid var(--color-preview-border);
+        border-radius: var(--radius-lg);
+        background: var(--color-preview-bg);
+        color: var(--color-preview-text);
+      }
+      .mock strong {
+        flex: none;
+        color: var(--color-preview-emphasis);
+        font: var(--font-weight-semibold) var(--font-size-sm) var(--font-mono);
+        letter-spacing: var(--letter-spacing-label);
+        text-transform: uppercase;
+      }
+      /* The drawing keeps a readable size; on a narrow screen it scrolls inside this box. */
+      .stage {
+        overflow-x: auto;
+        border: 1px solid var(--color-border-2);
+        border-radius: var(--radius-lg);
+        background: var(--color-bg-subtle);
+      }
       svg {
         width: 100%;
+        min-width: 860px;
         height: auto;
         display: block;
-        font-family: system-ui, sans-serif;
+        font-family: var(--font-body);
       }
       .item {
         transition:
@@ -57,76 +108,82 @@
         transform-box: fill-box;
         transform-origin: left center;
         transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
-        fill: var(--fill);
+        fill: var(--color-accent-2);
       }
       .bg {
-        fill: var(--surface);
-        stroke: var(--border);
+        fill: var(--color-surface);
+        stroke: var(--color-border-2);
         stroke-width: 1.5;
       }
       .card {
-        fill: var(--surface);
-        stroke: var(--fg);
+        fill: var(--color-surface);
+        stroke: var(--color-border-strong);
         stroke-width: 1.5;
       }
       .card.hl,
-      [tabindex]:focus .card,
-      [tabindex]:hover .card {
-        stroke: var(--accent);
+      [data-tip]:focus .card,
+      [data-tip]:hover .card {
+        stroke: var(--color-accent);
         stroke-width: 2.5;
       }
-      [tabindex] {
-        outline: none;
+      [data-tip] {
         cursor: pointer;
       }
+      :focus-visible {
+        outline: var(--focus-ring);
+        outline-offset: var(--focus-offset);
+      }
       .pill {
-        fill: var(--surface);
-        stroke: var(--fg);
+        fill: var(--color-surface);
+        stroke: var(--color-border-strong);
         stroke-width: 1.5;
       }
       .dashed {
-        stroke: var(--muted);
+        stroke: var(--color-text-muted);
         stroke-dasharray: 4 4;
       }
       .chip {
         fill: none;
-        stroke: var(--accent);
+        stroke: var(--color-accent);
         stroke-width: 1.5;
         stroke-dasharray: 4 4;
       }
       .track {
-        fill: var(--border);
+        fill: var(--color-border);
       }
       .ic {
-        color: var(--fg);
+        color: var(--color-text);
       }
       .t {
-        fill: var(--fg);
+        fill: var(--color-text);
       }
       .m {
-        fill: var(--muted);
+        fill: var(--color-text-muted);
       }
       .a {
-        fill: var(--accent);
+        fill: var(--color-accent);
       }
       .ok {
-        fill: var(--ok);
+        fill: var(--color-status-pass-text);
       }
       .warn {
-        fill: var(--warn);
+        fill: var(--color-status-unknown-text);
       }
       .bad {
-        fill: var(--bad);
+        fill: var(--color-status-fail-text);
       }
       .b {
+        font-family: var(--font-display);
         font-weight: 600;
       }
       .tag {
+        font-family: var(--font-mono);
+        font-weight: 600;
         letter-spacing: 1.2px;
         font-size: 10px;
       }
       .reserve {
-        stroke: var(--warn);
+        stroke: var(--color-text);
         stroke-width: 2;
         stroke-dasharray: 3 2;
       }
@@ -147,20 +204,41 @@
       }
       button {
         font: inherit;
+        min-width: 44px;
+        min-height: 44px;
         padding: 6px 14px;
-        border-radius: 999px;
-        border: 1.5px solid var(--accent);
-        background: var(--surface);
-        color: var(--fg);
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--color-border-strong);
+        background: var(--color-surface);
+        color: var(--color-text);
         cursor: pointer;
       }
+      button:hover {
+        background: var(--color-surface-2);
+      }
       button[aria-current='step'] {
-        background: var(--accent);
-        color: var(--surface);
+        border-color: var(--color-accent);
+        background: var(--color-accent);
+        color: var(--color-on-accent);
+        font-weight: var(--font-weight-bold);
+      }
+      #dots {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
       }
       p.note {
-        color: var(--muted);
-        font-size: 13px;
+        max-width: 80ch;
+        color: var(--color-text-muted);
+      }
+      .narrow {
+        display: none;
+      }
+      @media (max-width: 900px) {
+        p.narrow {
+          display: block;
+          margin: 8px 0 0;
+        }
       }
       @media (prefers-reduced-motion: reduce) {
         .item,
@@ -174,171 +252,201 @@
     </style>
   </head>
   <body>
+    <header>
+      <div class="bar">
+        <img
+          class="logo on-dark"
+          src="brand/logo/lockup-horizontal-on-dark.svg"
+          alt="Pick Your AI"
+          width="145"
+          height="32"
+        />
+        <img
+          class="logo on-light"
+          src="brand/logo/lockup-horizontal-on-light.svg"
+          alt="Pick Your AI"
+          width="145"
+          height="32"
+        />
+        <button id="theme" type="button"></button>
+      </div>
+    </header>
     <main>
-      <svg id="stage" viewBox="0 0 1000 600" role="img" aria-labelledby="svg-title">
-        <title id="svg-title">Mock of the voice builder reacting to a spoken transcript</title>
-        <defs>
-          <symbol
-            id="i-model"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-          >
-            <rect x="5" y="2" width="14" height="20" rx="3" />
-            <rect x="8" y="5" width="8" height="6" rx="1.5" />
-            <path d="M8 18v2M11 18v2M14 18v2M17 18v2" />
-          </symbol>
-          <symbol
-            id="i-gpu"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          >
-            <rect x="1.5" y="6" width="21" height="11" rx="3" />
-            <circle cx="8" cy="11.5" r="3" />
-            <circle cx="16" cy="11.5" r="3" />
-            <path d="M7 17v2h8v-2" />
-          </symbol>
-          <symbol
-            id="i-cpu"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-          >
-            <rect x="6" y="6" width="12" height="12" rx="2" />
-            <path
-              d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"
-            />
-          </symbol>
-          <symbol
-            id="i-ram"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          >
-            <rect x="2" y="7" width="20" height="9" rx="2" />
-            <path d="M5 10h3v3H5zM10.5 10h3v3h-3zM16 10h3v3h-3zM5 16v2M9 16v2M15 16v2M19 16v2" />
-          </symbol>
-          <symbol
-            id="i-server"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-          >
-            <rect x="6" y="2" width="12" height="20" rx="3" />
-            <path d="M9 7h6M9 11h6" />
-            <circle cx="10" cy="17" r="1" />
-          </symbol>
-          <symbol
-            id="i-rack"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          >
-            <rect x="3" y="2" width="18" height="20" rx="2" />
-            <path d="M3 7.5h18M3 12h18M3 16.5h18" />
-          </symbol>
-          <symbol
-            id="i-cloud"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linejoin="round"
-          >
-            <path d="M7 19h10a4.5 4.5 0 0 0 .5-9a6 6 0 0 0-11.3-1A5 5 0 0 0 7 19z" />
-          </symbol>
-          <symbol
-            id="i-shield"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linejoin="round"
-          >
-            <path d="M12 2l8 3v6c0 5-3.5 9-8 11c-4.5-2-8-6-8-11V5z" />
-          </symbol>
-          <symbol
-            id="i-code"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M8 7l-5 5l5 5M16 7l5 5l-5 5M14 4l-4 16" />
-          </symbol>
-          <symbol
-            id="i-ctx"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linecap="round"
-          >
-            <rect x="4" y="2" width="16" height="20" rx="2" />
-            <path d="M8 7h8M8 11h8M8 15h5" />
-          </symbol>
-          <symbol
-            id="i-engine"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          >
-            <rect x="2" y="8" width="20" height="12" rx="4" />
-            <rect x="8" y="4" width="8" height="4" rx="1" />
-            <circle cx="7" cy="14" r="1.5" />
-          </symbol>
-          <symbol
-            id="i-chat"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            stroke-linejoin="round"
-          >
-            <path d="M4 4h16v12H9l-5 4z" />
-          </symbol>
-        </defs>
+      <h1>Voice builder storyboard</h1>
+      <p class="mock"><strong>◆ Mock</strong> <span>For discussion, not product data.</span></p>
+      <div class="stage" tabindex="0" role="region" aria-label="Storyboard drawing">
+        <svg id="stage" viewBox="0 0 1000 600" role="group" aria-labelledby="svg-title">
+          <title id="svg-title">Mock of the voice builder reacting to a spoken transcript</title>
+          <defs>
+            <symbol
+              id="i-model"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <rect x="5" y="2" width="14" height="20" rx="3" />
+              <rect x="8" y="5" width="8" height="6" rx="1.5" />
+              <path d="M8 18v2M11 18v2M14 18v2M17 18v2" />
+            </symbol>
+            <symbol
+              id="i-gpu"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <rect x="1.5" y="6" width="21" height="11" rx="3" />
+              <circle cx="8" cy="11.5" r="3" />
+              <circle cx="16" cy="11.5" r="3" />
+              <path d="M7 17v2h8v-2" />
+            </symbol>
+            <symbol
+              id="i-cpu"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+              <path
+                d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"
+              />
+            </symbol>
+            <symbol
+              id="i-ram"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <rect x="2" y="7" width="20" height="9" rx="2" />
+              <path d="M5 10h3v3H5zM10.5 10h3v3h-3zM16 10h3v3h-3zM5 16v2M9 16v2M15 16v2M19 16v2" />
+            </symbol>
+            <symbol
+              id="i-server"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <rect x="6" y="2" width="12" height="20" rx="3" />
+              <path d="M9 7h6M9 11h6" />
+              <circle cx="10" cy="17" r="1" />
+            </symbol>
+            <symbol
+              id="i-rack"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <rect x="3" y="2" width="18" height="20" rx="2" />
+              <path d="M3 7.5h18M3 12h18M3 16.5h18" />
+            </symbol>
+            <symbol
+              id="i-cloud"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            >
+              <path d="M7 19h10a4.5 4.5 0 0 0 .5-9a6 6 0 0 0-11.3-1A5 5 0 0 0 7 19z" />
+            </symbol>
+            <symbol
+              id="i-shield"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            >
+              <path d="M12 2l8 3v6c0 5-3.5 9-8 11c-4.5-2-8-6-8-11V5z" />
+            </symbol>
+            <symbol
+              id="i-code"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M8 7l-5 5l5 5M16 7l5 5l-5 5M14 4l-4 16" />
+            </symbol>
+            <symbol
+              id="i-ctx"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <rect x="4" y="2" width="16" height="20" rx="2" />
+              <path d="M8 7h8M8 11h8M8 15h5" />
+            </symbol>
+            <symbol
+              id="i-engine"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <rect x="2" y="8" width="20" height="12" rx="4" />
+              <rect x="8" y="4" width="8" height="4" rx="1" />
+              <circle cx="7" cy="14" r="1.5" />
+            </symbol>
+            <symbol
+              id="i-chat"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            >
+              <path d="M4 4h16v12H9l-5 4z" />
+            </symbol>
+          </defs>
 
-        <text x="24" y="34" font-size="16" class="t b">Pick Your AI · voice builder</text>
-        <text x="236" y="34" font-size="12" class="m">mock</text>
-        <text id="detail" x="976" y="34" font-size="12" class="m" text-anchor="end"></text>
-        <text x="24" y="66" class="m tag">DECIDED</text>
-        <text x="356" y="66" class="m tag">OPEN</text>
-        <line x1="340" y1="50" x2="340" y2="526" stroke="var(--border)" stroke-dasharray="4 4" />
+          <text x="24" y="34" font-size="16" class="t b">Pick Your AI · voice builder</text>
+          <text x="236" y="34" font-size="12" class="m">mock</text>
+          <text id="detail" x="976" y="34" font-size="12" class="m" text-anchor="end"></text>
+          <text x="24" y="66" class="m tag">DECIDED</text>
+          <text x="356" y="66" class="m tag">OPEN</text>
+          <line
+            x1="340"
+            y1="50"
+            x2="340"
+            y2="526"
+            stroke="var(--color-border-2)"
+            stroke-dasharray="4 4"
+          />
 
-        <g id="items"></g>
-        <g id="tip" class="item" style="opacity: 0; pointer-events: none"></g>
+          <g id="items"></g>
+          <g id="tip" class="item" style="opacity: 0; pointer-events: none"></g>
 
-        <rect x="20" y="540" width="960" height="44" rx="22" class="bg" />
-        <text id="tx" x="44" y="567" font-size="14" class="t"></text>
-        <circle id="mic" cx="952" cy="562" r="11" class="a" />
-      </svg>
+          <rect x="20" y="540" width="960" height="44" rx="22" class="bg" />
+          <text id="tx" x="44" y="567" font-size="14" class="t"></text>
+          <circle id="mic" cx="952" cy="562" r="11" class="a" />
+        </svg>
+      </div>
+      <p class="note narrow">Scroll the drawing sideways to see all of it.</p>
 
       <div class="controls">
         <button id="prev" type="button">◀ Prev</button>
         <button id="play" type="button">Pause</button>
         <button id="next" type="button">Next ▶</button>
-        <span id="dots" style="display: flex; gap: 6px"></span>
+        <span id="dots"></span>
       </div>
       <p class="note">
-        Mock for discussion, not product data. Model facts and file sizes from the Hugging Face API
-        (checked 2026-12-01); fit, memory and speed figures are formula estimates (see
-        DATA_SOURCES.md) and would show as "estimate, not verified". Quality scores (Epoch AI,
-        LMArena) are shown per task in the demo, not here. Hover or focus a model card for its
-        facts.
+        Model facts and file sizes from the Hugging Face API (checked 2026-12-01); fit, memory and
+        speed figures are formula estimates (see DATA_SOURCES.md) and would show as "estimate, not
+        verified". Quality scores (Epoch AI, LMArena) are shown per task in the demo, not here.
+        Hover or focus a model card for its facts.
       </p>
     </main>
 
@@ -468,8 +576,8 @@
         let s = `<rect width="130" height="170" rx="16" class="card"/>`;
         s += `<rect x="12" y="12" width="106" height="146" rx="8" class="bg"/>`;
         s += `<g transform="translate(22,22)">${icon('cpu', 0, 0, 34)}</g>`;
-        s += `<rect x="70" y="20" width="9" height="42" rx="2" class="bg" stroke="var(--fg)"/><rect x="84" y="20" width="9" height="42" rx="2" class="bg" stroke="var(--fg)"/>`;
-        s += `<rect x="18" y="92" width="94" height="34" rx="8" class="card"/><circle cx="44" cy="109" r="11" fill="none" stroke="var(--fg)" stroke-width="1.5"/><circle cx="86" cy="109" r="11" fill="none" stroke="var(--fg)" stroke-width="1.5"/>`;
+        s += `<rect x="70" y="20" width="9" height="42" rx="2" class="bg" stroke="var(--color-border-strong)"/><rect x="84" y="20" width="9" height="42" rx="2" class="bg" stroke="var(--color-border-strong)"/>`;
+        s += `<rect x="18" y="92" width="94" height="34" rx="8" class="card"/><circle cx="44" cy="109" r="11" fill="none" stroke="var(--color-border-strong)" stroke-width="1.5"/><circle cx="86" cy="109" r="11" fill="none" stroke="var(--color-border-strong)" stroke-width="1.5"/>`;
         s += `<rect x="18" y="134" width="94" height="8" rx="4" class="track"/><rect x="18" y="134" width="94" height="8" rx="4" class="fill" data-f="${gpuUsed / 32}" style="transform:scaleX(0)"/>`;
         s += txt(150, 30, 'RTX 5090 · 32 GB VRAM', 't', 12);
         s += txt(150, 52, '64 GB DDR5', 't', 12);
@@ -821,6 +929,35 @@
       });
       document.getElementById('prev').addEventListener('click', () => goTo(cur - 1));
       document.getElementById('next').addEventListener('click', () => goTo(cur + 1));
+
+      // ---------- theme ----------
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('theme');
+      function setTheme(theme) {
+        root.dataset.theme = theme;
+        themeBtn.textContent = theme === 'light' ? '☾ Dark theme' : '☀ Light theme';
+      }
+      setTheme(root.dataset.theme);
+      let chosen = false;
+      themeBtn.addEventListener('click', () => {
+        const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+        chosen = true;
+        try {
+          localStorage.setItem('vb.theme', next);
+        } catch {
+          // The choice then lasts until the page is closed.
+        }
+        setTheme(next);
+      });
+      matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+        let stored = null;
+        try {
+          stored = localStorage.getItem('vb.theme');
+        } catch {
+          // As above.
+        }
+        if (!chosen && !stored) setTheme(e.matches ? 'light' : 'dark');
+      });
 
       const linked = /stage=(\d)/.exec(location.hash);
       if (linked) goTo(+linked[1] - 1);
