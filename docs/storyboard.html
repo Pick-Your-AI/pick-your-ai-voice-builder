@@ -182,11 +182,14 @@
         letter-spacing: 1.2px;
         font-size: 10px;
       }
+      /* Amber, darkened or lightened towards the text colour: stands apart from the mint fill
+         and the text colour, and still reads against both the card and the fill. */
       .reserve {
-        stroke: var(--color-text);
+        stroke: color-mix(in srgb, var(--color-brand-dot) 65%, var(--color-text));
         stroke-width: 2;
         stroke-dasharray: 3 2;
       }
+
       #mic.live {
         animation: pulse 1s ease-in-out infinite;
       }
@@ -935,7 +938,8 @@
       const themeBtn = document.getElementById('theme');
       function setTheme(theme) {
         root.dataset.theme = theme;
-        themeBtn.textContent = theme === 'light' ? '☾ Dark theme' : '☀ Light theme';
+        themeBtn.textContent =
+          theme === 'light' ? '☾ Switch to dark theme' : '☀ Switch to light theme';
       }
       setTheme(root.dataset.theme);
       let chosen = false;
