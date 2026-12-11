@@ -40,6 +40,7 @@ export async function requestSpeech(fetchImpl, { apiKey, voiceId, model, format,
   const upstream = await ask(format);
   if (upstream.ok || format === DEFAULT_TTS_FORMAT || !REFUSED.has(upstream.status))
     return upstream;
-  await upstream.body?.cancel();
+  // Dropping the refused reply is best effort: a body that will not cancel must not cost the retry.
+  await upstream.body?.cancel().catch(() => {});
   return ask(DEFAULT_TTS_FORMAT);
 }

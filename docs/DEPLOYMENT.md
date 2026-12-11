@@ -178,7 +178,7 @@ npx cf d1 migrations apply d3c38117-6a0e-438f-bdd2-f964c4a72c44
 
 ### Which voice
 
-1. **Country.** The Worker reads the visitor's country from `request.cf.country`, Cloudflare's own IP geolocation (the `CF-IPCountry` header as a fallback). TTS uses it to choose the voice for one request and sends ElevenLabs the selected voice ID. The recording system saves country only with consent, as described in [the privacy notice](PRIVACY.md). `XX` (unknown) and `T1` (Tor) count as no country. Locally, `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header stands in. The Worker uses Cloudflare's country.
+1. **Country.** The Worker reads the visitor's country from `request.cf.country`, Cloudflare's own IP geolocation (the `CF-IPCountry` header as a fallback). TTS uses it to choose the voice for one request and sends ElevenLabs the selected voice ID. The recording system saves country only with consent, as described in [the privacy notice](PRIVACY.md). `XX` (unknown) and `T1` (Tor) count as no country. The local server accepts `VOICE_DEBUG_COUNTRY` or an `X-Debug-Country` request header as a substitute.
 2. **Locale.** The candidates, best first: `en-<country>`, then each `Accept-Language` language as spoken in that country, in its own region, and on its own. The first one in the voice map wins; none → the fallback voice.
 3. **Voice.** [`app/voices.json`](../app/voices.json) holds one English voice per accent. The app's text is English, so every visitor hears English; a German visitor hears the fallback (Elowen) unless their browser prefers `en-GB` (Helen) or another mapped accent.
 
