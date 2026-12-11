@@ -71,6 +71,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | [docs/calibration/fit.mjs](docs/calibration/fit.mjs)               | Ridge-regularized per-class and per-engine efficiency/overhead fitter                                                                               |
 | [docs/storyboard.html](docs/storyboard.html)                       | Interactive storyboard viewer                                                                                                                       |
 | [docs/storyboard.svg](docs/storyboard.svg)                         | Four-frame spoken session diagram                                                                                                                   |
+| [docs/brand/](docs/brand/)                                         | Vendored brand kit fonts and logo files used by the storyboard viewer                                                                               |
 | [docs/system-architecture.svg](docs/system-architecture.svg)       | System boundary and data-flow diagram                                                                                                               |
 | [docs/turn-pipeline.svg](docs/turn-pipeline.svg)                   | Single-turn speech-to-answer pipeline diagram                                                                                                       |
 
