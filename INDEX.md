@@ -70,10 +70,11 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | [docs/calibration/calib.mjs](docs/calibration/calib.mjs)           | Runs shipped estimator against benchmark store rows                                                                                                 |
 | [docs/calibration/fit.mjs](docs/calibration/fit.mjs)               | Ridge-regularized per-class and per-engine efficiency/overhead fitter                                                                               |
 | [docs/storyboard.html](docs/storyboard.html)                       | Interactive storyboard viewer                                                                                                                       |
-| [docs/storyboard.svg](docs/storyboard.svg)                         | Four-frame spoken session diagram                                                                                                                   |
-| [docs/brand/](docs/brand/)                                         | Vendored brand kit fonts and logo files used by the storyboard viewer                                                                               |
-| [docs/system-architecture.svg](docs/system-architecture.svg)       | System boundary and data-flow diagram                                                                                                               |
-| [docs/turn-pipeline.svg](docs/turn-pipeline.svg)                   | Single-turn speech-to-answer pipeline diagram                                                                                                       |
+| [docs/storyboard.svg](docs/storyboard.svg)                         | Four-frame spoken session diagram (built from `docs/diagrams/`)                                                                                     |
+| [docs/brand/](docs/brand/)                                         | Vendored brand kit fonts and logo files used by the storyboard viewer and the diagrams                                                              |
+| [docs/diagrams/](docs/diagrams/)                                   | Editable sources of the three diagrams (live text); `scripts/diagrams.py` builds `docs/*.svg` from them with the text outlined                      |
+| [docs/system-architecture.svg](docs/system-architecture.svg)       | System boundary and data-flow diagram (built from `docs/diagrams/`)                                                                                 |
+| [docs/turn-pipeline.svg](docs/turn-pipeline.svg)                   | Single-turn speech-to-answer pipeline diagram (built from `docs/diagrams/`)                                                                         |
 
 ## 4. Hosted API Proxy & Origin Config (`worker/`, `deploy/`)
 
@@ -97,6 +98,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | [scripts/worker.check.mjs](scripts/worker.check.mjs)                 | Offline Cloudflare Worker proxy and RS256 Access JWT verification suite                                                        |
 | [scripts/build-dist.mjs](scripts/build-dist.mjs)                     | Static `dist/` bundler (copies public `app/` browser assets, `contracts/v1/baseline/`, `deploy/.htaccess`, and `version.json`) |
 | [scripts/hub-stats.py](scripts/hub-stats.py)                         | DuckDB HTTP-range query against `cfahlgren1/hub-stats` parquet snapshots                                                       |
+| [scripts/diagrams.py](scripts/diagrams.py)                           | Builds `docs/*.svg` from `docs/diagrams/`, outlining text in the brand kit fonts (`--check` reports stale files)               |
 | [scripts/deploy/setup-ssh.sh](scripts/deploy/setup-ssh.sh)           | CI SSH key and pinned `known_hosts` setup for GoDaddy releases                                                                 |
 | [scripts/deploy/remote-release.sh](scripts/deploy/remote-release.sh) | Atomic GoDaddy release staging, validation, activation, rollback, and pruning                                                  |
 | [scripts/deploy/verify-live.sh](scripts/deploy/verify-live.sh)       | Post-deploy live verification against `version.json` and Worker `/api/health`                                                  |
