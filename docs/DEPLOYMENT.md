@@ -1,5 +1,7 @@
 # Deploying `voicedemo.pickyour.ai`
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/operations/voice-builder-deployment)
+
 Production deployment runbook for the Pick Your AI Voice Builder at **`https://voicedemo.pickyour.ai`**.
 
 ## Architecture
