@@ -1,5 +1,7 @@
 # Voice builder: demo script
 
+**Branded copies:** [PDF, Word and web page](https://github.com/Pick-Your-AI/Knowledge-Base/tree/main/documents/events/voice-builder-demo-script)
+
 Status: presenter script for `app/` (local demo). The same story runs as a guided tour (**Take the tour**, or `?tour=1`), so it can be shown without a microphone, without paid services and without a presenter. Companion to [INTERACTION_MODEL.md](INTERACTION_MODEL.md), [AUDIENCES.md](AUDIENCES.md), [LOAD_MODEL.md](LOAD_MODEL.md) and [DATA_SOURCES.md](DATA_SOURCES.md).
 
 About 4½ minutes, 20 steps. Every reply on screen is the assistant's real templated answer to the same click a visitor would make; nothing in the tour is pre-rendered.
