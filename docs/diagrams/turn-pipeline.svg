@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 330" width="1280" height="330" role="img" aria-labelledby="t d" font-family="DM Sans">
+  <title id="t">Voice builder: one spoken turn</title>
+  <desc id="d">Eight steps from speech to answer: speak, hear (ElevenLabs realtime speech to text), clean (hearing layer), ask (engine builds the Jev questions), interpret (TypeSafe Jev), resolve (thresholds and conflict rules turn answers into actions), apply (state update, side effects, derived version) and answer (templated narration shown on the stage and spoken by ElevenLabs). The dictionary feeds hearing and cleaning, the schema and catalog feed asking, resolving and applying, and the phrasebook feeds the answer. Partial transcripts only highlight options; final transcripts change the build.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#eaf2f3"/>
+    </marker>
+    <marker id="feedhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#91a5b3"/>
+    </marker>
+    <!-- Brand kit colours, dark theme: page #080e16, surfaces #15202f / #1a2939, text #eaf2f3,
+         muted #91a5b3, external services blue #91b8fa. -->
+    <style>
+      .step { fill: #15202f; stroke: #627784; stroke-width: 1; }
+      .step-ext { fill: #15202f; stroke: #91b8fa; stroke-width: 2; }
+      .store { fill: #1a2939; stroke: #627784; stroke-width: 1; }
+      .n { font-family: "IBM Plex Mono"; font-size: 11px; font-weight: 600; fill: #91a5b3; letter-spacing: 0.06em; }
+      .h { font-size: 13px; font-weight: 700; fill: #eaf2f3; }
+      .s { font-size: 11px; fill: #91a5b3; }
+      .hs { font-size: 12px; font-weight: 600; fill: #eaf2f3; }
+      .mono { font-family: "IBM Plex Mono"; }
+      .flow { fill: none; stroke: #eaf2f3; stroke-width: 1.5; }
+      .feed { fill: none; stroke: #91a5b3; stroke-width: 1.2; }
+    </style>
+  </defs>
+  <rect width="1280" height="330" fill="#080e16"/>
+  <text x="17" y="30" font-family="Space Grotesk" font-size="20" font-weight="700" fill="#eaf2f3">One spoken turn</text>
+  <text x="190" y="29" font-size="12" fill="#91a5b3">blue outline = external service · grey = runs in the browser</text>
+  <svg x="1154" y="9" width="108.58" height="24" viewBox="0 0 144.77 32" aria-label="Pick Your AI"><title>Pick Your AI</title><g transform="translate(0 0) scale(1)"><rect width="32" height="32" rx="7" fill="#0f766e"/><path d="M9 23V9h7a5 5 0 0 1 0 10h-3v4z" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/><circle cx="23" cy="22" r="2.5" fill="#fbbf24"/></g><path fill="#eaf2f3" d="M43.55 22.94V9.06H49.26Q50.57 9.06 51.57 9.58Q52.58 10.11 53.14 11.06Q53.71 12.01 53.71 13.32V13.6Q53.71 14.89 53.12 15.85Q52.54 16.81 51.54 17.34Q50.53 17.86 49.26 17.86H46.17V22.94ZM46.17 15.48H49.01Q49.94 15.48 50.51 14.97Q51.09 14.45 51.09 13.56V13.36Q51.09 12.47 50.51 11.95Q49.94 11.44 49.01 11.44H46.17ZM55.02 22.94V13.1H57.52V22.94ZM56.27 11.95Q55.59 11.95 55.13 11.52Q54.66 11.08 54.66 10.37Q54.66 9.65 55.13 9.21Q55.59 8.78 56.27 8.78Q56.96 8.78 57.42 9.21Q57.87 9.65 57.87 10.37Q57.87 11.08 57.42 11.52Q56.96 11.95 56.27 11.95ZM64.32 23.22Q62.89 23.22 61.73 22.63Q60.57 22.03 59.9 20.9Q59.22 19.77 59.22 18.16V17.88Q59.22 16.28 59.9 15.15Q60.57 14.02 61.73 13.42Q62.89 12.83 64.32 12.83Q65.73 12.83 66.74 13.32Q67.75 13.82 68.38 14.68Q69 15.54 69.2 16.63L66.78 17.15Q66.7 16.56 66.42 16.08Q66.15 15.6 65.64 15.33Q65.14 15.05 64.38 15.05Q63.63 15.05 63.02 15.38Q62.42 15.7 62.07 16.35Q61.72 16.99 61.72 17.92V18.12Q61.72 19.06 62.07 19.7Q62.42 20.34 63.02 20.67Q63.63 21 64.38 21Q65.51 21 66.1 20.41Q66.68 19.83 66.84 18.88L69.26 19.45Q69 20.5 68.38 21.37Q67.75 22.23 66.74 22.73Q65.73 23.22 64.32 23.22ZM70.73 22.94V9.06H73.23V16.73H73.59L76.84 13.1H80.09L75.55 17.86L80.25 22.94H77.04L73.59 19.04H73.23V22.94ZM89.06 22.94V18.16L84.34 9.06H87.26L90.19 15.01H90.55L93.49 9.06H96.4L91.68 18.16V22.94ZM100.29 23.22Q98.82 23.22 97.65 22.63Q96.48 22.03 95.81 20.9Q95.13 19.77 95.13 18.18V17.86Q95.13 16.28 95.81 15.15Q96.48 14.02 97.65 13.42Q98.82 12.83 100.29 12.83Q101.76 12.83 102.93 13.42Q104.1 14.02 104.78 15.15Q105.45 16.28 105.45 17.86V18.18Q105.45 19.77 104.78 20.9Q104.1 22.03 102.93 22.63Q101.76 23.22 100.29 23.22ZM100.29 21Q101.44 21 102.2 20.26Q102.95 19.51 102.95 18.12V17.92Q102.95 16.54 102.21 15.79Q101.46 15.05 100.29 15.05Q99.14 15.05 98.39 15.79Q97.63 16.54 97.63 17.92V18.12Q97.63 19.51 98.39 20.26Q99.14 21 100.29 21ZM110.91 23.1Q109.76 23.1 108.89 22.58Q108.03 22.05 107.55 21.12Q107.08 20.19 107.08 18.98V13.1H109.58V18.78Q109.58 19.89 110.12 20.44Q110.67 21 111.68 21Q112.83 21 113.47 20.24Q114.1 19.47 114.1 18.1V13.1H116.6V22.94H114.14V21.65H113.78Q113.54 22.15 112.89 22.63Q112.24 23.1 110.91 23.1ZM118.78 22.94V13.1H121.24V14.21H121.6Q121.82 13.62 122.32 13.34Q122.83 13.06 123.5 13.06H124.7V15.29H123.46Q122.51 15.29 121.9 15.79Q121.28 16.3 121.28 17.35V22.94Z"/><path fill="#69e5bd" d="M129.22 22.94 132.87 9.06H137.43L141.08 22.94H138.38L137.63 19.89H132.67L131.92 22.94ZM133.29 17.47H137.02L135.33 10.7H134.97ZM142.15 22.94V9.06H144.77V22.94Z"/></svg>
+
+  <!-- steps: x = 17 + i * 158, width 140 -->
+  <g>
+    <rect class="step" x="17" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="29" y="64">1 · SPEAK</text>
+    <text class="s" x="29" y="84">microphone →</text>
+    <text class="s mono" x="29" y="99">mic-worklet.js</text>
+    <text class="s" x="29" y="114">16 kHz PCM16 audio</text>
+  </g>
+  <g>
+    <rect class="step-ext" x="175" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="187" y="64">2 · HEAR</text>
+    <text class="s" x="187" y="84">ElevenLabs realtime</text>
+    <text class="s" x="187" y="99">STT: partials while</text>
+    <text class="s" x="187" y="114">talking, final after</text>
+    <text class="s" x="187" y="129">0.7 s of silence</text>
+  </g>
+  <g>
+    <rect class="step" x="333" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="345" y="64">3 · CLEAN</text>
+    <text class="s mono" x="345" y="84">hearing.js</text>
+    <text class="s" x="345" y="99">drops its own voice</text>
+    <text class="s" x="345" y="114">(echo) and filler,</text>
+    <text class="s" x="345" y="129">fixes misheard words</text>
+  </g>
+  <g>
+    <rect class="step" x="491" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="503" y="64">4 · ASK</text>
+    <text class="s mono" x="503" y="84">jevRequest</text>
+    <text class="s" x="503" y="99">~30 questions about</text>
+    <text class="s" x="503" y="114">what was said and</text>
+    <text class="s" x="503" y="129">what is on screen</text>
+  </g>
+  <g>
+    <rect class="step-ext" x="649" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="661" y="64">5 · INTERPRET</text>
+    <text class="s" x="661" y="84">TypeSafe Jev via</text>
+    <text class="s mono" x="661" y="99">/api/decide</text>
+    <text class="s" x="661" y="114">a probability for</text>
+    <text class="s" x="661" y="129">every option</text>
+  </g>
+  <g>
+    <rect class="step" x="807" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="819" y="64">6 · RESOLVE</text>
+    <text class="s" x="819" y="84">thresholds and</text>
+    <text class="s" x="819" y="99">conflict rules →</text>
+    <text class="s" x="819" y="114">actions: set, inspect,</text>
+    <text class="s" x="819" y="129">compare, clarify …</text>
+  </g>
+  <g>
+    <rect class="step" x="965" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="977" y="64">7 · APPLY</text>
+    <text class="s mono" x="977" y="84">applyTurn</text>
+    <text class="s" x="977" y="99">set, side effects,</text>
+    <text class="s" x="977" y="114">derive the version,</text>
+    <text class="s" x="977" y="129">undo history</text>
+  </g>
+  <g>
+    <rect class="step-ext" x="1123" y="46" width="140" height="104" rx="8"/>
+    <text class="n" x="1135" y="64">8 · ANSWER</text>
+    <text class="s mono" x="1135" y="84">narrate</text>
+    <text class="s" x="1135" y="99">from templates →</text>
+    <text class="s" x="1135" y="114">stage + ElevenLabs</text>
+    <text class="s" x="1135" y="129">text to speech</text>
+  </g>
+
+  <!-- step arrows -->
+  <path class="flow" d="M157 98 H173" marker-end="url(#arrow)"/>
+  <path class="flow" d="M315 98 H331" marker-end="url(#arrow)"/>
+  <path class="flow" d="M473 98 H489" marker-end="url(#arrow)"/>
+  <path class="flow" d="M631 98 H647" marker-end="url(#arrow)"/>
+  <path class="flow" d="M789 98 H805" marker-end="url(#arrow)"/>
+  <path class="flow" d="M947 98 H963" marker-end="url(#arrow)"/>
+  <path class="flow" d="M1105 98 H1121" marker-end="url(#arrow)"/>
+
+  <!-- data the steps read -->
+  <rect class="store" x="175" y="196" width="298" height="40" rx="6"/>
+  <text class="hs mono" x="187" y="213">dictionary.json</text>
+  <text class="s" x="187" y="228">keyterms bias the recognizer · heard → meant</text>
+  <path class="feed" d="M245 196 V152" marker-end="url(#feedhead)"/>
+  <path class="feed" d="M403 196 V152" marker-end="url(#feedhead)"/>
+
+  <rect class="store" x="491" y="196" width="614" height="40" rx="6"/>
+  <text class="hs mono" x="503" y="213">schema.json + catalog.json</text>
+  <text class="s" x="503" y="228">via domain.js / providers.js: steps, options, rules, side effects, fit and speed estimates</text>
+  <path class="feed" d="M561 196 V152" marker-end="url(#feedhead)"/>
+  <path class="feed" d="M877 196 V152" marker-end="url(#feedhead)"/>
+  <path class="feed" d="M1035 196 V152" marker-end="url(#feedhead)"/>
+
+  <rect class="store" x="1123" y="196" width="140" height="40" rx="6"/>
+  <text class="hs mono" x="1135" y="213">phrasebook.json</text>
+  <text class="s" x="1135" y="228">all wording</text>
+  <path class="feed" d="M1193 196 V152" marker-end="url(#feedhead)"/>
+
+  <!-- notes -->
+  <text class="s" x="17" y="268">Partial transcripts run steps 3–6 as a preview: matching options are highlighted, nothing is changed. A final transcript runs all eight.</text>
+  <text class="s" x="17" y="286">Requests over the token budget are routed first (one small Jev call picks the relevant steps), then asked with only those steps.</text>
+  <text class="s" x="17" y="304">Every turn is recorded (POST /api/trace); eval.mjs replays recordings through steps 3–8 and scores them against review labels.</text>
+  <text class="s" x="17" y="322">Clicks on the stage skip steps 1–6: a card is already an action.</text>
+</svg>
