@@ -78,7 +78,13 @@ function assertBaaChosen({ s, reply }, how) {
   assert.ok(!(s.skipped ?? []).some((k) => k.startsWith('requirements')), `${how}: skipped`);
   assert.match(reply.text, BAA, `${how}: ${reply.text}`);
   assert.doesNotMatch(reply.text, /skipping/i, how);
-  assert.match(spokenLine(reply.voice), /BAA|health-data agreement/, how);
+  // Said, or (an acknowledgement goes first when the voice's caps leave room for one more
+  // sentence only) kept for "tell me more".
+  assert.match(
+    `${spokenLine(reply.voice)} ${reply.voice.more.join(' ')}`,
+    /BAA|health-data agreement/,
+    how,
+  );
   const chip = viewModel(s).left.find((p) => p.key === 'requirements');
   assert.match(chip?.label ?? '', BAA, `${how}: the step's chip`);
   assert.ok(!viewModel(s).skipped?.includes?.('requirements'), `${how}: the step bar`);

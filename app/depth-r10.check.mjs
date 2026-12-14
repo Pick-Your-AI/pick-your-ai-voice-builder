@@ -127,7 +127,7 @@ check('S-4: words the page cannot read get the nearest options on screen to tap'
 check("S-6: gpt-oss is said to be OpenAI's open-weight model, with ChatGPT a tap away", () => {
   const { s, reply } = typed('the big OpenAI model');
   assert.equal(s.values.model, 'gptoss120');
-  assert.match(reply.text, /OpenAI's open-weight model[^.]*isn't ChatGPT\./);
+  assert.match(reply.text, /isn't ChatGPT: it's OpenAI's open-weight model/);
   assert.match(spokenLine(reply.voice), /isn't ChatGPT/);
   assert.deepEqual(reply.choices, [
     { action: 'set:products:chatgpt', label: 'Use ChatGPT instead' },

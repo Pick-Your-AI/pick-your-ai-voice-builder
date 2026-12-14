@@ -66,6 +66,13 @@ Adding a model or machine is a `catalog.json` edit; adding a decision is a `sche
 - `{path}` inserts a value; `{path|format}` formats it (`gb`, `month`, `list`, `list:or`, `where:field`, `map:phrase`, `phrase:prefix`); `{@key}` inserts another phrase, so phrases combine.
 - `{fit|phrase:status.fit}` picks the phrase `status.fit.<value>`, which is how data values choose words without code.
 - A phrase may have several variants, optionally per detail level. Variants are picked with a seeded random generator (seed = conversation id + turn): the wording varies, a replay with the same seed says the same words, and the same variant is not used twice in a row. Decisions are never random.
+- In a reply, a list of more than three items names the first three and how many more are on screen ("… and 4 more on screen"; aloud "… or something else").
+
+### How long a reply is (`speech.js`)
+
+- **Spoken:** at most 2 sentences, 20 words and 120 characters per turn, the question included. The voice keeps the question and at most one short fact; an acknowledgement ("Okay: …") is dropped first, then a cue ("Ask me for more."). A pick left with only the question is still acknowledged with a bare "Okay." Every line passes `capSpoken` before it is said, so no path says more. "Tell me more" says the rest one capped piece at a time.
+- **Band:** the caption shows at most 2 sentences and 200 characters; the rest is behind "Read more", and an explanation's longer levels are on the Explain panel.
+- `npm run check` runs `app/brevity.check.mjs`, which holds every reply the walks reach (and the words of a recorded demo) to these caps; the numbers are the constants in `speech.js`.
 
 ## 2. Hearing (before Jev)
 

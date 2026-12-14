@@ -82,7 +82,10 @@ export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = 
   } else {
     if (CONTEXTS.size >= CONTEXTS_MAX) CONTEXTS.delete(CONTEXTS.keys().next().value);
     const own = structuredClone(values);
-    c = Object.freeze(withWords(deriveContext(unparked(own), detail, focus, view, talk, wordTops)));
+    // Shared by the screen: its words are never a reply's shortened ones (phrases.replying).
+    c = phrases.replying(Infinity, () =>
+      Object.freeze(withWords(deriveContext(unparked(own), detail, focus, view, talk, wordTops))),
+    );
     CONTEXTS.set(key, c);
   }
   return c;
@@ -1646,7 +1649,11 @@ function buildSlot(spec) {
     // options many times over. Shared, so frozen; every caller gets its own array.
     options: (c) => {
       let list = listed.get(c);
-      if (!list) listed.set(c, (list = buildOptions(spec, c).map(Object.freeze)));
+      if (!list)
+        listed.set(
+          c,
+          (list = phrases.replying(Infinity, () => buildOptions(spec, c).map(Object.freeze))),
+        );
       return [...list];
     },
     question: (c) => resolve(spec.question, slotScope(slot, c), envOf(c, slotScope(slot, c))),

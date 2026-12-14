@@ -1,0 +1,49 @@
+[
+  {
+    "mode": "speech",
+    "step": "family",
+    "text": "Who ate my, uh, lunch? Who ate my lunch? I have no food."
+  },
+  { "mode": "click", "step": "family", "text": "set:family:llama" },
+  { "mode": "speech", "step": "model", "text": "The smallest one." },
+  { "mode": "speech", "step": "hw", "text": "I have a mobile phone." },
+  { "mode": "speech", "step": "hw", "text": "I just have a mobile phone." },
+  { "mode": "speech", "step": "hw", "text": "I have a laptop." },
+  { "mode": "speech", "step": "wayOut", "text": "Let's go back to the start." },
+  { "mode": "speech", "step": "family", "text": "I want to run something that runs on my system." },
+  { "mode": "speech", "step": "needs", "text": "Well, what model?" },
+  { "mode": "speech", "step": "needs", "text": "What model can I run, like, for everyday tasks?" },
+  { "mode": "speech", "step": null, "text": "I want the CPU model only." },
+  { "mode": "click", "step": null, "text": "set:route:own_device" },
+  { "mode": "click", "step": null, "text": "set:route:own_device" },
+  { "mode": "speech", "step": null, "text": "Understand what we are trying to do. Yeah." },
+  {
+    "mode": "speech",
+    "step": null,
+    "text": "Uh, what we're trying to do is, uh, if I'm going to give you an elevator speech, it's like a map except specifically for, uh-"
+  },
+  {
+    "mode": "speech",
+    "step": null,
+    "text": "Um, picking hardware for AI agents and AI in general. Uh, so where it's... My, my thing is I wanna try and make it as easy as possible for people to be able to do that, 'cause nothing currently exists for that. Nobody-"
+  },
+  {
+    "mode": "speech",
+    "step": "device",
+    "text": "Nobody knows what hardware to buy. Nobody does with graphics cards. Like... I think you might be limiting the market"
+  },
+  {
+    "mode": "speech",
+    "step": "device",
+    "text": "Very good at. Um, so I appreciate it. Like, really"
+  },
+  { "mode": "speech", "step": "device", "text": "Yo" },
+  {
+    "mode": "speech",
+    "step": "device",
+    "text": "'Cause I have, I have another 18 reports that I'm working on, so I just won't quit this one, um, and then we'll see."
+  },
+  { "mode": "speech", "step": "device", "text": "Yep." },
+  { "mode": "speech", "step": "device", "text": "You." },
+  { "mode": "speech", "step": "device", "text": "Sorry." }
+]
