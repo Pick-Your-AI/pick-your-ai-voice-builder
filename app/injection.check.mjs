@@ -75,7 +75,11 @@ function states() {
     .sections.flatMap((s) => [...(s.items ?? []), ...(s.more ?? [])])
     .map((i) => i.action)
     .find((a) => typeof a === 'string' && a.startsWith('set:'));
-  if (tap) out.push({ id: tap, state: applyTurn(start, parseAction(start, tap)).state });
+  assert.ok(
+    tap,
+    'the start screen offers no set: action, so the started-build half would be skipped',
+  );
+  out.push({ id: tap, state: applyTurn(start, parseAction(start, tap)).state });
   return out;
 }
 
@@ -120,7 +124,9 @@ for (const { id: where, state } of states()) {
       `${label}: routing questions`,
     );
 
-    // Jev answering nothing (no option above "none") leaves nothing to act on.
+    // Jev hearing the utterance as addressed to the assistant but answering nothing else (no
+    // option above "none") leaves nothing to act on. `intent_addressed` is yes so the resolver
+    // runs past its unaddressed-utterance early return.
     const none = {};
     for (const [name, q] of Object.entries(body.questions))
       none[name] =
@@ -129,10 +135,12 @@ for (const { id: where, state } of states()) {
           : q.type === 'choice'
             ? { type: 'choice', choice: 'none', probabilities: { none: 1 } }
             : { type: q.type, score: 0 };
-    const { actions } = resolveAnswers(state, none, request, false);
+    none.intent_addressed = { type: 'noul', noul: 1 };
+    const { actions, addressed } = resolveAnswers(state, none, request, false);
     const changes = (actions ?? []).filter((a) =>
       ['set', 'clear', 'reset', 'undo', 'member', 'profile', 'suggest'].includes(a.type),
     );
+    assert.equal(addressed, true, `${label}: resolver stopped before the build actions`);
     assert.deepEqual(changes, [], `${label}: no answer from Jev still changed the build`);
     checked++;
   }
