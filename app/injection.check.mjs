@@ -137,21 +137,12 @@ for (const { id: where, state } of states()) {
             : { type: q.type, score: 0 };
     none.intent_addressed = { type: 'noul', noul: 1 };
     const { actions, addressed } = resolveAnswers(state, none, request, false);
-    const changes = (actions ?? []).filter((a) =>
-      [
-        'set',
-        'clear',
-        'reset',
-        'undo',
-        'member',
-        'addMember',
-        'dropMember',
-        'profile',
-        'suggest',
-      ].includes(a.type),
-    );
+    // An allow-list, so an action type this check has not classified fails it: with Jev
+    // answering "none", the resolver may only record the literacy score.
+    const harmless = ['literacy'];
+    const changes = (actions ?? []).filter((a) => !harmless.includes(a.type));
     assert.equal(addressed, true, `${label}: resolver stopped before the build actions`);
-    assert.deepEqual(changes, [], `${label}: no answer from Jev still changed the build`);
+    assert.deepEqual(changes, [], `${label}: no answer from Jev still produced an action`);
     checked++;
   }
 }
