@@ -138,7 +138,17 @@ for (const { id: where, state } of states()) {
     none.intent_addressed = { type: 'noul', noul: 1 };
     const { actions, addressed } = resolveAnswers(state, none, request, false);
     const changes = (actions ?? []).filter((a) =>
-      ['set', 'clear', 'reset', 'undo', 'member', 'profile', 'suggest'].includes(a.type),
+      [
+        'set',
+        'clear',
+        'reset',
+        'undo',
+        'member',
+        'addMember',
+        'dropMember',
+        'profile',
+        'suggest',
+      ].includes(a.type),
     );
     assert.equal(addressed, true, `${label}: resolver stopped before the build actions`);
     assert.deepEqual(changes, [], `${label}: no answer from Jev still changed the build`);
