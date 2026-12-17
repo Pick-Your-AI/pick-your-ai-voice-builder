@@ -108,10 +108,7 @@ assert.doesNotMatch(
 );
 
 // --- Links and anchors resolve, in llms.txt and in the AGENTS.md section it points at.
-const broken = [
-  ...problems('llms.txt', llms),
-  ...problems('AGENTS.md', read('AGENTS.md'), undefined, false),
-];
+const broken = [...problems('llms.txt', llms), ...problems('AGENTS.md', read('AGENTS.md'))];
 assert.deepEqual(broken, [], `broken links:\n  ${broken.join('\n  ')}`);
 
 // --- The untrusted-text rule stays in both files.
