@@ -1,8 +1,8 @@
 // llms.txt stays true (issue #13, data-quality#9): the AI-reader entry point keeps the llmstxt.org
 // shape, every local link and heading anchor in it resolves, outside links stay on the
 // Pick Your AI GitHub organization or the demo's own host, it states no count that can drift, and
-// it keeps the untrusted-text rule. AGENTS.md keeps the same rule and names every workflow that
-// hands text to an agent. Reads files only: no network, no keys.
+// it keeps the untrusted-text rule. AGENTS.md, where llms.txt sends agents, gets the same link and
+// host checks, keeps the same rule and names every workflow that hands text to an agent. Reads files only: no network, no keys.
 // Run: node app/llms.check.mjs
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -36,30 +36,34 @@ export function anchors(markdown) {
   return out;
 }
 
-// Markdown links outside inline code: [text](target).
-export const links = (markdown) =>
-  [...markdown.replace(/`[^`\n]*`/g, '').matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)].map((m) => ({
-    text: m[1],
-    target: m[2],
-  }));
+const stripCode = (markdown) => markdown.replace(/`[^`\n]*`/g, '');
+
+// Markdown links outside inline code: inline `[text](target "optional title")`, with or without
+// `<...>` around the target, and reference definitions `[ref]: target "optional title"`.
+export const links = (markdown) => {
+  const text = stripCode(markdown);
+  const inline = [...text.matchAll(/\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)];
+  const refs = [...text.matchAll(/^ {0,3}\[([^\]]+)\]:\s*<?(\S+?)>?(?:\s+"[^"]*")?\s*$/gm)];
+  return [...inline, ...refs].map((m) => ({ text: m[1], target: m[2] }));
+};
+
+// Every URL with a scheme outside inline code, linked or bare (`<https://...>` or plain text).
+export const urls = (markdown) =>
+  [...stripCode(markdown).matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)>"\]]+/gi)].map((m) => m[0]);
 
 const OUTSIDE = [
   /^https:\/\/github\.com\/(orgs\/)?Pick-Your-AI\//,
   /^https:\/\/voicedemo\.pickyour\.ai(\/|$)/,
 ];
 
-// `outside`: whether outside links must stay on the allowlist (llms.txt only; AGENTS.md links
-// the brand kit and governance docs, which are on GitHub too, but it is not an AI entry point).
-export function problems(
-  file,
-  markdown,
-  exists = (p) => existsSync(join(ROOT, p)),
-  outside = true,
-) {
+export function problems(file, markdown, exists = (p) => existsSync(join(ROOT, p))) {
   const found = [];
+  for (const url of new Set(urls(markdown)))
+    if (!OUTSIDE.some((re) => re.test(url)))
+      found.push(`${file}: links outside Pick Your AI: ${url}`);
   for (const { text, target } of links(markdown)) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
-      if (outside && !OUTSIDE.some((re) => re.test(target)))
+      if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(target) && !OUTSIDE.some((re) => re.test(target)))
         found.push(`${file}: [${text}] links outside Pick Your AI: ${target}`);
       continue;
     }
@@ -153,6 +157,13 @@ assert.deepEqual(
   [],
 );
 assert.deepEqual(problems('llms.txt', 'inline `[x](NOPE.md)` code', fake([])), []);
+assert.equal(problems('llms.txt', '[titled](NOPE.md "a title")', fake([])).length, 1);
+assert.equal(problems('llms.txt', '[nope]: NOPE.md', fake([])).length, 1);
+assert.deepEqual(problems('llms.txt', '[ok]: <INDEX.md> "t"', fake(['INDEX.md'])), []);
+assert.equal(problems('llms.txt', 'see <https://example.com/a>', fake([])).length, 1);
+assert.equal(problems('llms.txt', 'see https://evil.example/b today', fake([])).length, 1);
+assert.deepEqual(problems('llms.txt', 'see <https://github.com/Pick-Your-AI/x>', fake([])), []);
+assert.equal(problems('llms.txt', '[m](mailto:a@example.com)', fake([])).length, 1);
 assert.equal(
   slug('Untrusted external text & prompt-injection inoculation (`data-quality#9`)'),
   'untrusted-external-text--prompt-injection-inoculation-data-quality9',
