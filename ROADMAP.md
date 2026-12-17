@@ -18,7 +18,7 @@ Local delivery milestones for `Pick-Your-AI/pick-your-ai-voice-builder`, aligned
 - `#10` — `[vocab] Glossary: confirm this repo's terms and attach them to the upper ontology` → [GLOSSARY.md](GLOSSARY.md) (`M1`)
 - `#11` — `[vocab] CODEOWNERS: name the lead(s) who hold this repo's gate` → [.github/CODEOWNERS](.github/CODEOWNERS) (`M1`)
 - `#12` — `[vocab] Dictionary: pick terms to freeze and check the ball back` → initiated in `M1` via `Knowledge-Base/vocab/pick-your-ai-voice-builder.yaml` (`handback: draft`, `freeze_request: []`), completed in `M5` once leads select terms to freeze and promote `handback: ready`
-- `#13` — `[vocab] llms.txt + prompt-injection inoculation (data-quality#9)` → [llms.txt](llms.txt), [AGENTS.md](AGENTS.md), [app/injection.check.mjs](app/injection.check.mjs) (`M1`, `M5`)
+- `#13` — `[vocab] llms.txt + prompt-injection inoculation (data-quality#9)` → [llms.txt](llms.txt), [AGENTS.md](AGENTS.md), [app/injection.check.mjs](app/injection.check.mjs), [app/llms.check.mjs](app/llms.check.mjs) (`M1`, `M5`)
 - `#8` — UX redesign and performance pass (`M2`)
 - `#2` — Catalog import into traceable v1 projections (`M3`)
 - `#5` — Cloudflare account permissions for `voicedemo.pickyour.ai` Worker & Access (`M4`)
