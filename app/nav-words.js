@@ -12,7 +12,7 @@
 // works without Jev. The words are data (phrasebook.json `nav.*`, `offer.*`, `step.words.*`,
 // `step.name.*`; knowledge.json for the terms; catalog.json `example` for the model families).
 import book from './phrasebook.json' with { type: 'json' };
-import { BUDGET, SLOT, phrases } from './domain.js';
+import { BUDGET, SLOT, SLOTS, phrases } from './domain.js';
 import {
   accepts,
   applyTurn,
@@ -20,6 +20,7 @@ import {
   frontier,
   optionsOf,
   parseAction,
+  questionOf,
   viewModel,
 } from './engine.js';
 import { ENTRIES } from './knowledge.js';
@@ -64,8 +65,20 @@ function strip(text, keys) {
   return t.trim();
 }
 
-/** Lower case, punctuation gone, filler words ("please", "the", "can you") dropped. */
-const bare = (text) => strip(plain(text), ['nav.filler']);
+/**
+ * Lower case, punctuation gone, filler words ("please", "the", "can you") dropped. Kept per text:
+ * every reading compares the words said with the same option names and phrasebook lists again.
+ */
+const BARE = new Map();
+const bare = (text) => {
+  let t = BARE.get(text);
+  if (t === undefined) {
+    if (BARE.size >= 20_000) BARE.clear();
+    t = strip(plain(text), ['nav.filler']);
+    BARE.set(text, t);
+  }
+  return t;
+};
 /** Words that finish a step of several answers: "done", "that's all", "next" (nav.cue.done). */
 const isDone = (text) => {
   const t = bare(text);
@@ -99,8 +112,12 @@ function sayAction({ slot, value }, c) {
   return `set:${slot}:${o ? o.value : value}`;
 }
 
-/** What was said without a pick's own words ("I want to run …", "… at home"). */
-const unframed = (text) => strip(plain(text), ['nav.cue.pick', 'nav.cue.pick_end']);
+/**
+ * What was said without a pick's own words ("I want to run …", "… at home") or the words that
+ * say a thing is owned ("I just have …", "all I have is …": nav.cue.own), so a device people own
+ * is read by its name ("I just have a mobile phone": the phone).
+ */
+const unframed = (text) => strip(plain(text), ['nav.cue.pick', 'nav.cue.pick_end', 'nav.cue.own']);
 /**
  * What a short utterance asks of the navigation, or null when it is not one (Jev reads it).
  * `steps`: the step bar's slots in order (the decisions so far, then the question on screen); a
@@ -624,11 +641,63 @@ export function nearestChoices(text, choices, max = 3) {
     .map(({ action, label }) => ({ action, label }));
 }
 
-// Words that rank the options a name fits ("the newest one", "the big OpenAI model"): the newest
-// release or the most parameters (catalog `created`, `paramsB`).
+// ---------- speech that is not read: noise, or asked again ----------
+
+// Words too common to say what a sentence is about ("what" of a step's "what I use").
+const TOPIC_STOP =
+  /^(?:what|which|who|whom|whose|where|when|why|how|this|that|these|those|they|them|then|than|use|used|using|kind|type|one|ones|way|ways|much|many|more|less|did|does|done|just|only|from|into|about|there|here|will|would|should|could|it's|i'm|you're|we're|yes|yeah|yep|another|other|others|different|same|some|something|anything|nothing|get|got|have|has|had|having|need|needs|help|nice|normal|regular|number|once|out|pick|show|spare|state|units|window|without|write|kept|repeated|fits|size|count|file|input|length|link|bigger|free)$/;
+let TOPIC = null;
+/** The page's subject in words: nav.topic, every step's names and every option example. */
+function topicWords() {
+  if (TOPIC) return TOPIC;
+  const out = new Set(words('nav.topic'));
+  const keys = Object.keys(book).filter(
+    (k) => k.startsWith('step.words.') || k.startsWith('step.name.') || k.startsWith('nav.say.'),
+  );
+  for (const k of keys) for (const w of words(k).flatMap(tokensOf)) out.add(w);
+  return (TOPIC = new Set([...out].filter((w) => !TOPIC_STOP.test(w) && !NEAR_STOP.test(w))));
+}
+
+/**
+ * Whether speech is on topic (the rule for what may go unanswered): it has a word of the page's
+ * subject (nav.topic: AI, models, computers, phones, apps, prices …), of a step's name, of the
+ * page's examples, or of an option on screen (three letters or more, or with a digit). Speech
+ * with none is noise (side talk, filler, a remark to someone in the room) and may get no reply;
+ * speech on topic always gets one: what it decides, else retryReply.
+ */
+export function onTopic(text, state, vm) {
+  const said = tokensOf(text).filter(
+    (w) => (w.length >= 3 || /\d/.test(w)) && !TOPIC_STOP.test(w) && !NEAR_STOP.test(w),
+  );
+  if (!said.length) return false;
+  const topic = topicWords();
+  if (said.some((w) => topic.has(w))) return true;
+  const shown = new Set(
+    screenChoices(state, vm).flatMap((c) => [...c.names, ...c.spoken].flatMap(tokensOf)),
+  );
+  return said.some((w) => (/\d/.test(w) ? shown.has(w) : [...shown].some((x) => sameWord(w, x))));
+}
+
+/**
+ * The reply to speech on topic that nothing read: brief, the question in front again and up to
+ * three of its options to tap, nearest the words first (nearestChoices). { text, choices }.
+ */
+export function retryReply(text, state, vm) {
+  const slot = vm.displayed[0] ?? frontier(context(state))[0]?.id ?? null;
+  const ask = slot ? questionOf(state, slot).text : '';
+  return {
+    text: [phrases.say('reply.miss'), ask].filter(Boolean).join(' '),
+    choices: nearestChoices(text, screenChoices(state, vm)),
+  };
+}
+
+// Words that rank the options a name fits ("the newest one", "the big OpenAI model", "the
+// smallest one"): the newest release, the most or the fewest parameters (catalog `created`,
+// `paramsB`).
 const RANKS = {
   newest: (item) => Date.parse(item?.created ?? '') || 0,
   largest: (item) => item?.paramsB ?? 0,
+  smallest: (item) => (item?.paramsB ? 1 / item.paramsB : 0),
 };
 /** The rank a short utterance asks for ("the newest one": 'newest'), or null. */
 function rankOf(text) {
@@ -677,6 +746,34 @@ function usageOf(text) {
           length: w.length,
         };
   return found?.rest ? { rest: found.rest, usage: found.usage } : null;
+}
+
+/**
+ * A question for a step by its name ("Well, what model?", "which computer should I get?"): the
+ * step to bring in front, as "change the model" does, or null. The step named must apply now; a
+ * step that does not apply yet is asked through the one it belongs to (the model through its
+ * family, before any family is chosen).
+ */
+function whichStep(text, state) {
+  const t = ` ${strip(bare(text), ['nav.cue.lead'])} `;
+  const cues = words('nav.cue.which').sort((a, b) => b.length - a.length);
+  const ends = words('nav.cue.which_end').sort((a, b) => b.length - a.length);
+  const cue = cues.find((w) => t.startsWith(` ${w} `));
+  if (!cue) return null;
+  let rest = t.slice(cue.length + 2).trim();
+  for (const end of ends)
+    if (rest.endsWith(` ${end}`)) {
+      rest = rest.slice(0, -(end.length + 1)).trim();
+      break;
+    }
+  if (!rest) return null;
+  const c = context(state);
+  const named = SLOTS.filter((s) => namesOf(s.id).includes(rest));
+  const open = (s) => s.relevant(c) && optionsOf(s, c).length > 0;
+  const slot =
+    named.find(open) ??
+    named.map((s) => s.belongsTo && SLOT(s.belongsTo.slot)).find((s) => s && open(s));
+  return slot ? { type: 'revisit', slot: slot.id } : null;
 }
 
 /** The page's own example (nav.say.*) said word for word: { slot, action } or null. */
@@ -768,6 +865,9 @@ export function readLocally(
   // "What is GGUF" explains; a bare "GGUF?" explains unless an option on screen has that name.
   const asked = askedTerm(text);
   if (asked?.cued) return { type: 'explain', term: asked.term };
+  // "Well, what model?": that step's question, never a change of the detail level.
+  const which = state ? whichStep(text, state) : null;
+  if (which) return which;
   const memory = memoryOf(text);
   const rank = rankOf(text);
   const extra = { ...(rank && { rank }), ...(homeOf(text) && { home: true }) };

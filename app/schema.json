@@ -208,8 +208,8 @@
     "listOptions": "Does the speaker ask to hear the options or choices read out or listed?",
     "cannotSee": "Does the speaker say they cannot see or read the screen (for example they are blind, have low vision, or are driving)?",
     "canSee": "Does the speaker say they can see the screen now, or ask to stop reading the options out?",
-    "moreDetail": "Does the speaker ask for more detail or more technical information in general?",
-    "lessDetail": "Does the speaker ask for simpler explanations or less detail?",
+    "moreDetail": "Does the speaker ask for more detail or more technical explanations from now on? A question about a step (\"what model?\") is not.",
+    "lessDetail": "Does the speaker ask for simpler explanations or less detail from now on? Wanting a smaller or CPU-only build is not.",
     "act": {
       "instructions": "What is the speaker mainly doing?",
       "criteria": {
@@ -753,6 +753,17 @@
       "icon": "laptop",
       "kind": "choice",
       "ack": true,
+      "static": {
+        "about": "The device can be said on any step (\"I just have a phone\" on the machine step): a phone then asks which phone, a computer stands for its example machine. The reader asks about it ahead of time only on the machine step (a model chosen, no machine yet).",
+        "op": "all",
+        "args": [
+          {
+            "op": "not",
+            "arg": { "op": "exists", "value": { "ref": { "scope": "context", "pointer": "/hw" } } }
+          },
+          { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "model" } } }
+        ]
+      },
       "relevant": {
         "op": "any",
         "args": [
@@ -812,7 +823,22 @@
         "op": "any",
         "args": [
           { "op": "exists", "value": { "ref": { "scope": "context", "pointer": "/hw" } } },
-          "@hostedRoute"
+          "@hostedRoute",
+          {
+            "about": "A route that sizes none of the visitor's own machines (servers to buy, a split): the device answered settles the step, as no machine of theirs will stand for it.",
+            "op": "all",
+            "args": [
+              { "op": "exists", "value": { "ref": { "scope": "answer", "slot": "route" } } },
+              {
+                "op": "not",
+                "arg": {
+                  "op": "intersects",
+                  "left": { "ref": { "scope": "context", "pointer": "/routes" } },
+                  "right": { "literal": ["own_device", "own_server"] }
+                }
+              }
+            ]
+          }
         ]
       },
       "question": [
@@ -4259,6 +4285,40 @@
             "tag": "{option.recommended|phrase:tag.suggested}",
             "price": "{@price.row}"
           }
+        },
+        {
+          "about": "Someone with no computer, only a phone, is never stuck on the machine step: the phone is a device, which asks which phone and sizes the AI for it (phone apps), or offers the ways on.",
+          "when": {
+            "op": "all",
+            "args": [
+              {
+                "op": "not",
+                "arg": {
+                  "op": "exists",
+                  "value": { "ref": { "scope": "answer", "slot": "device" } }
+                }
+              },
+              {
+                "op": "not",
+                "arg": {
+                  "op": "exists",
+                  "value": { "ref": { "scope": "context", "pointer": "/hw" } }
+                }
+              },
+              { "op": "not", "arg": "@serverRoute" }
+            ]
+          },
+          "type": "chips",
+          "items": [
+            {
+              "key": "phone-only",
+              "label": "{@chip.phone_only}",
+              "icon": "phone",
+              "toggle": false,
+              "action": "set:device:phone",
+              "w": 200
+            }
+          ]
         }
       ]
     },
@@ -4809,16 +4869,20 @@
       "icon": "rack",
       "kind": "choice",
       "relevant": {
-        "op": "eq",
-        "left": {
-          "ref": {
-            "scope": "context",
-            "pointer": "/fit"
+        "op": "any",
+        "args": [
+          {
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/fit" } },
+            "right": { "literal": "none" }
+          },
+          {
+            "about": "Nothing on this machine runs the model (no version that fits serves a chat window or an API): the ways on, not a usage step that refuses both.",
+            "op": "eq",
+            "left": { "ref": { "scope": "context", "pointer": "/runsNowhere" } },
+            "right": { "literal": true }
           }
-        },
-        "right": {
-          "literal": "none"
-        }
+        ]
       },
       "required": true,
       "question": [
@@ -4957,6 +5021,52 @@
               "go": "set:wayOut:rented_gpu",
               "sub": "same model, a cloud GPU sized for it",
               "effect": [{ "slot": "route", "value": "rented_gpu" }]
+            }
+          ]
+        },
+        {
+          "about": "Another machine is always a way on: the machine step again, for one this model fits.",
+          "list": [
+            {
+              "value": "other_machine",
+              "label": "Another computer",
+              "icon": "gpu",
+              "spoken": "another computer",
+              "describe": "A different computer, one with room for this model",
+              "transient": true,
+              "go": "focus:hw",
+              "sub": "pick a machine it fits"
+            }
+          ]
+        },
+        {
+          "about": "No computer, only a phone: an app is a way on that needs none.",
+          "where": {
+            "op": "any",
+            "args": [
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "answer", "slot": "device" } },
+                "right": { "literal": "phone" }
+              },
+              {
+                "op": "eq",
+                "left": { "ref": { "scope": "context", "pointer": "/hw/class" } },
+                "right": { "literal": "phone" }
+              }
+            ]
+          },
+          "list": [
+            {
+              "value": "app",
+              "label": "Just use an app",
+              "icon": "phone",
+              "spoken": "an app",
+              "describe": "A ready-made AI app on the phone, with no model to run yourself",
+              "transient": true,
+              "go": "set:wayOut:app",
+              "sub": "no computer needed",
+              "effect": [{ "slot": "route", "value": "assistant_app" }]
             }
           ]
         }
@@ -5102,6 +5212,11 @@
                 "op": "ne",
                 "left": { "ref": { "scope": "context", "pointer": "/fit" } },
                 "right": { "literal": "none" }
+              },
+              {
+                "op": "ne",
+                "left": { "ref": { "scope": "context", "pointer": "/runsNowhere" } },
+                "right": { "literal": true }
               }
             ]
           },
@@ -5258,6 +5373,11 @@
             "right": {
               "literal": "none"
             }
+          },
+          {
+            "op": "ne",
+            "left": { "ref": { "scope": "context", "pointer": "/runsNowhere" } },
+            "right": { "literal": true }
           }
         ]
       },

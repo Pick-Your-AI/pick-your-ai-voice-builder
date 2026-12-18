@@ -3914,6 +3914,11 @@ export function createRail(
     if (b.hasAttribute('data-steps-open') && !b.dataset.action) {
       stepsOpen = !stepsOpen;
       foldSteps();
+      if (stepsOpen && earlierDown()) {
+        onRoom()();
+        fit();
+        foldSteps();
+      }
       // Opened: its first answer takes the focus (arrows move on through them).
       if (stepsOpen) steps.querySelector('.st-pop .st-b')?.focus({ preventScroll: true });
       return;
@@ -4376,6 +4381,21 @@ export function createRail(
     return [...g.querySelectorAll('[data-pg-kind="options"] > li[data-pgh]')].some(
       (li) => all?.tab == null || (li.dataset.grp ?? OTHER) === all.tab,
     );
+  }
+  /**
+   * The open "earlier answers" list running past the rail on a phone, the plan in front under its
+   * full figure: the figure steps down as for a plan short of room (planDown), so every answer the
+   * list holds shows whole. True when it stepped down (the rail's room moves with it).
+   */
+  function earlierDown() {
+    const open = steps.querySelector('.st-pop:not([hidden])');
+    const front = body.querySelector('.rg[data-slot="complete"]:not([hidden], .leaving)');
+    if (!phone.matches || !open || !front || planKey != null) return false;
+    if (open.getBoundingClientRect().bottom <= root.getBoundingClientRect().bottom + 0.5)
+      return false;
+    planKey = front.dataset.key;
+    document.documentElement.classList.add('vb-plan-more');
+    return true;
   }
   /** The list in front, fitted, takes the thin strip if it is short of room. */
   function listDown(front) {

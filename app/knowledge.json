@@ -960,7 +960,7 @@
         "bottleneck",
         "why is it this fast"
       ],
-      "short": "Writing speed is limited by whichever is slowest: reading memory, computing, system RAM, or links between chips.",
+      "short": "Writing speed is limited by whichever is slowest: reading memory, computing, or the links between chips. Part of a model in system RAM slows it too.",
       "detail": "For one person on one machine it is almost always memory bandwidth. With many people at once, computing can become the limit; with part of the model in system RAM, the RAM is.",
       "technical": "This demo's step time = max(memory read time, compute time) + system-RAM time + link time (+ an engine's fixed MoE cost); the largest part is the binding limit. Compute uses 2 × active parameters FLOPs per token against the vendor's dense FP16/BF16 rate.",
       "related": ["memory_bandwidth", "make_faster", "tokens_per_second", "system_ram_offload"],
@@ -984,7 +984,7 @@
         "faster",
         "how can I get more tokens per second"
       ],
-      "short": "To write faster, read fewer bytes per word or read them faster: a smaller version, a shorter context, a smaller cache, or a machine with more bandwidth.",
+      "short": "To write faster, read fewer bytes per word or read them faster: a smaller version, a shorter context and cache, or a machine with more bandwidth.",
       "detail": "A 4-bit version reads half the bytes of an 8-bit one. Keeping everything in graphics memory avoids slow RAM. An 8-bit cache helps long conversations. Speculative decoding can write several tokens per step when the model supports it.",
       "technical": "tok/s ≈ efficiency × bandwidth ÷ bytes per token, so the levers are bytes (bits per weight, KV precision and tokens held, active parameters) and bandwidth (machine, all-in-VRAM placement); speculative decoding amortises one step over several accepted tokens.",
       "related": [

@@ -41,7 +41,14 @@ import {
 import { RIGHT_BOTTOM, RIGHT_TOP, sectionHeight } from './metrics.js';
 import catalog from './catalog.json' with { type: 'json' };
 import { entryOf, explainCriteria, stepTopics } from './knowledge.js';
-import { MAX_RESULT_NUMBERS, MAX_WORDS, echoes, numbersIn, voiceOf, wordCount } from './speech.js';
+import {
+  MAX_LIST_ITEMS,
+  MAX_RESULT_NUMBERS,
+  capFaults,
+  echoes,
+  numbersIn,
+  voiceOf,
+} from './speech.js';
 import { modeOf } from './mode.js';
 import { narrowNext, narrowSay, narrowView, narrowsOffers } from './narrow.js';
 
@@ -358,10 +365,21 @@ export function viewModel(state) {
   // Simple mode (the rail's rows and one page, rail.js group.simple).
   const simple = detailOf(state) < 3;
   let narrowRows = null;
+  // A question asked always shows its options: a step whose simple view leaves its options to
+  // another step (the family under the needs path's suggestion, which some routes do not have) is
+  // drawn as the detailed view draws it when it is the one asked ("What model?") or nothing else
+  // is, never an empty screen under its question.
+  const k = memberOf(state);
+  const detailed = (slot) =>
+    slot.render(
+      makeContext(fullValues(state), Math.max(2, detailOf(state)), k, k, talkOf(state)),
+      renderHelpers(state, slot.id === state.focus),
+    );
   for (const id of order) {
     const slot = SLOT(id);
     if (!slot.relevant(c)) continue;
     let secs = slot.render(c, renderHelpers(state, id === state.focus));
+    if (!secs.length && id === state.focus) secs = detailed(slot);
     // Simple mode: a long list narrows instead of paging (narrow.js, S-1).
     const narrowed = simple
       ? narrowView(slot, secs, c, state.narrow, id === state.focus && c.values[id] != null)
@@ -374,6 +392,15 @@ export function viewModel(state) {
     push(secs);
     displayed.push(id);
     narrowRows ??= narrowed?.rows ?? null;
+  }
+  if (!displayed.length && open.length && !state.inspect && !state.compare) {
+    for (const slot of open) {
+      const secs = detailed(slot);
+      if (!secs.length) continue;
+      push(secs);
+      displayed.push(slot.id);
+      break;
+    }
   }
   if (!open.length && !state.focus && !state.inspect && !state.compare) push(completeView(c));
   if (!c.mixPending) push(members);
@@ -906,6 +933,16 @@ function conceptView(concept, state, request) {
   };
 }
 
+/** Whether words speak of how much detail is given ("more detail", "less jargon", "simpler"). */
+export function speaksOfDetail(text) {
+  const said = new Set(wordsOf(text));
+  return phrases
+    .say('conversation.detail_words')
+    .toLowerCase()
+    .split('|')
+    .some((w) => said.has(w.trim()));
+}
+
 export function resolveAnswers(state, answers, request, partial) {
   state = lens(state);
   const T = partial ? THRESHOLDS.partial : THRESHOLDS.final;
@@ -1324,7 +1361,9 @@ export function resolveAnswers(state, answers, request, partial) {
     // 6. A general detail request yields to a question about one specific option, fact or term,
     //    and to "go on" after being quiet (carry on talking, not "tell me more").
     const resumed = actions.some((a) => a.type === 'voice' && a.on);
-    if (!inspected && !compare && !fact && !resumed && !concept) {
+    //    Only words that speak of the detail level make it one (conversation.detailWords): "I want
+    //    the CPU model only" or "Well, what model?" are about the build, never "simpler" or "more".
+    if (!inspected && !compare && !fact && !resumed && !concept && speaksOfDetail(request.text)) {
       if (yes('intent_more_detail')) actions.push({ type: 'detail', delta: 1 });
       else if (yes('intent_less_detail')) actions.push({ type: 'detail', delta: -1 });
     }
@@ -1502,6 +1541,10 @@ export function parseAction(state, action) {
   if (verb === 'set') {
     const slot = SLOT(slotId);
     const opt = findOption(slot, context({ ...state, dep: member ?? memberOf(state) }), raw);
+    // A way on that opens another step ("Another computer": the machine step) does what its card
+    // does, said or tapped; one that answers its own step is set as any answer.
+    if (opt?.transient && typeof opt.go === 'string' && !opt.go.startsWith(`set:${slotId}:`))
+      return parseAction(state, opt.go);
     return [...into, { type: 'set', slot: slotId, value: opt ? opt.value : raw }, ...held()];
   }
   if (verb === 'clear') return [...into, { type: 'clear', slot: slotId }, ...held()];
@@ -2335,15 +2378,18 @@ export const momentOf = (state, turn) => ({
  * what is now in front.
  */
 export function narrate(prev, next, events, { turn = 0, heard = true } = {}) {
-  return phrases.within(momentOf(prev, turn), () => replyOf(prev, next, events, heard));
+  return replying(momentOf(prev, turn), () => replyOf(prev, next, events, heard));
 }
+
+/** `fn`'s reply worded for the turn `at`, a list naming at most MAX_LIST_ITEMS items. */
+const replying = (at, fn) => phrases.within(at, () => phrases.replying(MAX_LIST_ITEMS, fn));
 
 /**
  * What a panel brought in front with no turn (its Next or Back link) says: its own question, as
  * narrate's { text, voice }.
  */
 export function questionOf(state, slot, { turn = 0 } = {}) {
-  return phrases.within(momentOf(state, turn), () => {
+  return replying(momentOf(state, turn), () => {
     const ask = () => (SLOT(slot) ? askOf(SLOT(slot), context(state)) : '');
     const parts = [
       { role: 'question', text: ask(), voice: () => phrases.voiced(ask), multi: multiOf(slot) },
@@ -2358,7 +2404,7 @@ export function questionOf(state, slot, { turn = 0 } = {}) {
  * build before, `to` after.
  */
 export function historyReply(from, to, { redo = false, turn = 0 } = {}) {
-  return phrases.within(momentOf(to, turn), () => {
+  return replying(momentOf(to, turn), () => {
     const a = context(from);
     const b = context(to);
     // Undo names what `from` had and `to` lacks; Redo what `to` has that `from` lacked.
@@ -2424,8 +2470,8 @@ function legOf(slot, c) {
 }
 
 /**
- * The finished plan in one line for the voice: a summary of its own kind (N-1), in at most
- * MAX_WORDS words and MAX_RESULT_NUMBERS numbers. An app plan says its price, whether chats train
+ * The finished plan in one line for the voice: a summary of its own kind (N-1), within the voice's
+ * caps (speech.js capFaults) and MAX_RESULT_NUMBERS numbers. An app plan says its price, whether chats train
  * its models and its limits; an API its cost at your use and its score; a hosted model its cost at
  * your use and its speed; a rented GPU its hourly and monthly price and its speed; a server to buy
  * or your own server its speed each with every session busy and its price; a machine of yours its
@@ -2571,7 +2617,7 @@ function resultOf(c) {
   }
   return wordings
     .map(([w, ...rest]) => `${w}: ${rest.filter(Boolean).join('; ')}.`)
-    .filter((l) => wordCount(l) <= MAX_WORDS && numbersIn(l) <= MAX_RESULT_NUMBERS)
+    .filter((l) => !capFaults(l).length && numbersIn(l) <= MAX_RESULT_NUMBERS)
     .join('\n');
 }
 
@@ -2592,11 +2638,13 @@ function replyOf(prev, next, events, heard = true) {
     if (text) parts.push({ role, text, voice: said, ...own });
   };
   // A concept explained is said in plain words whatever the screen's level: its spoken wording
-  // (voice.explain.<id>), else its short text; asked why, the build's own reasons first.
+  // (voice.explain.<id>), else its short text; asked why, the build's own reasons first. The
+  // written reply keeps to the short text too: the Explain panel on screen shows the level's.
+  const plain = c.detail > 2 ? { ...c, detail: 2 } : c;
   const explainPart = (id, opts) =>
     put(
       'answer',
-      () => explainSay(id, c, opts),
+      () => explainSay(id, plain, opts),
       opts.why
         ? undefined
         : () =>
@@ -2814,7 +2862,9 @@ function replyOf(prev, next, events, heard = true) {
   for (const note of new Set(
     events.filter((e) => e.type === 'note' && !e.screen).map((e) => e.text),
   ))
-    put(selfNote.has(note) ? 'lead' : 'fact', () => note);
+    put(selfNote.has(note) ? 'lead' : 'fact', () => note, undefined, {
+      confirms: selfNote.has(note),
+    });
   say1('noted', () => put('lead', () => say('reply.noted')));
   say1('once', (e) => put('fact', () => onceSay(e.id, c)));
 

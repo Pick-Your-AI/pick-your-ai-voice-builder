@@ -46,14 +46,15 @@ const finish = (steps) => {
   return first && !context(s).candidate ? walk([...steps, first]) : { s, lines };
 };
 
-// Each route's plan, in the words of its kind.
+// Each route's plan, in the words of its kind, within the voice's caps (speech.js): its price
+// first, then what else fits.
 const KINDS = {
-  // A free plan whose sourced limits cover the use can lead (D-2): "no fee", and its "unlimited".
-  app: [/a month|\bno fee\b/, /train its models/, /limits?\b|unlimited/],
-  api: [/a month at your use/, /scores|reports|no .*score/],
+  // A free plan whose sourced limits cover the use can lead (D-2): "no fee".
+  app: [/a month|\bno fee\b/, /train its models/],
+  api: [/a month at your use/],
   hosted: [/ on /, /a month at your use/, /tokens a second/],
-  rent: [/an hour/, /a month at your hours/, /tokens a second/],
-  colo: [/up front/, /every session busy/],
+  rent: [/a month at your hours/, /tokens a second/],
+  colo: [/up front/],
 };
 const said = new Set();
 for (const [route, words] of Object.entries(KINDS))
