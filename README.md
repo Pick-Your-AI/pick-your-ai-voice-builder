@@ -21,11 +21,12 @@
 [![CI](https://github.com/Pick-Your-AI/pick-your-ai-voice-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/Pick-Your-AI/pick-your-ai-voice-builder/actions/workflows/ci.yml)
 <!-- showcase:badges:end -->
 
+<!-- prettier-ignore-start -->
 <!-- showcase:tagline:start -->
 <!-- showcase:tagline:generated sha256=ac845c1915613234899259f987330f1010e79b88d7f84c6015923ef6a829ee33 -->
-
 **Build and compare AI stacks by voice or click across apps, APIs, hosted models, and hardware for Pick Your AI.**
 <!-- showcase:tagline:end -->
+<!-- prettier-ignore-end -->
 
 </div>
 
