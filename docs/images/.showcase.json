@@ -1,0 +1,134 @@
+{
+ "evidence": {
+  "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+  "inputs": {
+   "description": "Voice builder for Pick Your AI: a local, voice-driven AI build picker that compares apps, APIs, hosted models, rented GPUs and local hardware.",
+   "icon_sha256": "88df0145c9d3d9f766f0d0dd2ff6214459796371f0dfeebd34b122a8aabfac20",
+   "language": "JavaScript",
+   "license": "MIT",
+   "override_sha256": "0451b8291bda4c807a27e32065dac8cd32e6a9f1719c5d6067471cb720660ff3",
+   "owner": "Pick-Your-AI",
+   "repo": "pick-your-ai-voice-builder",
+   "topics": [
+    "ai-stack",
+    "builder",
+    "llm",
+    "local-first",
+    "pick-your-ai",
+    "voice",
+    "voice-assistant"
+   ],
+   "type": "workspace",
+   "visibility": "public"
+  },
+  "missing": [
+   "generation:docs/images/banner.png",
+   "generation:docs/images/card.svg",
+   "staged:docs/images/banner.png",
+   "staged:docs/images/card.svg"
+  ],
+  "outputs": {
+   "README.md": {
+    "sha256": "2574853c0a4aa5487d75be65e780f2a949f628a9a6df0166ea4b4caba0a65fbe"
+   },
+   "docs/images/banner.png": {
+    "sha256": "091e3db843233a9acca1609aa730af0dfeb04af3522ec875fe6ba53f710abfd7"
+   },
+   "docs/images/card.svg": {
+    "sha256": "f452a5484830bb8a162209fc9a9560863d5012c485d4b7fb659fcdb63fc4180c"
+   }
+  },
+  "pending_jobs": false,
+  "scope": "recorded-outputs",
+  "version": 1
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 108630,
+   "chips": [
+    {
+     "box": [
+      520,
+      238.6,
+      144.9,
+      38
+     ],
+     "kind": "key",
+     "source": "override",
+     "text": "Contracts v1"
+    },
+    {
+     "box": [
+      676.9,
+      238.6,
+      117.1,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Node 22+"
+    },
+    {
+     "box": [
+      806.0,
+      238.6,
+      53.2,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "JS"
+    }
+   ],
+   "fingerprint": "b3cd7a0599f56d07ba954e764cff5647e6a63164ad9b845983e925bd8a519eb0",
+   "icon_source": "repo",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1481584837,
+   "scale": 2,
+   "sha256": "091e3db843233a9acca1609aa730af0dfeb04af3522ec875fe6ba53f710abfd7",
+   "staged_description": {
+    "live_description_sha256": "45bce6ba816a4e7ad5082d481df38a5e0c9f1f26d72d2ff5d0c8dad90019a495",
+    "sha256": "d0c451b899a7472a7f4e02c54ceafc3ab33667c63c3705f97148773170aab438",
+    "text": "Build and compare AI stacks by voice or click across apps, APIs, hosted models, and hardware for Pick Your AI."
+   }
+  },
+  "card.svg": {
+   "bytes": 23292,
+   "fingerprint": "b3cd7a0599f56d07ba954e764cff5647e6a63164ad9b845983e925bd8a519eb0",
+   "repository_id": 1481584837,
+   "sha256": "f452a5484830bb8a162209fc9a9560863d5012c485d4b7fb659fcdb63fc4180c",
+   "staged_description": {
+    "live_description_sha256": "45bce6ba816a4e7ad5082d481df38a5e0c9f1f26d72d2ff5d0c8dad90019a495",
+    "sha256": "d0c451b899a7472a7f4e02c54ceafc3ab33667c63c3705f97148773170aab438",
+    "text": "Build and compare AI stacks by voice or click across apps, APIs, hosted models, and hardware for Pick Your AI."
+   }
+  }
+ },
+ "provenance": {
+  "fingerprint": "0f08faf40238091af755d5ec4045ae94debab847c8d709485857575b15d8578d",
+  "first_run_at": "2026-12-18T02:14:28Z",
+  "last_changed_at": "2026-12-18T02:15:01Z",
+  "last_run_at": "2026-12-18T02:15:01Z",
+  "publisher": "CompleteTech LLC",
+  "run_count": 2,
+  "skill": "github-showcase-skill",
+  "skill_url": "https://github.com/CompleteTech-Skills/github-showcase-skill",
+  "skill_version": "1.0.0",
+  "standard": "ct-std-v1",
+  "surfaces": [
+   "README.md",
+   "docs/images/banner.png",
+   "docs/images/card.svg"
+  ],
+  "target": {
+   "id": "Pick-Your-AI/pick-your-ai-voice-builder",
+   "kind": "repo"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
