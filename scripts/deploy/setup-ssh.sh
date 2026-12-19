@@ -8,6 +8,7 @@ PORT="${PORT:-22}"
 
 umask 077
 mkdir -p ~/.ssh
+chmod 700 ~/.ssh
 printf '%s\n' "$SSH_KEY" | tr -d '\r' >~/.ssh/pyai_voicedemo_key
 printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' >~/.ssh/pyai_voicedemo_known_hosts
 cat >>~/.ssh/config <<EOF
@@ -24,6 +25,9 @@ Host pyai-voicedemo
   ConnectTimeout 20
   ServerAliveInterval 15
   ServerAliveCountMax 4
+  ControlMaster auto
+  ControlPath ~/.ssh/pyai-voicedemo-%C
+  ControlPersist 600
 EOF
 chmod 600 ~/.ssh/config
 

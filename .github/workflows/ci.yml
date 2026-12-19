@@ -33,6 +33,7 @@ jobs:
       # Offline: no keys, no network, no paid services.
       - run: npm run check
       - run: npm run check:worker
+      - run: npm run check:deploy
       # Opt-in recording in headless Chrome (preinstalled on the runner): no /api/trace before consent.
       - name: Recording consent browser check
         run: |
