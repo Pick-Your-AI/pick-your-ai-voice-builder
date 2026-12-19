@@ -147,7 +147,7 @@ jobs:
           cache: npm
           cache-dependency-path: worker/package-lock.json
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
       - name: Deploy Worker via cf CLI
         # The Cloudflare account is `accountId` in worker/cloudflare.config.ts. CLOUDFLARE_ACCOUNT_ID
