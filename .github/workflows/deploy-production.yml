@@ -105,20 +105,30 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          ACTIVATE_OUTCOME: ${{ steps.activate.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           {
             echo "### Voice Demo static deploy"
             echo "- Commit: \`$SHA\`"
             echo "- URL: $PRODUCTION_URL"
-            echo "- Activate: ${{ steps.activate.outcome }} · Verify: ${{ steps.verify.outcome }}"
-            echo '```'
-            ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh 2>&1 || true
-            echo '```'
+            echo "- Activate: $ACTIVATE_OUTCOME · Verify: $VERIFY_OUTCOME"
+            if [ "$JOB_STATUS" = "success" ]; then
+              echo '```'
+              ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh 2>&1 || true
+              echo '```'
+            else
+              echo "- Host status: skipped (job status: $JOB_STATUS)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove SSH key
         if: always()
-        run: rm -f ~/.ssh/pyai_voicedemo_key
+        run: |
+          ssh -O exit pyai-voicedemo 2>/dev/null || true
+          rm -f ~/.ssh/pyai_voicedemo_key ~/.ssh/pyai-voicedemo-*
 
   deploy-worker:
     name: deploy API worker (Cloudflare)
@@ -250,4 +260,6 @@ jobs:
 
       - name: Remove SSH key
         if: always()
-        run: rm -f ~/.ssh/pyai_voicedemo_key
+        run: |
+          ssh -O exit pyai-voicedemo 2>/dev/null || true
+          rm -f ~/.ssh/pyai_voicedemo_key ~/.ssh/pyai-voicedemo-*
