@@ -1,0 +1,145 @@
+{
+ "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+ "evidence": {
+  "config_sha256": "300b5450ece5975a6c6b35a7550fd3e8921fad5cd5d31a727fdd69af2f4db4e1",
+  "inputs": {
+   "description": "Build and compare AI stacks by voice or click across apps, APIs, hosted models, and hardware for Pick Your AI.",
+   "icon_sha256": "88df0145c9d3d9f766f0d0dd2ff6214459796371f0dfeebd34b122a8aabfac20",
+   "language": "JavaScript",
+   "license": "MIT",
+   "override_sha256": "0451b8291bda4c807a27e32065dac8cd32e6a9f1719c5d6067471cb720660ff3",
+   "owner": "Pick-Your-AI",
+   "repo": "pick-your-ai-voice-builder",
+   "topics": [
+    "ai-stack",
+    "builder",
+    "javascript",
+    "llm",
+    "local-first",
+    "pick-your-ai",
+    "voice",
+    "voice-assistant",
+    "workspace"
+   ],
+   "type": "workspace",
+   "visibility": "public"
+  },
+  "missing": [],
+  "outputs": {
+   "README.md": {
+    "sha256": "11ed00ab2243480ae08f45b72d06ac099c01d90fcd59c6611fb5f4b432fceec9"
+   },
+   "docs/images/banner.png": {
+    "sha256": "091e3db843233a9acca1609aa730af0dfeb04af3522ec875fe6ba53f710abfd7"
+   },
+   "docs/images/card.svg": {
+    "sha256": "f452a5484830bb8a162209fc9a9560863d5012c485d4b7fb659fcdb63fc4180c"
+   }
+  },
+  "pending_jobs": false,
+  "scope": "recorded-outputs",
+  "version": 1
+ },
+ "fingerprint": "640a5ce6421f27da94c34ff44eaf599c8b5942baa1c40d59dfae0413398ee2cf",
+ "inputs": {
+  "description": "Build and compare AI stacks by voice or click across apps, APIs, hosted models, and hardware for Pick Your AI.",
+  "icon_sha256": "88df0145c9d3d9f766f0d0dd2ff6214459796371f0dfeebd34b122a8aabfac20",
+  "language": "JavaScript",
+  "license": "MIT",
+  "override_sha256": "0451b8291bda4c807a27e32065dac8cd32e6a9f1719c5d6067471cb720660ff3",
+  "owner": "Pick-Your-AI",
+  "repo": "pick-your-ai-voice-builder",
+  "topics": [
+   "ai-stack",
+   "builder",
+   "javascript",
+   "llm",
+   "local-first",
+   "pick-your-ai",
+   "voice",
+   "voice-assistant",
+   "workspace"
+  ],
+  "type": "workspace",
+  "visibility": "public"
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 108630,
+   "chips": [
+    {
+     "box": [
+      520,
+      238.6,
+      144.9,
+      38
+     ],
+     "kind": "key",
+     "source": "override",
+     "text": "Contracts v1"
+    },
+    {
+     "box": [
+      676.9,
+      238.6,
+      117.1,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Node 22+"
+    },
+    {
+     "box": [
+      806.0,
+      238.6,
+      53.2,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "JS"
+    }
+   ],
+   "fingerprint": "640a5ce6421f27da94c34ff44eaf599c8b5942baa1c40d59dfae0413398ee2cf",
+   "icon_source": "repo",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1481584837,
+   "scale": 2,
+   "sha256": "091e3db843233a9acca1609aa730af0dfeb04af3522ec875fe6ba53f710abfd7"
+  },
+  "card.svg": {
+   "bytes": 23292,
+   "fingerprint": "640a5ce6421f27da94c34ff44eaf599c8b5942baa1c40d59dfae0413398ee2cf",
+   "repository_id": 1481584837,
+   "sha256": "f452a5484830bb8a162209fc9a9560863d5012c485d4b7fb659fcdb63fc4180c"
+  }
+ },
+ "provenance": {
+  "fingerprint": "640a5ce6421f27da94c34ff44eaf599c8b5942baa1c40d59dfae0413398ee2cf",
+  "first_run_at": "2026-12-18T20:19:51Z",
+  "last_changed_at": "2026-12-18T20:23:22Z",
+  "last_run_at": "2026-12-18T20:23:22Z",
+  "publisher": "CompleteTech LLC",
+  "run_count": 6,
+  "skill": "github-showcase-skill",
+  "skill_url": "https://github.com/CompleteTech-Skills/github-showcase-skill",
+  "skill_version": "1.0.0",
+  "standard": "ct-std-v1",
+  "surfaces": [
+   "README.md",
+   "docs/images/banner.png",
+   "docs/images/card.svg"
+  ],
+  "target": {
+   "id": "Pick-Your-AI/pick-your-ai-voice-builder",
+   "kind": "repo"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
