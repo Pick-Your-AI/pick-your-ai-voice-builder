@@ -47,41 +47,6 @@ if (!checks.length) {
   process.exit(1);
 }
 
-if (jobs === 1) {
-  const failed = [];
-  for (const name of checks) {
-    console.log(`\n── ${name}`);
-    const result = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [join(APP, name)], { stdio: 'inherit' });
-      let settled = false;
-      const done = (outcome) => {
-        if (!settled) {
-          settled = true;
-          resolve(outcome);
-        }
-      };
-      const forward = (sig) => {
-        if (!child.killed) child.kill(sig);
-      };
-      process.once('SIGINT', () => forward('SIGINT'));
-      process.once('SIGTERM', () => forward('SIGTERM'));
-      child.on('error', (err) => done({ status: 1, signal: null, err }));
-      child.on('close', (status, signal) => done({ status, signal }));
-    });
-    if (result.status !== 0) {
-      failed.push(`${name} (${result.signal ?? `exit ${result.status}`})`);
-    }
-  }
-  if (failed.length) {
-    console.error(
-      `\n${failed.length} of ${checks.length} checks failed:\n  - ${failed.join('\n  - ')}`,
-    );
-    process.exit(1);
-  }
-  console.log(`\nAll ${checks.length} checks passed.`);
-  process.exit(0);
-}
-
 const workerCount = Math.min(jobs, checks.length);
 const results = new Array(checks.length);
 const activeChildren = new Set();
