@@ -18,6 +18,33 @@ AddType image/svg+xml .svg
   # cPanel/AutoSSL domain validation and cgi-bin are never redirected or rewritten.
   RewriteRule ^(\.well-known|cgi-bin)(/|$) - [L]
 
+  # Origin lock matching the apex pickyour.ai Cloudflare edge policy: allow only Cloudflare edge
+  # peers via CONN_REMOTE_ADDR while keeping .well-known and cgi-bin (above) reachable for AutoSSL.
+  # Ranges: https://www.cloudflare.com/ips/ (update here if Cloudflare adds a range).
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '173.245.48.0/20')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '103.21.244.0/22')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '103.22.200.0/22')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '103.31.4.0/22')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '141.101.64.0/18')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '108.162.192.0/18')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '190.93.240.0/20')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '188.114.96.0/20')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '197.234.240.0/22')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '198.41.128.0/17')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '162.158.0.0/15')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '104.16.0.0/13')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '104.24.0.0/14')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '172.64.0.0/13')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '131.0.72.0/22')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2400:cb00::/32')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2606:4700::/32')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2803:f800::/32')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2405:b500::/32')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2405:8100::/32')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2a06:98c0::/29')"
+  RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '2c0f:f248::/32')"
+  RewriteRule ^ - [F]
+
   # Block other dotfiles (e.g. .htaccess, .git, .env) outright.
   RewriteRule (^|/)\. - [F,L]
 

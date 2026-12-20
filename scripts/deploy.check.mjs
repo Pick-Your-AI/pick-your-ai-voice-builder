@@ -22,6 +22,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SETUP_SSH = join(ROOT, 'scripts/deploy/setup-ssh.sh');
 const REMOTE_RELEASE = join(ROOT, 'scripts/deploy/remote-release.sh');
 const VERIFY_LIVE = join(ROOT, 'scripts/deploy/verify-live.sh');
+const DEPLOY_HTACCESS = join(ROOT, 'deploy/.htaccess');
 const DEPLOY_YML = join(ROOT, '.github/workflows/deploy-production.yml');
 const PULLFROG_YML = join(ROOT, '.github/workflows/pullfrog.yml');
 const WORKFLOWS_DIR = join(ROOT, '.github/workflows');
@@ -474,7 +475,113 @@ for (const file of workflowFiles) {
   }
 }
 
+// 5. deploy/.htaccess matches the apex pickyour.ai Cloudflare origin lock and preserves headers.
+const CLOUDFLARE_ORIGIN_LOCK_CIDRS = [
+  '173.245.48.0/20',
+  '103.21.244.0/22',
+  '103.22.200.0/22',
+  '103.31.4.0/22',
+  '141.101.64.0/18',
+  '108.162.192.0/18',
+  '190.93.240.0/20',
+  '188.114.96.0/20',
+  '197.234.240.0/22',
+  '198.41.128.0/17',
+  '162.158.0.0/15',
+  '104.16.0.0/13',
+  '104.24.0.0/14',
+  '172.64.0.0/13',
+  '131.0.72.0/22',
+  '2400:cb00::/32',
+  '2606:4700::/32',
+  '2803:f800::/32',
+  '2405:b500::/32',
+  '2405:8100::/32',
+  '2a06:98c0::/29',
+  '2c0f:f248::/32',
+];
+
+const htaccess = readFileSync(DEPLOY_HTACCESS, 'utf8');
+assert.match(htaccess, /https:\/\/www\.cloudflare\.com\/ips\//);
+assert.match(htaccess, /^Options\s+-Indexes\s+-MultiViews$/m);
+
+const rewriteBlocks = htaccess.match(/<IfModule mod_rewrite\.c>([\s\S]*?)<\/IfModule>/g);
+assert.equal(
+  rewriteBlocks?.length,
+  1,
+  'deploy/.htaccess must define exactly one <IfModule mod_rewrite.c> block',
+);
+const rewriteBlockMatch = htaccess.match(/<IfModule mod_rewrite\.c>([\s\S]*?)<\/IfModule>/);
+const rewriteDirectives = rewriteBlockMatch[1]
+  .split(/\r?\n/)
+  .map((line) => line.trim())
+  .filter((line) => line !== '' && !line.startsWith('#'));
+
+assert.equal(
+  rewriteDirectives[0],
+  'RewriteEngine On',
+  'deploy/.htaccess must enable mod_rewrite first',
+);
+assert.equal(rewriteDirectives[1], 'RewriteBase /', 'deploy/.htaccess must keep RewriteBase /');
+
+const wellKnownIdx = rewriteDirectives.indexOf('RewriteRule ^(\\.well-known|cgi-bin)(/|$) - [L]');
+assert.equal(
+  wellKnownIdx,
+  2,
+  'deploy/.htaccess must preserve .well-known and cgi-bin passthrough before the origin lock',
+);
+
+const expectedOriginLockLines = [
+  ...CLOUDFLARE_ORIGIN_LOCK_CIDRS.map(
+    (cidr) => `RewriteCond expr "!(%{CONN_REMOTE_ADDR} -ipmatch '${cidr}')"`,
+  ),
+  'RewriteRule ^ - [F]',
+];
+const originLockStart = rewriteDirectives.indexOf(expectedOriginLockLines[0]);
+assert.equal(
+  originLockStart,
+  wellKnownIdx + 1,
+  'Cloudflare CONN_REMOTE_ADDR origin lock must immediately follow .well-known/cgi-bin passthrough with no intervening RewriteCond',
+);
+assert.deepEqual(
+  rewriteDirectives.slice(originLockStart, originLockStart + expectedOriginLockLines.length),
+  expectedOriginLockLines,
+  'deploy/.htaccess origin lock must match all 15 IPv4 + 7 IPv6 Cloudflare CIDRs contiguously',
+);
+assert.doesNotMatch(
+  htaccess,
+  /CONN_REMOTE_ADDR[^\n]*\[[^\]]*\bOR\b/i,
+  'origin lock RewriteCond lines must stay AND-chained without [OR]',
+);
+
+const originLockEnd = originLockStart + expectedOriginLockLines.length - 1;
+const dotfileIdx = rewriteDirectives.indexOf('RewriteRule (^|/)\\. - [F,L]');
+const canonicalIdx = rewriteDirectives.indexOf(
+  'RewriteCond %{HTTP_HOST} ^www\\.voicedemo\\.pickyour\\.ai$ [NC]',
+);
+const httpsIdx = rewriteDirectives.indexOf('RewriteCond %{HTTPS} !=on');
+const brIdx = rewriteDirectives.indexOf('RewriteCond %{HTTP:Accept-Encoding} \\bbr\\b');
+
+assert.ok(dotfileIdx > originLockEnd, 'dotfile block must remain intact after the origin lock');
+assert.ok(canonicalIdx > dotfileIdx, 'canonical host redirect must appear after the origin lock');
+assert.ok(httpsIdx > canonicalIdx, 'HTTPS redirect must appear after canonical host redirect');
+assert.ok(brIdx > httpsIdx, 'precompressed asset rules must appear after HTTPS redirect');
+
+for (const headerPattern of [
+  /Header always set Content-Security-Policy\b/,
+  /Header always set X-Content-Type-Options "nosniff"/,
+  /Header always set X-Frame-Options "DENY"/,
+  /Header always set Referrer-Policy "strict-origin-when-cross-origin"/,
+  /Header always set Permissions-Policy\b/,
+  /Header always set Cross-Origin-Opener-Policy "same-origin"/,
+  /Header always set Cross-Origin-Resource-Policy "same-origin"/,
+  /Header always set Strict-Transport-Security "max-age=31536000"/,
+  /Header unset X-Powered-By/,
+]) {
+  assert.match(htaccess, headerPattern, `deploy/.htaccess must keep ${headerPattern}`);
+}
+
 console.log(
   'deploy: SSH multiplexing, shared host lock ordering, lock-free status, failure-safe Summary, ' +
-    `and ${workflowFiles.length} workflow SHA pin checks passed`,
+    `origin lock (${CLOUDFLARE_ORIGIN_LOCK_CIDRS.length} CIDRs), and ${workflowFiles.length} workflow SHA pin checks passed`,
 );
