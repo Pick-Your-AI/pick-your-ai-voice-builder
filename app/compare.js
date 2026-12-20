@@ -217,15 +217,23 @@ export function breakEvenWords(be, cand, refTitle, other = null) {
   const apiName = other
     ? `${refTitle} (a different model${other.name ? `, not ${other.name}` : ''})`
     : refTitle;
-  const verb = be.within === false ? 'would break even' : 'breaks even';
-  let s = `${who} ${verb} with ${apiName} at about ${reqText(r)} requests a day.`;
+  // The chart shades the full colocation range. The first crossing assumes its lowest rate.
+  const ranged = be.low != null && be.high != null && be.low < be.high;
+  const low = reqText(ranged ? be.low : r);
+  const high = ranged ? reqText(be.high) : low;
+  const threshold = low === high ? low : `${low} to ${high}`;
+  const beyondCapacity = ranged ? exceedsCapacity(be.high, cap) : be.within === false;
+  const verb = beyondCapacity ? 'would break even' : 'breaks even';
+  let s = `${who} ${verb} with ${apiName} at about ${threshold} requests a day.`;
   if (cap != null) s += ` This option serves up to about ${reqText(cap)} a day.`;
   if (be.stated != null) {
+    const at = (n) => Math.abs(be.stated - n) <= Number.EPSILON * n;
     // The fixed cost only covers one configuration. Above capacity we have no comparable price.
     if (exceedsCapacity(be.stated, cap))
       s += ` Your workload of ${reqText(be.stated)} requests a day exceeds that capacity.`;
-    else if (Math.abs(be.stated - r) <= Number.EPSILON * r)
-      s += ' At your request rate, both options cost the same.';
+    else if (ranged && (be.stated > be.low || at(be.low)) && (be.stated < be.high || at(be.high)))
+      s += ` At ${reqText(be.stated)} requests a day, which costs less depends on the colocation rate.`;
+    else if (at(r)) s += ' At your request rate, both options cost the same.';
     else
       s += ` At your ${reqText(be.stated)} a day, ${be.statedBeats ? who.toLowerCase() : 'the API'} is cheaper.`;
   }
