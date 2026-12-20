@@ -2059,6 +2059,10 @@ export function outputTokensPerMonth({ requestsPerDay, outputTokens, days = DAYS
   return mul(finite(requestsPerDay), finite(outputTokens), finite(days));
 }
 
+// Converting between monthly tokens and daily requests can round an exact fit just past the limit.
+export const exceedsCapacity = (demand, capacity) =>
+  demand != null && capacity != null && demand - capacity > Number.EPSILON * capacity;
+
 /**
  * Cost of one request at list rates: input (uncached and cached at their rates) plus output,
  * unrounded (a cent-rounded line would hide sub-cent requests). null when a rate or the request
@@ -2316,7 +2320,7 @@ export function costPerMtok(x = {}) {
         : `${basis}, at your requests`,
     atFullUse: capacity ? (monthly == null ? null : (monthly / capacity) * 1e6) : null,
     utilisation: demand != null && capacity ? Math.min(1, demand / capacity) : null,
-    overCapacity: demand != null && capacity != null && demand > capacity,
+    overCapacity: exceedsCapacity(demand, capacity),
     monthly,
     tokensPerMonth: served,
     capacityTokensPerMonth: capacity,
@@ -2353,8 +2357,7 @@ export function breakEven({
   ].filter(Boolean);
   const at = (f) => (f == null || per == null || per <= 0 ? null : f / (days * per));
   const r = at(fixed);
-  // A division can put an exact break-even just beyond capacity by one rounding step.
-  const fits = (q) => cap == null || q - cap <= Number.EPSILON * cap;
+  const fits = (q) => !exceedsCapacity(q, cap);
   const out = {
     requestsPerDay: r,
     low: at(finite(fixedLow)),

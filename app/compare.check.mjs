@@ -32,6 +32,8 @@ check('compare: distinguish price ties and workloads beyond capacity from cheape
   };
   assert.match(caption(90), /the API is cheaper/);
   assert.match(caption(150), /renting is cheaper/);
+  assert.match(caption(100, 99.99999999999999), /cost the same/);
+  assert.match(caption(100, 99.99), /exceeds/);
   const tie = caption(100, 100);
   assert.match(tie, /cost the same/);
   assert.doesNotMatch(tie, /cheaper|beats/);
@@ -50,6 +52,27 @@ check('compare: distinguish price ties and workloads beyond capacity from cheape
     const over = caption(200, cap);
     assert.match(over, /200 requests a day exceeds/);
     assert.doesNotMatch(over, /cheaper|beats/);
+  }
+});
+
+check('compare: the capacity warning agrees with the chart at an exact daily limit', () => {
+  // 32.12 tokens/s for 20 h a month at 256 tokens per request serves exactly 297 a day.
+  const cand = { kind: 'rental', hourly: { amount: 1 }, throughput: { tokensPerSecond: 32.12 } };
+  const reference = {
+    kind: 'endpoint',
+    facts: [
+      { key: 'inputRate', value: 1 },
+      { key: 'outputRate', value: 10 },
+    ],
+  };
+  for (const requestsPerDay of [296, 297, 298]) {
+    const { breakEven: be, perMtok } = economicsFor(cand, {
+      reference,
+      scenario: { requestsPerDay, hoursPerMonth: 20, inputTokens: 1000, outputTokens: 256 },
+    });
+    const words = breakEvenWords(be, cand, 'Example API');
+    assert.equal(words.includes('exceeds'), requestsPerDay > 297, words);
+    assert.equal(perMtok.overCapacity, requestsPerDay > 297);
   }
 });
 

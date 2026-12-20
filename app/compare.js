@@ -29,7 +29,7 @@ import { iconSvg } from './icons.js';
 import { pageInto, unpage } from './pager.js';
 import { CURRENCIES, formatRate, regionGroups, resolvePrice } from './electricity.js';
 import { makeContext } from './domain.js';
-import { economicsFor, priceGapWords } from './offers.js';
+import { economicsFor, exceedsCapacity, priceGapWords } from './offers.js';
 import addOptions from './compare.json' with { type: 'json' };
 import { measuredHtml, measuredNear, mixGauge, ttftText } from './gauge.js';
 import { usableGb } from './verdict.js';
@@ -222,7 +222,7 @@ export function breakEvenWords(be, cand, refTitle, other = null) {
   if (cap != null) s += ` This option serves up to about ${reqText(cap)} a day.`;
   if (be.stated != null) {
     // The fixed cost only covers one configuration. Above capacity we have no comparable price.
-    if (cap != null && be.stated > cap)
+    if (exceedsCapacity(be.stated, cap))
       s += ` Your workload of ${reqText(be.stated)} requests a day exceeds that capacity.`;
     else if (Math.abs(be.stated - r) <= Number.EPSILON * r)
       s += ' At your request rate, both options cost the same.';
