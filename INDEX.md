@@ -2,7 +2,7 @@
 
 Repository-local index mapping where domain terms, schemas, rules, runtime code, deployment infrastructure, and documentation live on `main`.
 
-> **State note:** Earlier vocabulary extraction notes (`Knowledge-Base#5#issuecomment-7499807866`) reflected a 3-file placeholder repository prior to the prototype import (`#3`) and deployment wiring (`#6`). `main` now includes vendored research contracts (`contracts/v1/`), architecture and calibration docs (`docs/`), the static prototype and 24 offline check suites (`app/`), the Cloudflare Worker API proxy (`worker/`), Apache origin configuration (`deploy/`), build/verification scripts (`scripts/`), and CI/CD workflows (`.github/workflows/`).
+> **State note:** Earlier vocabulary extraction notes (`Knowledge-Base#5#issuecomment-7499807866`) reflected a 3-file placeholder repository prior to the prototype import (`#3`) and deployment wiring (`#6`). `main` now includes vendored research contracts (`contracts/v1/`), architecture and calibration docs (`docs/`), the static prototype and offline check suites (`app/`), the Cloudflare Worker API proxy (`worker/`), Apache origin configuration (`deploy/`), build/verification scripts (`scripts/`), and CI/CD workflows (`.github/workflows/`).
 
 ## 1. Governance, Vocabulary & Entry Points
 
@@ -75,6 +75,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | [docs/diagrams/](docs/diagrams/)                                   | Editable sources of the three diagrams (live text); `scripts/diagrams.py` builds `docs/*.svg` from them with the text outlined                      |
 | [docs/system-architecture.svg](docs/system-architecture.svg)       | System boundary and data-flow diagram (built from `docs/diagrams/`)                                                                                 |
 | [docs/turn-pipeline.svg](docs/turn-pipeline.svg)                   | Single-turn speech-to-answer pipeline diagram (built from `docs/diagrams/`)                                                                         |
+| [docs/images/](docs/images/)                                       | Showcase banner, card SVG, and `.showcase.json` metadata                                                                                            |
 
 ## 4. Hosted API Proxy & Origin Config (`worker/`, `deploy/`)
 
@@ -93,10 +94,20 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 
 | Path                                                                 | Contents                                                                                                                       |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [scripts/check.mjs](scripts/check.mjs)                               | Offline test runner executing all 24 `app/*.check.mjs` verification suites                                                     |
+| [scripts/check.mjs](scripts/check.mjs)                               | Offline test runner executing all `app/*.check.mjs` verification suites                                                        |
 | [scripts/contracts.mjs](scripts/contracts.mjs)                       | Contract provenance checker (`verify [--upstream]`) and upstream vendorer (`update [--ref]`)                                   |
 | [scripts/worker.check.mjs](scripts/worker.check.mjs)                 | Offline Cloudflare Worker proxy and RS256 Access JWT verification suite                                                        |
+| [scripts/deploy.check.mjs](scripts/deploy.check.mjs)                 | Offline deployment script and release-wiring verification suite                                                                |
 | [scripts/build-dist.mjs](scripts/build-dist.mjs)                     | Static `dist/` bundler (copies public `app/` browser assets, `contracts/v1/baseline/`, `deploy/.htaccess`, and `version.json`) |
+| [scripts/consistency.mjs](scripts/consistency.mjs)                   | Cross-file catalog, schema, and offer consistency checker                                                                      |
+| [scripts/flow-check.mjs](scripts/flow-check.mjs)                     | Headless UI conversation-flow verification script                                                                              |
+| [scripts/perf.mjs](scripts/perf.mjs)                                 | Local latency and rendering performance benchmark harness                                                                      |
+| [scripts/rail-counts.mjs](scripts/rail-counts.mjs)                   | Rail slot-count audit helper                                                                                                   |
+| [scripts/recording.browser.mjs](scripts/recording.browser.mjs)       | Headless Chrome opt-in recording verification (no `/api/trace` before consent)                                                 |
+| [scripts/refs-check.mjs](scripts/refs-check.mjs)                     | Reference-link and citation audit helper                                                                                       |
+| [scripts/tour-check.mjs](scripts/tour-check.mjs)                     | Headless scripted-tour verification script                                                                                     |
+| [scripts/ui-lib.mjs](scripts/ui-lib.mjs)                             | Shared headless browser helpers for UI walk/flow/tour checks                                                                   |
+| [scripts/ui-walk.mjs](scripts/ui-walk.mjs)                           | Headless UI visual and layout walk script                                                                                      |
 | [scripts/hub-stats.py](scripts/hub-stats.py)                         | DuckDB HTTP-range query against `cfahlgren1/hub-stats` parquet snapshots                                                       |
 | [scripts/diagrams.py](scripts/diagrams.py)                           | Builds `docs/*.svg` from `docs/diagrams/`, outlining text in the brand kit fonts (`--check` reports stale files)               |
 | [scripts/deploy/setup-ssh.sh](scripts/deploy/setup-ssh.sh)           | CI SSH key and pinned `known_hosts` setup for GoDaddy releases                                                                 |
@@ -108,8 +119,10 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | Path                                                                               | Contents                                                                                                                                             |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml)                               | Required PR/main CI (`lint`, `format:check`, `contracts:verify -- --upstream`, `check`, `check:worker`, `build:dist`, `worker-build`, `ci-required`) |
+| [.github/workflows/brand-check.yml](.github/workflows/brand-check.yml)             | Brand-name and visual-identity check workflow                                                                                                        |
 | [.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml) | Production static GoDaddy + Cloudflare Worker deployment and manual SHA rollback                                                                     |
 | [.github/workflows/pullfrog.yml](.github/workflows/pullfrog.yml)                   | Pullfrog automated PR/issue review workflow                                                                                                          |
+| [.github/showcase.yml](.github/showcase.yml)                                       | Repository showcase metadata for Pick Your AI directory listings                                                                                     |
 | [package.json](package.json)                                                       | Root Node (`>=22`, ESM) scripts and `eslint`/`prettier` devDependencies                                                                              |
 | [.prettierrc.json](.prettierrc.json)                                               | Prettier formatting rules (`singleQuote`, `semi`, `trailingComma: all`, `printWidth: 100`)                                                           |
 | [.prettierignore](.prettierignore)                                                 | Prettier exclusions (`contracts/v1/`, `dist/`, lockfiles, `pullfrog.yml`, `worker/` artifacts)                                                       |
@@ -121,7 +134,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 
 ## 7. Frontend & Local Runtime Inventory (`app/`)
 
-> **Inventory note:** `app/` holds the browser application, domain data files, local proxy server, import scripts, and 24 offline test suites. (Documented here for vocabulary traceability; untouched on the governance branch to avoid conflicting with open PR `#8`.)
+> **Inventory note:** `app/` holds the browser application, domain data files, local proxy server, import scripts, and offline test suites. (Documented here for vocabulary traceability.)
 
 - **Decision & catalog data (`app/*.json`, `app/offers/*.json`):**
   - `app/schema.json` — declarative decision slots, rule-expression conditions, repeatable `deployments` group, `budget`, `hearing.keyterms`, and `conversation` policies.
@@ -134,5 +147,5 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 - **Core engine, contract bridge & runtime modules (`app/*.js`, `app/server.mjs`):**
   - `app/canonical.js` (evaluates `contracts/v1/baseline/core-ruleset.json`), `app/expressions.js`, `app/domain.js`, `app/engine.js`, `app/providers.js`, `app/estimator.js`, `app/capacity.js`, `app/load.js`, `app/group.js`, `app/hearing.js`, `app/offers.js`, `app/quality.js`, `app/rights.js`, `app/parts.js`, `app/measured.js`, `app/knowledge.js`, `app/template.js`, `app/stt.js`, `app/tts.js`, `app/tts-upstream.mjs`, `app/voice-locale.mjs`, `app/loudness.js`, `app/limiter-worklet.js`, `app/mic-worklet.js`, `app/server.mjs`, `app/eval.mjs`, `app/timings.mjs`, `app/app.js`, `app/index.html`, and visualization/UI modules (`bench.js`, `rail.js`, `orb.js`, `cloud.js`, `gauge.js`, `capacity-map.js`, `lab.js`, `datasheet.js`, `pareto.js`, `compare.js`, `candidate-view.js`, `tour.js`, `lifecycle.js`, `metrics.js`, `icons.js`, `electricity.js`, `epoch.js`, `hub-stats.js`, `live-prices.js`, `rail-words.js`, `theme-init.js`).
 - **Opt-in recording ([docs/PRIVACY.md](docs/PRIVACY.md)):** `app/recording-policy.js` (consent version, limits, retention, PII scrubber; shared by page, local server and Worker), `app/recording.js` + `app/recording.css` (the consent question and More → Recording and privacy), `app/recording-store.mjs` (local file store), `app/recording.check.mjs`, `scripts/recording.browser.mjs` (headless Chrome: no `/api/trace` before consent).
-- **Offline checks (`app/*.check.mjs`):** `npm run check` runs the app suites, including the voice locale, limiter and opt-in recording checks.
+- **Offline checks (`app/*.check.mjs`):** `npm run check` runs the app suites, including the voice locale, limiter, opt-in recording, `llms.txt` (`app/llms.check.mjs`), and vocabulary/index (`app/vocab.check.mjs`) checks.
 - **Gitignored private runtime paths:** `app/sessions/*.jsonl`, `app/dictionary.local.json`, and root `.env`.
