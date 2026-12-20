@@ -47,6 +47,7 @@
 //   track     a slider's track takes most of its row.
 //   pages     simple mode: a question takes one page (S-1): no "1 of n" past 1 and no More; a
 //             long list goes on by its "Other … (n)" card instead.
+//   plan      a short phone can page through the plan to its facts, warnings and data sheet.
 //   members   on a phone, More keeps the model controls reachable in Advanced mode.
 //   hover     every :hover rule of the page's stylesheets is inside @media (hover: hover): a tap
 //             leaves nothing lit (V-3). Read once per run.
@@ -153,6 +154,7 @@ const CHECKS = [
   'gauge',
   'track',
   'pages',
+  'plan',
   'members',
   'hover',
   'other',
@@ -2169,6 +2171,54 @@ async function tagHits(page) {
   return out;
 }
 
+// A short phone may have less room than the plan's primary rows and actions alone.
+// Check every page before clicking: a click can scroll a clipped control into view.
+async function shortPlan(page) {
+  const viewport = page.viewportSize();
+  const plan = page.locator('#rail .rg[data-slot="complete"]:not(.leaving)');
+  const rows = plan.locator('[data-pin], [data-warn], [data-export]');
+  const next = plan.locator('.pg-next:not([aria-disabled="true"])');
+  const failures = [];
+  for (const [width, height] of [
+    [320, 568],
+    [360, 640],
+  ]) {
+    const size = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await settle(page);
+    const first = await plan.innerText();
+    const missing = new Set(await rows.allTextContents());
+    if (!missing.size) failures.push(`${size} no plan facts to check`);
+    const guards = ['clip', 'cover', 'scroll', 'placeholder', 'type'];
+    let turns = 0;
+    for (;;) {
+      const issues = await page.evaluate(inPage, guards);
+      const clipped = await plan.evaluate(
+        (g) => g.parentElement.scrollHeight > g.parentElement.clientHeight + 1,
+      );
+      if (clipped) issues.push('plan is taller than its visible area');
+      for (const issue of issues) failures.push(`${size} page ${turns + 1} ${issue}`);
+      for (const text of await rows.filter({ visible: true }).allTextContents())
+        missing.delete(text);
+      if (issues.length || !(await next.isVisible())) break;
+      if (turns === 24) {
+        failures.push(`${size} could not reach the end of the plan`);
+        break;
+      }
+      await next.click();
+      turns++;
+    }
+    if (missing.size) failures.push(`${size} unreachable plan rows: ${[...missing].join(', ')}`);
+    const prev = plan.locator('.pg-prev');
+    for (let i = 0; i < turns; i++) await prev.click();
+    if ((await plan.innerText()) !== first)
+      failures.push(`${size} Previous did not return to the first page`);
+  }
+  await page.setViewportSize(viewport);
+  await settle(page);
+  return failures;
+}
+
 // A panel without an options list gets its pager during layout. Wait for the old controls
 // to leave after More, then check that the visitor can reach the model's user count.
 async function memberPages(page) {
@@ -2179,9 +2229,13 @@ async function memberPages(page) {
   const viewport = page.viewportSize();
   const more = panel.locator('.pg-all');
   const back = page.locator('.rail-link[data-lead="g-complete"]');
-  const width = 360;
   const failures = [];
-  for (const height of [640, 740]) {
+  for (const [width, height] of [
+    [320, 568],
+    [360, 568],
+    [360, 640],
+    [360, 740],
+  ]) {
     await page.setViewportSize({ width, height });
     await settle(page);
     const issues = await page.evaluate(inPage, ['clip', 'cover', 'scroll', 'placeholder']);
@@ -2357,14 +2411,13 @@ try {
                 );
             }
             if (route === PANELS_ROUTE && mode === 'simple') await panels(page, check, i + 10);
-            if (
-              route === PANELS_ROUTE &&
-              mode === 'advanced' &&
-              profile === 'mobile' &&
-              only.includes('members')
-            ) {
-              for (const f of await memberPages(page))
-                failures.push(`${where(i, 'Models on this machine')} ${f}`);
+            if (route === PANELS_ROUTE && mode === 'advanced' && profile === 'mobile') {
+              if (only.includes('plan'))
+                for (const f of await shortPlan(page))
+                  failures.push(`${where(i, 'Your plan')} ${f}`);
+              if (only.includes('members'))
+                for (const f of await memberPages(page))
+                  failures.push(`${where(i, 'Models on this machine')} ${f}`);
             }
             if (only.includes('onetap'))
               for (const f of await oneTap(page, profile))
