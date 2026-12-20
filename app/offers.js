@@ -2353,17 +2353,19 @@ export function breakEven({
   ].filter(Boolean);
   const at = (f) => (f == null || per == null || per <= 0 ? null : f / (days * per));
   const r = at(fixed);
+  // A division can put an exact break-even just beyond capacity by one rounding step.
+  const fits = (q) => cap == null || q - cap <= Number.EPSILON * cap;
   const out = {
     requestsPerDay: r,
     low: at(finite(fixedLow)),
     high: at(finite(fixedHigh)),
     capacityRequestsPerDay: cap,
-    within: r == null || cap == null ? null : r <= cap,
+    within: r == null || cap == null ? null : fits(r),
     stated: finite(requestsPerDay),
     statedBeats:
       r == null || finite(requestsPerDay) == null
         ? null
-        : finite(requestsPerDay) >= r && (cap == null || finite(requestsPerDay) <= cap),
+        : finite(requestsPerDay) >= r && fits(finite(requestsPerDay)),
     partial: missing.length > 0 && r != null,
     unknowns: missing,
     series: [],
@@ -2375,7 +2377,7 @@ export function breakEven({
     out.series.push({
       requestsPerDay: q,
       api: q * days * per,
-      fixed: cap != null && q > cap ? null : fixed,
+      fixed: fits(q) ? fixed : null,
       ...(finite(fixedLow) != null ? { fixedLow, fixedHigh } : {}),
     });
   }

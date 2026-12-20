@@ -41,7 +41,10 @@ check('compare: distinguish price ties and workloads beyond capacity from cheape
     apiPerRequest: 0.009,
     days: 30,
     requestsPerDay: 100,
+    capacityRequestsPerDay: 100,
   });
+  assert.equal(rounded.within, true);
+  assert.equal(rounded.series[12].fixed, 27);
   assert.match(breakEvenWords(rounded, { kind: 'system' }, 'Example API'), /cost the same/);
   for (const cap of [80, 150]) {
     const over = caption(200, cap);
