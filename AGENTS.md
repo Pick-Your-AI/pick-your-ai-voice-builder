@@ -36,6 +36,8 @@ Where outside text reaches a model or an agent here ([#13](https://github.com/Pi
 - **Data refresh and import scripts** (`app/catalog-refresh.mjs`, `app/offers/*refresh*.mjs`, `app/offers/models-dev.mjs`, `app/epoch-import.mjs`, `app/parts-import.mjs`, `app/measured-import.mjs`): plain code with no model, reading vendor pages and APIs. Their output is reviewed in a PR like any other change.
 - **`npm run eval`** (`app/eval.mjs`): replays private recordings to Jev. Recordings never become fixtures.
 - **Pullfrog** (`.github/workflows/pullfrog.yml`): started only by manual dispatch with a maintainer's prompt. Whether the hosted agent applies this file is unverified.
+- **Targeted Pullfrog review** (`.github/workflows/pullfrog-routine.yml`) runs on pull request changes or by maintainer dispatch. `.github/scripts/pullfrog_context.py` collects the diff, linked issues and prior reviews as untrusted evidence. `.github/scripts/pullfrog_routine.py` prepares focused reviewer input and publishes verified code findings.
+- **Final Pullfrog review** (`.github/workflows/pullfrog-final.yml`) lets a maintainer dispatch independent reviews of the same merge candidate. The models read the candidate packet as untrusted evidence. `.github/scripts/pullfrog_final.py` verifies the results and reports a revision-specific check.
 
 Candidates for the shared adversarial fixtures: utterances (synthetic set in `app/injection.check.mjs`), free-text fields of the data snapshots above, catalog or research proposals brought in through `catalog_import/`, and issue or pull request text handed to an agent. Keep every fixture synthetic.
 
