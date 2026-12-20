@@ -105,7 +105,8 @@ for (const id of ids) assert.ok(isSessionId(id), id);
 for (const bad of ['', 'abc', '2026-12-08T10-00-00-000Z', `${newSessionId()}x`, 42, null])
   assert.equal(isSessionId(bad), false, String(bad));
 
-const sid = newSessionId();
+// A valid session key whose last group looks like a phone number to the text scrubber.
+const sid = 'abcdefab-cdef-4321-a123-061234567890';
 const status = (fn) => {
   try {
     fn();
@@ -303,10 +304,13 @@ try {
     { session: sid, granted: true, version: CONSENT_VERSION },
     { userAgent: 'Mozilla/5.0 (Windows NT 10.0)' },
   );
-  await store.trace(record());
+  await store.trace(record({ nested: { sid: '020 123 4567' } }));
   const [line] = await lines();
-  assert.equal(JSON.parse(line).input.text, 'reach me at [email]');
-  assert.ok(JSON.parse(line).savedAt);
+  const saved = JSON.parse(line);
+  assert.equal(saved.sid, sid);
+  assert.equal(saved.nested.sid, '[phone]');
+  assert.equal(saved.input.text, 'reach me at [email]');
+  assert.ok(saved.savedAt);
   const consents = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'));
   assert.equal(consents[sid].device, 'desktop');
 
@@ -338,8 +342,15 @@ try {
   const dev = createRecordingStore({ dir, withoutConsent: true });
   assert.equal(dev.recording, true);
   const conversation = newSessionId();
-  await dev.trace({ session: conversation, type: 'turn', input: { text: 'call 020 123 4567' } });
-  assert.equal(JSON.parse((await lines(conversation))[0]).input.text, 'call [phone]');
+  await dev.trace({
+    session: conversation,
+    sid: 'jane@example.com',
+    type: 'turn',
+    input: { text: 'call 020 123 4567' },
+  });
+  const local = JSON.parse((await lines(conversation))[0]);
+  assert.equal(local.sid, '[email]');
+  assert.equal(local.input.text, 'call [phone]');
   await store.trace(record({ session: conversation, sid: other }));
   await dev.trace({ session: '2026-12-08T10-00-01-000Z', type: 'turn' });
   assert.equal(await refused(store.removeConversation(conversation)), 403);
