@@ -2059,6 +2059,10 @@ export function outputTokensPerMonth({ requestsPerDay, outputTokens, days = DAYS
   return mul(finite(requestsPerDay), finite(outputTokens), finite(days));
 }
 
+// Converting between monthly tokens and daily requests can round an exact fit just past the limit.
+export const exceedsCapacity = (demand, capacity) =>
+  demand != null && capacity != null && demand - capacity > Number.EPSILON * capacity;
+
 /**
  * Cost of one request at list rates: input (uncached and cached at their rates) plus output,
  * unrounded (a cent-rounded line would hide sub-cent requests). null when a rate or the request
@@ -2316,7 +2320,7 @@ export function costPerMtok(x = {}) {
         : `${basis}, at your requests`,
     atFullUse: capacity ? (monthly == null ? null : (monthly / capacity) * 1e6) : null,
     utilisation: demand != null && capacity ? Math.min(1, demand / capacity) : null,
-    overCapacity: demand != null && capacity != null && demand > capacity,
+    overCapacity: exceedsCapacity(demand, capacity),
     monthly,
     tokensPerMonth: served,
     capacityTokensPerMonth: capacity,
@@ -2353,17 +2357,18 @@ export function breakEven({
   ].filter(Boolean);
   const at = (f) => (f == null || per == null || per <= 0 ? null : f / (days * per));
   const r = at(fixed);
+  const fits = (q) => !exceedsCapacity(q, cap);
   const out = {
     requestsPerDay: r,
     low: at(finite(fixedLow)),
     high: at(finite(fixedHigh)),
     capacityRequestsPerDay: cap,
-    within: r == null || cap == null ? null : r <= cap,
+    within: r == null || cap == null ? null : fits(r),
     stated: finite(requestsPerDay),
     statedBeats:
       r == null || finite(requestsPerDay) == null
         ? null
-        : finite(requestsPerDay) >= r && (cap == null || finite(requestsPerDay) <= cap),
+        : finite(requestsPerDay) >= r && fits(finite(requestsPerDay)),
     partial: missing.length > 0 && r != null,
     unknowns: missing,
     series: [],
@@ -2375,7 +2380,7 @@ export function breakEven({
     out.series.push({
       requestsPerDay: q,
       api: q * days * per,
-      fixed: cap != null && q > cap ? null : fixed,
+      fixed: fits(q) ? fixed : null,
       ...(finite(fixedLow) != null ? { fixedLow, fixedHigh } : {}),
     });
   }

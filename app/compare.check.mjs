@@ -8,8 +8,9 @@ const check = (name, fn) => checks.push([name, fn]);
 globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {}, addListener() {} });
 const { applyTurn, initialState } = await import('./engine.js');
 const { deriveContext } = await import('./providers.js');
-const { economicsFor } = await import('./offers.js');
-const { localCandidate, measure, withHostedReference } = await import('./compare.js');
+const { breakEven, economicsFor } = await import('./offers.js');
+const { breakEvenWords, localCandidate, measure, withHostedReference } =
+  await import('./compare.js');
 const built = (acts) =>
   deriveContext(
     acts.reduce(
@@ -17,6 +18,63 @@ const built = (acts) =>
       initialState(),
     ).values,
   );
+
+check('compare: distinguish price ties and workloads beyond capacity from cheaper options', () => {
+  const caption = (requestsPerDay, capacityRequestsPerDay = 150) => {
+    const be = breakEven({
+      fixedMonthly: 30,
+      apiPerRequest: 0.01,
+      days: 30,
+      requestsPerDay,
+      capacityRequestsPerDay,
+    });
+    return breakEvenWords(be, { kind: 'rental' }, 'Example API');
+  };
+  assert.match(caption(90), /the API is cheaper/);
+  assert.match(caption(150), /renting is cheaper/);
+  assert.match(caption(100, 99.99999999999999), /cost the same/);
+  assert.match(caption(100, 99.99), /exceeds/);
+  const tie = caption(100, 100);
+  assert.match(tie, /cost the same/);
+  assert.doesNotMatch(tie, /cheaper|beats/);
+  // The quotient is 100.00000000000001 in floating point.
+  const rounded = breakEven({
+    fixedMonthly: 27,
+    apiPerRequest: 0.009,
+    days: 30,
+    requestsPerDay: 100,
+    capacityRequestsPerDay: 100,
+  });
+  assert.equal(rounded.within, true);
+  assert.equal(rounded.series[12].fixed, 27);
+  assert.match(breakEvenWords(rounded, { kind: 'system' }, 'Example API'), /cost the same/);
+  for (const cap of [80, 150]) {
+    const over = caption(200, cap);
+    assert.match(over, /200 requests a day exceeds/);
+    assert.doesNotMatch(over, /cheaper|beats/);
+  }
+});
+
+check('compare: the capacity warning agrees with the chart at an exact daily limit', () => {
+  // 32.12 tokens/s for 20 h a month at 256 tokens per request serves exactly 297 a day.
+  const cand = { kind: 'rental', hourly: { amount: 1 }, throughput: { tokensPerSecond: 32.12 } };
+  const reference = {
+    kind: 'endpoint',
+    facts: [
+      { key: 'inputRate', value: 1 },
+      { key: 'outputRate', value: 10 },
+    ],
+  };
+  for (const requestsPerDay of [296, 297, 298]) {
+    const { breakEven: be, perMtok } = economicsFor(cand, {
+      reference,
+      scenario: { requestsPerDay, hoursPerMonth: 20, inputTokens: 1000, outputTokens: 256 },
+    });
+    const words = breakEvenWords(be, cand, 'Example API');
+    assert.equal(words.includes('exceeds'), requestsPerDay > 297, words);
+    assert.equal(perMtok.overCapacity, requestsPerDay > 297);
+  }
+});
 
 check('compare: a same-model endpoint keeps a local build break-even calculable', () => {
   const c = built([
