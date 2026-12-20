@@ -55,6 +55,37 @@ check('compare: distinguish price ties and workloads beyond capacity from cheape
   }
 });
 
+check('compare: a colocation range can put the API price between two ownership estimates', () => {
+  const caption = (requestsPerDay, overrides = {}) => {
+    const be = breakEven({
+      fixedMonthly: 30,
+      fixedLow: 30,
+      fixedHigh: 45,
+      apiPerRequest: 0.01,
+      days: 30,
+      requestsPerDay,
+      capacityRequestsPerDay: 200,
+      ...overrides,
+    });
+    return breakEvenWords(be, { kind: 'system' }, 'Example API');
+  };
+  // The API costs $37.50 at 125 requests a day. Owning can cost $30 to $45.
+  for (const rate of [100, 125, 150]) {
+    const words = caption(rate);
+    assert.match(words, /100 to 150 requests a day/);
+    assert.match(words, /depends on the colocation rate/);
+    assert.doesNotMatch(words, /is cheaper|cost the same/);
+  }
+  assert.match(caption(99), /the API is cheaper/);
+  assert.match(caption(151), /owning is cheaper/);
+  // A single estimate can fit even when the high end of the range exceeds capacity.
+  const split = caption(110, { fixedMonthly: 36, capacityRequestsPerDay: 120 });
+  assert.match(split, /would break even with Example API at about 100 to 150 requests a day/);
+  assert.match(split, /serves up to about 120/);
+  assert.match(caption(125, { capacityRequestsPerDay: 120 }), /exceeds that capacity/);
+  assert.match(caption(100, { fixedHigh: 30 }), /cost the same/);
+});
+
 check('compare: the capacity warning agrees with the chart at an exact daily limit', () => {
   // 32.12 tokens/s for 20 h a month at 256 tokens per request serves exactly 297 a day.
   const cand = { kind: 'rental', hourly: { amount: 1 }, throughput: { tokensPerSecond: 32.12 } };
