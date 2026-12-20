@@ -90,6 +90,37 @@ check('a change blocked only by a suggestion switches it, and says so (S-2)', ()
   assert.ok(refused(tap(own, 'set:usage:chat').events), 'the visitor chose MLX: kept');
 });
 
+const TWO_MODELS = [
+  'set:family:qwen',
+  'set:model:q36',
+  'set:hw:desktop5090',
+  'set:ram:64',
+  'set:usage:chat',
+  'add',
+  'set:family:gemma',
+  'set:model:gemma26',
+];
+check('removing a model cannot turn a chosen version into a suggestion', () => {
+  // Qwen was given the same version the visitor picked for Gemma.
+  const both = run([...TWO_MODELS, 'set:usage:chat', 'set:recipe:UD-Q4_K_M']);
+  assert.equal(both.suggested.recipe, both.values['recipe@1']);
+  const gemma = tap(both, 'drop:d0').state;
+  const changed = tap(gemma, 'set:hw:m5max').state;
+  assert.equal(changed.values.recipe, 'UD-Q4_K_M');
+  assert.deepEqual(context(gemma).talk.suggested, context(both).talk.suggested);
+});
+
+check('a skipped question stays with its model when another is removed', () => {
+  const both = run([...TWO_MODELS, 'skip:recipe']);
+  assert.deepEqual(viewModel(both).skipped, ['usage']);
+  const gemma = tap(both, 'drop:d0').state;
+  assert.deepEqual(viewModel(gemma).skipped, ['usage']);
+  assert.equal(frontier(context(gemma))[0].id, 'recipe');
+  const undone = tap(gemma, 'undo').state;
+  assert.deepEqual(undone.skipped, both.skipped);
+  assert.deepEqual(undone.suggested, both.suggested);
+});
+
 const TEAM = ['set:forTeam:true', 'set:org:team', 'set:route:assistant_app', 'set:seats:1'];
 check('Next past the question skips the steps before it (S-3)', () => {
   const s = run(TEAM);

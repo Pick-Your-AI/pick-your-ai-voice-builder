@@ -86,6 +86,7 @@ export const initialState = () => ({
   past: [], // earlier values, for undo
   pastAssumed: [], // the assumed marks of each earlier value set, same length as past
   pastDeclined: [], // the refused files of each earlier value set, same length as past
+  pastSteps: [], // suggestions and skipped steps before each change, in memory only
   focus: null, // slot the user asked to revisit
   inspect: null, // { slot, value } for "tell me more"
   explain: null, // { id } of the concept in the Explain panel; { id: null } is the index of concepts
@@ -1951,6 +1952,10 @@ export function applyTurn(state, actions) {
           next.declined = parallel ? pd.at(-1) : {};
           next.pastAssumed = parallel ? pa.slice(0, -1) : [];
           next.pastDeclined = parallel ? pd.slice(0, -1) : [];
+          const steps = next.pastSteps?.at(-1);
+          next.suggested = steps?.suggested ?? {};
+          next.skipped = steps?.skipped ?? [];
+          next.pastSteps = next.pastSteps?.slice(0, -1) ?? [];
           events.push(a);
         } else events.push({ type: 'note', text: phrases.say('reply.nothing_to_undo') });
         next.focus = next.inspect = next.compare = next.narrow = null;
@@ -2181,8 +2186,11 @@ export function applyTurn(state, actions) {
         const name = c.members.find((m) => m.index === a.member)?.name ?? null;
         const k = cur === a.member ? Math.max(0, cur - 1) : cur > a.member ? cur - 1 : cur;
         next.full = removeMember(full, a.member);
-        // A refused file belongs to its model: later models move up with theirs.
+        // Keep each model's refusals, suggestions and skipped steps with its answers.
         next.declined = removeMember(next.declined ?? {}, a.member);
+        next.suggested = removeMember(next.suggested ?? {}, a.member);
+        const skipped = Object.fromEntries((next.skipped ?? []).map((key) => [key, true]));
+        next.skipped = Object.keys(removeMember(skipped, a.member));
         next.dep = k;
         next.values = project(next.full, k);
         next.focus = next.inspect = next.compare = null;
@@ -2285,6 +2293,8 @@ export function applyTurn(state, actions) {
     // Provenance travels with the values it describes, so undo restores both.
     next.pastAssumed = [...(state.pastAssumed ?? []), state.assumed ?? {}].slice(-20);
     next.pastDeclined = [...(state.pastDeclined ?? []), state.declined ?? {}].slice(-20);
+    const steps = { suggested: state.suggested, skipped: state.skipped };
+    next.pastSteps = [...(state.pastSteps ?? []), steps].slice(-20);
   }
   // Revisit / inspect / compare views are transient: any decision that changes the build closes them.
   if (changed && !navigated)
