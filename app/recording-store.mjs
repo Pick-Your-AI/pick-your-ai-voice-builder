@@ -76,13 +76,14 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
       serial(async () => {
         if (!/^[\w-]{1,64}$/.test(record?.session ?? ''))
           throw httpError(400, 'Invalid session id');
-        if (!withoutConsent) {
-          const { session } = traceKey(record);
-          if (!(await consented(session)))
-            throw httpError(403, 'No recording consent for this session');
-        }
+        const sid = withoutConsent ? null : traceKey(record).session;
+        if (sid && !(await consented(sid)))
+          throw httpError(403, 'No recording consent for this session');
         await mkdir(dir, { recursive: true });
-        const line = JSON.stringify(scrubDeep({ ...record, savedAt: new Date().toISOString() }));
+        const stored = scrubDeep({ ...record, savedAt: new Date().toISOString() });
+        // Keep the validated key used by remove(), even if its digits look like a phone number.
+        if (sid) stored.sid = sid;
+        const line = JSON.stringify(stored);
         await appendFile(join(dir, `${record.session}.jsonl`), `${line}\n`);
         return { ok: true, stored: true };
       }),
