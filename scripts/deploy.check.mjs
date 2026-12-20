@@ -581,6 +581,28 @@ for (const headerPattern of [
   assert.match(htaccess, headerPattern, `deploy/.htaccess must keep ${headerPattern}`);
 }
 
+const verifyLive = readFileSync(VERIFY_LIVE, 'utf8');
+assert.doesNotMatch(
+  verifyLive,
+  /--resolve\b/,
+  'verify-live.sh must verify through Cloudflare Edge and not fall back to --resolve',
+);
+assert.doesNotMatch(
+  verifyLive,
+  /\bGODADDY_HOST\b/,
+  'verify-live.sh must not read GODADDY_HOST for direct-to-origin fallback',
+);
+assert.match(
+  verifyLive,
+  /CF_ACCESS_CLIENT_ID/,
+  'verify-live.sh must keep Cloudflare Access service-token verification support',
+);
+assert.match(
+  verifyLive,
+  /CF_ACCESS_CLIENT_SECRET/,
+  'verify-live.sh must keep Cloudflare Access service-token secret support',
+);
+
 console.log(
   'deploy: SSH multiplexing, shared host lock ordering, lock-free status, failure-safe Summary, ' +
     `origin lock (${CLOUDFLARE_ORIGIN_LOCK_CIDRS.length} CIDRs), and ${workflowFiles.length} workflow SHA pin checks passed`,

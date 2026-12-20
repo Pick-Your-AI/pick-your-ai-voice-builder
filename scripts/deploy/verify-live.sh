@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Verifies voicedemo.pickyour.ai after a GoDaddy static release activation.
-# Supports Cloudflare Access-protected deployments:
-#   - Preferred: set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (Service Auth policy) to
-#     verify every check through Cloudflare Edge + Access + Worker.
-#   - Fallback (no service token yet): verifies that Cloudflare Access redirects unauthenticated
-#     requests to *.cloudflareaccess.com AND verifies the deployed release directly against the
-#     GoDaddy origin via --resolve voicedemo.pickyour.ai:443:$ORIGIN_IP.
+# All verification requests go through Cloudflare Edge because deploy/.htaccess restricts origin
+# traffic to Cloudflare edge peers. If Cloudflare Access is enabled, set CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET (Service Auth policy) to authenticate through Cloudflare Edge + Access.
 #
 # Usage: verify-live.sh <expected-sha> [base-url]
 set -uo pipefail
@@ -14,7 +11,6 @@ SHA="${1:?expected sha}"
 BASE="${2:-${PRODUCTION_URL:-https://voicedemo.pickyour.ai}}"
 BASE="${BASE%/}"
 HOST="${BASE#https://}"
-ORIGIN_IP="${GODADDY_HOST:-}"
 ATTEMPTS="${VERIFY_ATTEMPTS:-12}"
 SLEEP="${VERIFY_SLEEP:-5}"
 UA="pickyour-voicedemo-verify/1.0 (+https://github.com/Pick-Your-AI/pick-your-ai-voice-builder)"
@@ -25,11 +21,10 @@ if [ -n "${CF_ACCESS_CLIENT_ID:-}" ] && [ -n "${CF_ACCESS_CLIENT_SECRET:-}" ]; t
   access_headers=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
 fi
 
-extra_resolve=()
 c() {
   curl -sS --proto '=https' --tlsv1.2 -A "$UA" \
     -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-    "${access_headers[@]}" "${extra_resolve[@]}" "$@"
+    "${access_headers[@]}" "$@"
 }
 ok() { echo "  ok   $*"; }
 bad() { echo "  FAIL $*"; fail=1; }
@@ -40,17 +35,14 @@ echo "Verifying $BASE serves commit $SHA"
 probe="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --proto '=https' --tlsv1.2 -A "$UA" --max-time 15 "${access_headers[@]}" "$BASE/version.json?probe=$SHA")"
 probe_code="${probe%% *}"
 probe_loc="${probe#* }"
-access_gated_edge=0
 if [ "$probe_code" = "302" ] && [[ "$probe_loc" == *".cloudflareaccess.com/"* ]]; then
   if [ "${#access_headers[@]}" -gt 0 ]; then
     bad "Cloudflare Access redirected despite service token headers (check Service Auth policy)"
-  elif [ -n "$ORIGIN_IP" ]; then
-    ok "Cloudflare Access gate active at edge (302 → cloudflareaccess.com); verifying origin directly via $ORIGIN_IP"
-    extra_resolve=(--resolve "$HOST:443:$ORIGIN_IP")
-    access_gated_edge=1
   else
-    bad "Cloudflare Access redirected to login and neither service token nor GODADDY_HOST was set"
+    bad "Cloudflare Access redirected to login; set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to verify through Cloudflare Edge"
   fi
+  echo "Live verification FAILED"
+  exit 1
 fi
 
 # 1. version.json reports the exact commit SHA.
@@ -93,18 +85,16 @@ for private in /server.mjs /eval.mjs /.htaccess /dictionary.local.json /sessions
   fi
 done
 
-# 5. If verifying through Cloudflare edge (not direct-to-origin fallback), check Worker /api/config.
-if [ "$access_gated_edge" -eq 0 ]; then
-  api_code="$(c -o /tmp/pyai-vd-config.json -w '%{http_code}' --max-time 15 "$BASE/api/config")"
-  if [ "$api_code" = "200" ] && grep -q '"mode":"hosted"' /tmp/pyai-vd-config.json; then
-    ok "Worker GET /api/config → 200 hosted"
-  else
-    echo "  note Worker GET /api/config returned $api_code (expected 200 once Worker route is deployed)"
-  fi
+# 5. Check Worker /api/config through Cloudflare Edge.
+api_code="$(c -o /tmp/pyai-vd-config.json -w '%{http_code}' --max-time 15 "$BASE/api/config")"
+if [ "$api_code" = "200" ] && grep -q '"mode":"hosted"' /tmp/pyai-vd-config.json; then
+  ok "Worker GET /api/config → 200 hosted"
+else
+  echo "  note Worker GET /api/config returned $api_code (expected 200 once Worker route is deployed)"
 fi
 
 # 6. HTTP → HTTPS redirect.
-loc="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -A "$UA" --max-time 15 "${extra_resolve[@]}" "http://$HOST/")"
+loc="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -A "$UA" --max-time 15 "http://$HOST/")"
 [[ "$loc" == 30[18]\ https://$HOST/* ]] && ok "http → https ($loc)" || bad "http redirect: $loc"
 
 if [ "$fail" -ne 0 ]; then echo "Live verification FAILED"; exit 1; fi
