@@ -2177,9 +2177,13 @@ async function memberPages(page) {
   await settle(page);
   // Check before clicking: Playwright can scroll a clipped More button into view.
   const viewport = page.viewportSize();
-  await page.setViewportSize({ width: 360, height: 640 });
-  await settle(page);
-  const failures = await page.evaluate(inPage, ['clip', 'cover', 'scroll', 'placeholder']);
+  const failures = [];
+  for (const height of [640, 740]) {
+    await page.setViewportSize({ width: 360, height });
+    await settle(page);
+    const issues = await page.evaluate(inPage, ['clip', 'cover', 'scroll', 'placeholder']);
+    for (const issue of issues) failures.push(`360x${height} ${issue}`);
+  }
   await page.setViewportSize(viewport);
   await settle(page);
   const more = panel.locator('.pg-all');
