@@ -47,6 +47,7 @@
 //   track     a slider's track takes most of its row.
 //   pages     simple mode: a question takes one page (S-1): no "1 of n" past 1 and no More; a
 //             long list goes on by its "Other … (n)" card instead.
+//   members   on a phone, More keeps the model controls reachable in Advanced mode.
 //   hover     every :hover rule of the page's stylesheets is inside @media (hover: hover): a tap
 //             leaves nothing lit (V-3). Read once per run.
 //   other     "Other … (n)" is a button, never an option of its group, with its options' height
@@ -152,6 +153,7 @@ const CHECKS = [
   'gauge',
   'track',
   'pages',
+  'members',
   'hover',
   'other',
   'chips',
@@ -2167,6 +2169,30 @@ async function tagHits(page) {
   return out;
 }
 
+// A panel without an options list gets its pager during layout. Wait for the old controls
+// to leave after More, then check that the visitor can reach the model's user count.
+async function memberPages(page) {
+  const panel = page.locator('#rail .rg[data-slot="members"]:not(.leaving)');
+  await page.locator('.rail-link[data-lead="g-members"]').click();
+  await settle(page);
+  const more = panel.locator('.pg-all');
+  const opened = await more.isVisible();
+  if (opened) {
+    await more.click();
+    await settle(page);
+  }
+  const users = panel.locator('[data-set="users@d0"]');
+  const next = panel.locator('.pg-next:not([aria-disabled="true"])');
+  if (!(await users.isVisible()) && (await next.isVisible())) {
+    await next.click();
+    await settle(page);
+  }
+  const reached = (await users.isVisible()) && (!opened || (await more.isVisible()));
+  await page.locator('.rail-link[data-lead="g-complete"]').click();
+  await settle(page);
+  return reached;
+}
+
 // The route walked in Advanced mode too, whose plan opens every panel (panels).
 const PANELS_ROUTE = 'own';
 /**
@@ -2305,6 +2331,17 @@ try {
                 );
             }
             if (route === PANELS_ROUTE && mode === 'simple') await panels(page, check, i + 10);
+            if (
+              route === PANELS_ROUTE &&
+              mode === 'advanced' &&
+              profile === 'mobile' &&
+              only.includes('members')
+            ) {
+              if (!(await memberPages(page)))
+                failures.push(
+                  `${where(i, 'Models on this machine')} could not reach the user count after More`,
+                );
+            }
             if (only.includes('onetap'))
               for (const f of await oneTap(page, profile))
                 failures.push(`${where(i, 'earlier answers')} ${f}`);
