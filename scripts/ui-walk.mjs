@@ -47,7 +47,7 @@
 //   track     a slider's track takes most of its row.
 //   pages     simple mode: a question takes one page (S-1): no "1 of n" past 1 and no More; a
 //             long list goes on by its "Other … (n)" card instead.
-//   plan      all plan facts and actions are reachable on short phones in both modes.
+//   plan      all plan facts and actions are reachable by paging or opening more facts on phones.
 //   members   on a phone, More keeps the model controls reachable in Advanced mode.
 //   hover     every :hover rule of the page's stylesheets is inside @media (hover: hover): a tap
 //             leaves nothing lit (V-3). Read once per run.
@@ -2180,6 +2180,7 @@ async function shortPlan(page) {
     '.rs-rows > li:not(.rs-fold), .rs-offer > li, .rs-start > :is(a, button), .rg-acts > button',
   );
   const more = plan.locator('.pg-all');
+  const fold = plan.locator('.rs-fold-b');
   const next = plan.locator('.pg-next:not([aria-disabled="true"])');
   const failures = [];
   // If the full pager replaces Show fewer, restoring the viewport must not reopen the list.
@@ -2190,8 +2191,10 @@ async function shortPlan(page) {
   }
   let lostToggle = false;
   for (const [width, height] of [
+    [viewport.width, viewport.height], // Check the expanded plan before the short-phone pager takes over.
     [320, 568],
     [360, 640],
+    [375, 812], // The Simple desktop plan folds secondary facts into a popover here.
   ]) {
     const size = `${width}x${height}`;
     await page.setViewportSize({ width, height });
@@ -2200,11 +2203,11 @@ async function shortPlan(page) {
     const first = await plan.innerText();
     // Include every paged-out row, but skip comparisons and repeated facts that Simple mode
     // deliberately leaves out with CSS.
-    const missing = new Set(
+    const missing = new Map(
       await rows.evaluateAll((els) =>
         els
           .filter((el) => el.hidden || getComputedStyle(el).display !== 'none')
-          .map((el) => el.textContent),
+          .map((el) => [el.textContent, el.dataset.line]),
       ),
     );
     if (!missing.size) failures.push(`${size} no plan facts to check`);
@@ -2227,7 +2230,23 @@ async function shortPlan(page) {
       await next.click();
       turns++;
     }
-    if (missing.size) failures.push(`${size} unreachable plan rows: ${[...missing].join(', ')}`);
+    // A folded fact can be longer than its inline label. Check its full text in the popover.
+    if (await fold.isVisible()) {
+      await fold.click();
+      const facts = await page
+        .locator('.rail-pop[data-for^="fold-"] li:not([hidden]):visible')
+        .evaluateAll((els) =>
+          els.map((el) =>
+            el.matches('.rp-kv')
+              ? [...el.children].map((part) => part.textContent).join(': ')
+              : el.textContent,
+          ),
+        );
+      await page.keyboard.press('Escape');
+      for (const [text, line] of missing) if (facts.includes(line)) missing.delete(text);
+    }
+    if (missing.size)
+      failures.push(`${size} unreachable plan rows: ${[...missing.keys()].join(', ')}`);
     const prev = plan.locator('.pg-prev');
     for (let i = 0; i < turns; i++) await prev.click();
     if ((await plan.innerText()) !== first)
