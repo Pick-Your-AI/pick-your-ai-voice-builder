@@ -2177,16 +2177,30 @@ async function memberPages(page) {
   await settle(page);
   // Check before clicking: Playwright can scroll a clipped More button into view.
   const viewport = page.viewportSize();
+  const more = panel.locator('.pg-all');
+  const back = page.locator('.rail-link[data-lead="g-complete"]');
+  const width = 360;
   const failures = [];
   for (const height of [640, 740]) {
-    await page.setViewportSize({ width: 360, height });
+    await page.setViewportSize({ width, height });
     await settle(page);
     const issues = await page.evaluate(inPage, ['clip', 'cover', 'scroll', 'placeholder']);
-    for (const issue of issues) failures.push(`360x${height} ${issue}`);
+    const moreBox = (await more.isVisible()) ? await more.boundingBox() : null;
+    const backBox = (await back.isVisible()) ? await back.boundingBox() : null;
+    if (
+      !moreBox ||
+      moreBox.x < 0 ||
+      moreBox.y < 0 ||
+      moreBox.x + moreBox.width > width ||
+      moreBox.y + moreBox.height > height
+    )
+      issues.push('More is not fully visible in the viewport');
+    else if (!backBox || moreBox.y + moreBox.height > backBox.y)
+      issues.push('More is not above the Back link');
+    for (const issue of issues) failures.push(`${width}x${height} ${issue}`);
   }
   await page.setViewportSize(viewport);
   await settle(page);
-  const more = panel.locator('.pg-all');
   const opened = await more.isVisible();
   if (opened) {
     await more.click();
@@ -2199,7 +2213,7 @@ async function memberPages(page) {
     await settle(page);
   }
   const reached = (await users.isVisible()) && (!opened || (await more.isVisible()));
-  await page.locator('.rail-link[data-lead="g-complete"]').click();
+  await back.click();
   await settle(page);
   if (!reached) failures.push('could not reach the user count after More');
   return failures;
