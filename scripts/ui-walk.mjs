@@ -2175,6 +2175,13 @@ async function memberPages(page) {
   const panel = page.locator('#rail .rg[data-slot="members"]:not(.leaving)');
   await page.locator('.rail-link[data-lead="g-members"]').click();
   await settle(page);
+  // Check before clicking: Playwright can scroll a clipped More button into view.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await settle(page);
+  const failures = await page.evaluate(inPage, ['clip', 'cover', 'scroll', 'placeholder']);
+  await page.setViewportSize(viewport);
+  await settle(page);
   const more = panel.locator('.pg-all');
   const opened = await more.isVisible();
   if (opened) {
@@ -2190,7 +2197,8 @@ async function memberPages(page) {
   const reached = (await users.isVisible()) && (!opened || (await more.isVisible()));
   await page.locator('.rail-link[data-lead="g-complete"]').click();
   await settle(page);
-  return reached;
+  if (!reached) failures.push('could not reach the user count after More');
+  return failures;
 }
 
 // The route walked in Advanced mode too, whose plan opens every panel (panels).
@@ -2337,10 +2345,8 @@ try {
               profile === 'mobile' &&
               only.includes('members')
             ) {
-              if (!(await memberPages(page)))
-                failures.push(
-                  `${where(i, 'Models on this machine')} could not reach the user count after More`,
-                );
+              for (const f of await memberPages(page))
+                failures.push(`${where(i, 'Models on this machine')} ${f}`);
             }
             if (only.includes('onetap'))
               for (const f of await oneTap(page, profile))
