@@ -47,7 +47,7 @@
 //   track     a slider's track takes most of its row.
 //   pages     simple mode: a question takes one page (S-1): no "1 of n" past 1 and no More; a
 //             long list goes on by its "Other … (n)" card instead.
-//   plan      a short phone can page through the plan to its facts, warnings and data sheet.
+//   plan      all plan facts and actions are reachable on short phones in both modes.
 //   members   on a phone, More keeps the model controls reachable in Advanced mode.
 //   hover     every :hover rule of the page's stylesheets is inside @media (hover: hover): a tap
 //             leaves nothing lit (V-3). Read once per run.
@@ -2176,9 +2176,19 @@ async function tagHits(page) {
 async function shortPlan(page) {
   const viewport = page.viewportSize();
   const plan = page.locator('#rail .rg[data-slot="complete"]:not(.leaving)');
-  const rows = plan.locator('[data-pin], [data-warn], [data-export]');
+  const rows = plan.locator(
+    '.rs-rows > li:not(.rs-fold), .rs-offer > li, .rs-start > :is(a, button), .rg-acts > button',
+  );
+  const more = plan.locator('.pg-all');
   const next = plan.locator('.pg-next:not([aria-disabled="true"])');
   const failures = [];
+  // If the full pager replaces Show fewer, restoring the viewport must not reopen the list.
+  const opened = await more.isVisible();
+  if (opened) {
+    await more.click();
+    await settle(page);
+  }
+  let lostToggle = false;
   for (const [width, height] of [
     [320, 568],
     [360, 640],
@@ -2186,8 +2196,17 @@ async function shortPlan(page) {
     const size = `${width}x${height}`;
     await page.setViewportSize({ width, height });
     await settle(page);
+    if (opened && !(await more.isVisible())) lostToggle = true;
     const first = await plan.innerText();
-    const missing = new Set(await rows.allTextContents());
+    // Include every paged-out row, but skip comparisons and repeated facts that Simple mode
+    // deliberately leaves out with CSS.
+    const missing = new Set(
+      await rows.evaluateAll((els) =>
+        els
+          .filter((el) => el.hidden || getComputedStyle(el).display !== 'none')
+          .map((el) => el.textContent),
+      ),
+    );
     if (!missing.size) failures.push(`${size} no plan facts to check`);
     const guards = ['clip', 'cover', 'scroll', 'placeholder', 'type'];
     let turns = 0;
@@ -2216,6 +2235,12 @@ async function shortPlan(page) {
   }
   await page.setViewportSize(viewport);
   await settle(page);
+  if (opened && (await plan.evaluate((g) => g.classList.contains('is-all')))) {
+    if (lostToggle)
+      failures.push('resizing reopened the expanded plan after Show fewer disappeared');
+    await more.click();
+    await settle(page);
+  }
   return failures;
 }
 
@@ -2410,15 +2435,15 @@ try {
                   `${where(i, 'More menu')} status: the voice endpoints are down but the menu says "${item}"`,
                 );
             }
-            if (route === PANELS_ROUTE && mode === 'simple') await panels(page, check, i + 10);
-            if (route === PANELS_ROUTE && mode === 'advanced' && profile === 'mobile') {
+            if (profile === 'mobile' && (route === PANELS_ROUTE || route === 'rent')) {
               if (only.includes('plan'))
                 for (const f of await shortPlan(page))
                   failures.push(`${where(i, 'Your plan')} ${f}`);
-              if (only.includes('members'))
+              if (only.includes('members') && mode === 'advanced')
                 for (const f of await memberPages(page))
                   failures.push(`${where(i, 'Models on this machine')} ${f}`);
             }
+            if (route === PANELS_ROUTE && mode === 'simple') await panels(page, check, i + 10);
             if (only.includes('onetap'))
               for (const f of await oneTap(page, profile))
                 failures.push(`${where(i, 'earlier answers')} ${f}`);

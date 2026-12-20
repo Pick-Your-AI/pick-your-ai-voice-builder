@@ -4758,8 +4758,12 @@ export function createRail(
     let st = pages.get(key);
     if (!st) pages.set(key, (st = { page: 0, auto: true, count: 1 }));
     const lists = [...g.querySelectorAll('[data-pg]')].filter((l) => !l.closest('.leaving'));
-    if (planPage != null) st.page = planPage;
-    const all = planPage == null ? (allOpen.get(key) ?? null) : null;
+    if (planPage != null) {
+      // The full pager replaces Show fewer. A later resize must not reopen that list.
+      allOpen.delete(key);
+      st.page = planPage;
+    }
+    const all = allOpen.get(key) ?? null;
     const one = !all && planPage == null;
     // Simple mode's chosen kind: the rows its first page holds, the rest behind "Show all (n)"
     // (all.more pages through them).
