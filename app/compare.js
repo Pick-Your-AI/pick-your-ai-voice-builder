@@ -206,7 +206,7 @@ const reqText = (n) =>
 /** Who the fixed line is: owning (your machine, servers) or renting. */
 const fixedWord = (cand) => (cand.kind === 'rental' ? 'Renting' : 'Owning');
 /**
- * The break-even in one sentence (the chart's text alternative and its visible caption). `other`
+ * The break-even summary (the chart's text alternative and its visible caption). `other`
  * ({ name }) is set when the API is another model than the build's: then it is named as that and
  * called a price floor for a different model.
  */
@@ -217,17 +217,18 @@ export function breakEvenWords(be, cand, refTitle, other = null) {
   const apiName = other
     ? `${refTitle} (a different model${other.name ? `, not ${other.name}` : ''})`
     : refTitle;
-  const parts = [
-    `${who} beats ${apiName} above about ${reqText(r)} requests a day`,
-    be.within === false
-      ? `but this option serves only about ${reqText(cap)} a day, so the API stays cheaper at every rate it can serve`
-      : cap != null
-        ? `it serves up to about ${reqText(cap)} a day`
-        : null,
-  ].filter(Boolean);
-  let s = `${parts.join('; ')}.`;
-  if (be.stated != null)
-    s += ` At your ${reqText(be.stated)} a day, ${be.statedBeats ? who.toLowerCase() : 'the API'} is cheaper.`;
+  const verb = be.within === false ? 'would break even' : 'breaks even';
+  let s = `${who} ${verb} with ${apiName} at about ${reqText(r)} requests a day.`;
+  if (cap != null) s += ` This option serves up to about ${reqText(cap)} a day.`;
+  if (be.stated != null) {
+    // The fixed cost only covers one configuration. Above capacity we have no comparable price.
+    if (cap != null && be.stated > cap)
+      s += ` Your workload of ${reqText(be.stated)} requests a day exceeds that capacity.`;
+    else if (Math.abs(be.stated - r) <= Number.EPSILON * r)
+      s += ' At your request rate, both options cost the same.';
+    else
+      s += ` At your ${reqText(be.stated)} a day, ${be.statedBeats ? who.toLowerCase() : 'the API'} is cheaper.`;
+  }
   if (other)
     s += ` ${refTitle} is a price floor for a different model, not what ${other.name ?? 'this model'} would cost as an API.`;
   if (be.partial) s += ` Not included: ${be.unknowns.map(unknownWord).join(', ')}.`;
@@ -1431,7 +1432,7 @@ export function createCompare(
         : '';
     const r = be.requestsPerDay;
     const cross =
-      r != null && r <= xMax && fixed != null
+      r != null && be.within !== false && r <= xMax && fixed != null
         ? `<circle class="cmp-be-x" cx="${x(r)}" cy="${y(fixed)}" r="3.5"/>`
         : '';
     const you =
