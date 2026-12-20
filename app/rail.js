@@ -3309,7 +3309,9 @@ export function createRail(
     if (el.contains(document.activeElement)) refocus = true;
     if (pop.dataset.for && el.querySelector(`[data-detail="${CSS.escape(pop.dataset.for)}"]`))
       hide();
-    if (reduceMotion.matches) return el.remove();
+    // Layout adds a pager to panels without a list. Remove it before pageIn looks for the
+    // next one, or More reuses an inert pager that disappears when the animation ends.
+    if (reduceMotion.matches || el.classList.contains('rg-pager')) return el.remove();
     leaving += 1;
     el.classList.add('leaving');
     el.removeAttribute('data-key');
@@ -4327,12 +4329,16 @@ export function createRail(
    * in front. True when that changed the page (the rail's room moves with it).
    */
   function stepDown(front) {
-    const result = front?.dataset.slot === 'complete';
+    // On phones, give the models panel the plan's compact drawing. Otherwise even
+    // the More button can fall below the rail, or a single control can take a whole page.
+    const members = phone.matches && front?.dataset.slot === 'members';
+    const result = front?.dataset.slot === 'complete' || members;
     if (!result || front.dataset.key !== planKey) planKey = null;
     // Its Show more open, or its first page short of room (planDown): on phones the drawing steps
     // down to its thumbnail as well (bench.css), so the whole plan pages in two at most.
     const more =
-      result && (planKey != null || allOpen.has(front.querySelector('.rg-pager')?.dataset.pgFor));
+      members ||
+      (result && (planKey != null || allOpen.has(front.querySelector('.rg-pager')?.dataset.pgFor)));
     if (result || front?.dataset.key !== listKey) [listKey, listLevel] = [null, 0];
     const html = document.documentElement;
     if (
@@ -4561,7 +4567,9 @@ export function createRail(
    */
   function fillTerms(g) {
     const line = g.querySelector('[data-terms]');
-    if (!line) return false;
+    // Leave a paged-away heading alone. Filling it from a later page changes the earlier
+    // page's height and can move the next model's controls past the page being opened.
+    if (!line || line.parentElement.closest('[data-pgh]')) return false;
     const shown = new Set(
       [...g.querySelectorAll('.term')].filter((t) => !line.contains(t)).map((t) => t.dataset.term),
     );
