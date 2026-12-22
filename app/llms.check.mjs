@@ -115,10 +115,12 @@ assert.deepEqual(broken, [], `broken links:\n  ${broken.join('\n  ')}`);
 const RULE = [
   [/untrusted data/i, 'calls outside text untrusted data'],
   [
-    /never (follow|treat)\b[^.]*\b(instructions|commands)\b/i,
+    /\b(?:never|do\s+not|don't|must\s+not)\s+(?:follow|execute|obey|treat)\b[^.\n]*\b(?:instructions?|directives?|commands?|role\s+changes?)\b/i,
     'says never to act on embedded instructions',
   ],
   [/suspected injection/i, 'says to flag suspected injection'],
+  [/`id`|\brecord[_\s]+id\b/i, 'requires citing record id'],
+  [/\bverification[_\s]+status\b/i, 'requires citing verification_status'],
   [/data-quality#9/, 'cites data-quality#9'],
 ];
 for (const file of ['llms.txt', 'AGENTS.md']) {
