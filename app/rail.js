@@ -64,6 +64,7 @@ import { fmtGb, fmtTps, money } from './units.js';
 const WIDE = '(min-width: 1200px) and (orientation: landscape)';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const wideMedia = matchMedia(WIDE);
+const shortPhone = matchMedia('(min-width: 320px) and (max-width: 560px) and (max-height: 760px)');
 const LEAVE_MS = 80; // rail.css .leaving
 const LONG_PRESS_MS = 450;
 const WARM_SLICE_MS = 8; // warm(): layout per idle slice, a part at a time
@@ -84,7 +85,7 @@ const ROW = '.sl, [data-pg] > li';
 // ticked through, not searched: up to twice as many show at once, paging if they must.
 const QUESTION_MAX = 10;
 const questionMax = (g) => (SLOT(g?.dataset.slot)?.multi ? 2 * QUESTION_MAX : QUESTION_MAX);
-// A plan's primary rows, by their labels (summaryHtml data-pin): on its first page always.
+// A plan's primary rows (summaryHtml data-pin) stay on the first page when they fit.
 const PLAN_PRIMARY = new Set(['Parts', 'Cost', 'Price', 'Speed']);
 // Where a group's "Words used here" line goes (groupHtml): under its question, or under a result.
 // It is filled from what is on screen once the group is laid out (fillTerms).
@@ -1457,12 +1458,12 @@ export function createRail(
     let rows = '';
     // Jargon in the rows is a term (terms.js), each underlined once in the summary.
     const seen = new Set();
-    // A plan's cost (schema cls "cost") leads its rows: its first page always has it.
+    // The cost leads the plan's rows, including when a short phone has to page them.
     const isCost = ([cls]) => plan && String(cls).split(' ').includes('cost');
     for (const line of plan ? [...rest.filter(isCost), ...rest.filter((l) => !isCost(l))] : rest) {
       const [cls, text] = line;
       const tone = toneOf(cls);
-      // A plan's warnings and caveats stay on its first page (pageIn: pinned).
+      // Warnings and caveats stay out of the secondary facts popover.
       const warn = plan && (tone === 'warn' || tone === 'bad') ? ' data-warn' : '';
       // A plan's secondary row (no warning, not primary) carries its words, for the popover that
       // holds it when the plan folds it away (pageIn foldRows).
@@ -1475,7 +1476,7 @@ export function createRail(
       const kv = /^([^:]{1,16}):\s+(.+)$/.exec(text);
       const f = ofGb(text);
       // The plan's cost and its primary rows (phrasebook summary.parts, .price, .speed,
-      // .route.cost and .route.speed) stay on its first page too; only the secondary ones page.
+      // .route.cost and .route.speed) are pinned unless those rows alone overflow.
       const pin = isCost(line) || (plan && kv && PLAN_PRIMARY.has(kv[1])) ? ' data-pin' : '';
       const folds = pin ? '' : fold(text);
       if (kv)
@@ -4045,6 +4046,11 @@ export function createRail(
   let chipW = null;
   let chipMode = null;
   let foldW = 0;
+  // Leave room for at least one whole row above the pager. The build's key chips
+  // still stay on screen even if they take more than two lines.
+  const chipRows = () =>
+    shortPhone.matches && document.documentElement.classList.contains('vb-result') ? 2 : 3;
+  let foldedRows = 3;
   // The build's own chips: how it is used (the route, its split), what it runs (the model, its
   // family until one is picked, an app plan or a model API) and on what (the machine, a rental,
   // a provider, a server, a setup). They never fold behind "+n" (foldSteps).
@@ -4110,8 +4116,7 @@ export function createRail(
     foldW = steps.clientWidth;
     // What else the caller measures, in the same layout (render: the rail's room).
     read?.();
-    // Three lines at most, phones too: an earlier answer stays one tap away wherever it can (S-4).
-    const lines = 3;
+    foldedRows = chipRows();
     const fits = (shown) => {
       let n = 1;
       let x = 0;
@@ -4123,7 +4128,7 @@ export function createRail(
           x = w;
         } else x += (x ? STEP_GAP : 0) + w;
       }
-      return n <= lines;
+      return n <= foldedRows;
     };
     const ov = items.filter((li) => li.classList.contains('st-ovl'));
     const chips = items.filter((li) => li !== more && !ov.includes(li));
@@ -4260,6 +4265,7 @@ export function createRail(
     if (at !== roomAt) [roomAt, roomPx] = [at, 0];
     roomPx = Math.max(roomPx, body.clientHeight);
     fitting = true;
+    if (foldedRows !== chipRows()) foldSteps();
     fitSteps();
     // Rows on their way out (leave animation) take no room.
     root.classList.add('is-fitting');
@@ -4335,7 +4341,7 @@ export function createRail(
     const result = front?.dataset.slot === 'complete' || members;
     if (!result || front.dataset.key !== planKey) planKey = null;
     // Its Show more open, or its first page short of room (planDown): on phones the drawing steps
-    // down to its thumbnail as well (bench.css), so the whole plan pages in two at most.
+    // down to its thumbnail as well (bench.css), leaving more room for the plan.
     const more =
       members ||
       (result && (planKey != null || allOpen.has(front.querySelector('.rg-pager')?.dataset.pgFor)));
@@ -4509,6 +4515,12 @@ export function createRail(
     };
     foot(others.filter(linkable));
     if (front) {
+      // A first-page fit resets the pager. Keep the requested page in case the plan still
+      // overflows after the drawing steps down.
+      const planPage =
+        phone.matches && front.dataset.slot === 'complete'
+          ? (pages.get(front.querySelector('.rg-pager')?.dataset.pgFor)?.page ?? 0)
+          : null;
       // Phones: a list whose rows page in the figure's usual strip takes the thin strip before
       // it is paged (pageIn): paged once, in the room it keeps.
       thinFirst =
@@ -4545,6 +4557,7 @@ export function createRail(
         pageIn(front);
         clearLazy();
       }
+      if (planPage != null && over()) pageIn(front, false, planPage);
       labelAll(front);
     }
     if (!adv) return;
@@ -4726,7 +4739,7 @@ export function createRail(
    * Advanced adds detail, never a different layout. The question, "Keep …", the worded actions
    * and the route pills stay on every page.
    */
-  function pageIn(g, tight = false) {
+  function pageIn(g, tight = false, planPage = null) {
     retrim = null;
     // Rows hidden by an earlier fit come back first (template `hidden` stays as it is).
     for (const el of g.querySelectorAll('[data-pgh]')) {
@@ -4745,8 +4758,13 @@ export function createRail(
     let st = pages.get(key);
     if (!st) pages.set(key, (st = { page: 0, auto: true, count: 1 }));
     const lists = [...g.querySelectorAll('[data-pg]')].filter((l) => !l.closest('.leaving'));
+    if (planPage != null) {
+      // The full pager replaces Show fewer. A later resize must not reopen that list.
+      allOpen.delete(key);
+      st.page = planPage;
+    }
     const all = allOpen.get(key) ?? null;
-    const one = !all;
+    const one = !all && planPage == null;
     // Simple mode's chosen kind: the rows its first page holds, the rest behind "Show all (n)"
     // (all.more pages through them).
     const kindTop = Boolean(all?.first && all.tab != null && !all.more);
@@ -5065,15 +5083,19 @@ export function createRail(
     // The shortlist's note ("sorted by cost …, not a ranking") and the terms index's note belong
     // to every page of it, and a plan's way to start it (its official link, Run it), its primary
     // rows (data-pin: parts, cost, speed), its warnings and caveats (data-warn: a row that may not
-    // hold, a host low on stock) and its heading ("Your plan" and its name) are never behind Show
-    // more.
+    // hold, a host low on stock) and its heading stay on the first page when they fit.
     // Show more on a plan pages all of it: its primary rows, warnings and way to start it lead
     // its first page rather than take every page's room; its terms line and its ways on (Data
     // sheet, Choose another) stay on every page.
     const planAll = all && g.dataset.slot === 'complete';
     // A question paged a page at a time pages its worded actions (advanced mode's toggles) too.
     const pinActs = one && onePage;
-    const pinned = `.rg-head, .rg-head + .rg-acts, .rg-pager, .rg-routes, .rg-tabs, .sl-bands, .terms-line, [data-key="sl-note"], [data-key="kx-n"], .rs-kicker, .rs-kicker + .rs-title${planAll ? ', .rg-acts:not(.rg-figacts)' : ', .rs-start, [data-pin], [data-warn]'}${pinActs ? ', .rg-acts' : ''}`;
+    // If the pinned content itself still overflows, page the whole plan in order,
+    // including the actions. Only the pager stays on every page.
+    const pinned =
+      planPage != null
+        ? '.rg-pager'
+        : `.rg-head, .rg-head + .rg-acts, .rg-pager, .rg-routes, .rg-tabs, .sl-bands, .terms-line, [data-key="sl-note"], [data-key="kx-n"], .rs-kicker, .rs-kicker + .rs-title${planAll ? ', .rg-acts:not(.rg-figacts)' : ', .rs-start, [data-pin], [data-warn]'}${pinActs ? ', .rg-acts' : ''}`;
     const keep = (el) =>
       !el.matches(`${pinned}, .leaving, [hidden]`) && el.getClientRects().length > 0;
     const OPEN_ACTS = pinActs ? '' : ', .rg-acts:not(.rg-head + .rg-acts)';
