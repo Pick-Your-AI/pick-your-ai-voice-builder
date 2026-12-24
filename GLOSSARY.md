@@ -10,42 +10,42 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 ## 1. Reused Canonical Concepts (`Pick-Your-AI/Knowledge-Base`)
 
-| ID                                    | Label                   | Upper Class            | Voice Builder Grounding                                                                                                              |
-| ------------------------------------- | ----------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `term.context.window_tokens`          | context window          | `upper.Measurement`    | Max context tokens on catalog model (`contracts/v1/docs/COMPONENTS.md:10`, `docs/DATA_SOURCES.md:13`)                                |
-| `term.context.requested_tokens`       | requested tokens        | `upper.Measurement`    | Requested context + output reservation (`contracts/v1/docs/COMPONENTS.md:11`)                                                        |
-| `term.context.reserved_output_tokens` | reserved output tokens  | `upper.Measurement`    | Output token reservation in `context_policy` (`contracts/v1/docs/COMPONENTS.md:11`)                                                  |
-| `term.context.policy_max_tokens`      | context policy limit    | `upper.Rule`           | Operator context ceiling in `context_policy` (`contracts/v1/schemas/component-registry.json:30-34`)                                  |
-| `term.model.family`                   | model family            | `upper.Classification` | Catalog `families[]` grouping (`app/catalog.json:3`, `docs/PICKER_ARCHITECTURE.md:46`)                                               |
-| `term.model.release`                  | model release           | `upper.Artifact`       | Catalog `model` entry with total/active parameters and `kv` layout (`docs/PICKER_ARCHITECTURE.md:47`)                                |
-| `term.model.artifact`                 | model artifact          | `upper.Artifact`       | Quantized file set (format, quantization, byte size, HF repo) (`docs/DATA_SOURCES.md:13,92`, `docs/PICKER_ARCHITECTURE.md:48`)       |
-| `term.model.format`                   | model format            | `upper.Classification` | Weight serialization (`gguf`, `mlx`, `safetensors`, etc.) (`contracts/v1/schemas/component-registry.json:54`, `app/canonical.js:28`) |
-| `term.model.parameters`               | parameter count         | `upper.Measurement`    | Total trainable model weights (`docs/DATA_SOURCES.md:13`, `docs/PICKER_ARCHITECTURE.md:60`)                                          |
-| `term.model.active_parameters`        | active parameters       | `upper.Measurement`    | Per-token active weights in MoE releases (`docs/DATA_SOURCES.md:13,109`)                                                             |
-| `term.precision.weight`               | weight precision        | `upper.Classification` | Named weight storage scheme (`fp16`, `fp8`, `q4_k_m`, `nvfp4`) (`docs/DATA_SOURCES.md:111`)                                          |
-| `term.precision.bits_per_weight`      | bits per weight         | `upper.Measurement`    | Effective stored bits per parameter for an artifact (`docs/PICKER_ARCHITECTURE.md:80`)                                               |
-| `term.memory.device_vram_gb`          | device VRAM             | `upper.Measurement`    | Dedicated accelerator memory (`vram_gb`) (`contracts/v1/docs/COMPONENTS.md:13,48`)                                                   |
-| `term.memory.total_selected_vram_gb`  | total selected VRAM     | `upper.Measurement`    | Aggregate VRAM across selected accelerators (`docs/PICKER_ARCHITECTURE.md:156`)                                                      |
-| `term.memory.unified_gb`              | unified memory          | `upper.Measurement`    | Shared CPU/GPU memory pool with per-machine GPU-usable share (`docs/DATA_SOURCES.md:103`)                                            |
-| `term.memory.system_ram_gb`           | system RAM              | `upper.Measurement`    | Host DRAM used for layer/MoE expert offload (`docs/LOAD_MODEL.md:59-60`)                                                             |
-| `term.memory.kv_cache_bytes`          | KV cache                | `upper.Measurement`    | Attention key/value cache bytes per sequence/context (`docs/DATA_SOURCES.md:93-96`)                                                  |
-| `term.memory.required_vram_gb`        | estimated required VRAM | `upper.Measurement`    | Weights + KV cache + engine overhead estimate (`docs/DATA_SOURCES.md:90`)                                                            |
-| `term.compute.backend`                | compute backend         | `upper.Classification` | Accelerator execution interface (`cuda`, `metal`, `rocm`, `vulkan`, `cpu`) (`app/canonical.js:36`, `docs/DATA_SOURCES.md:17`)        |
-| `term.compute.accelerator`            | accelerator             | `upper.Artifact`       | Physical GPU or unified-memory compute device (`contracts/v1/docs/COMPONENTS.md:13`)                                                 |
-| `term.compute.sku`                    | compute SKU             | `upper.Offering`       | Provisionable host/instance SKU (`compute_profile`) (`contracts/v1/docs/COMPONENTS.md:14`, `docs/AUDIENCES.md:39`)                   |
-| `term.compute.tensor_parallel_size`   | tensor parallel size    | `upper.Configuration`  | GPUs sharing one model's layers via tensor parallelism (`docs/LOAD_MODEL.md:63`)                                                     |
-| `term.compute.device_count`           | device count            | `upper.Configuration`  | Selected physical/logical devices (`device_count`) (`contracts/v1/docs/COMPONENTS.md:13`)                                            |
-| `term.engine.inference_engine`        | inference engine        | `upper.Artifact`       | Serving runtime (`llama.cpp`, `Ollama`, `LM Studio`, `MLX`, `vLLM`) (`app/canonical.js:29-34`, `docs/LOAD_MODEL.md:78-96`)           |
-| `term.deployment.serving_mode`        | serving mode            | `upper.Configuration`  | Deployment execution mode (`api`, `managed`, `self_hosted`, `hybrid`) (`contracts/v1/docs/COMPONENTS.md:8`, `docs/AUDIENCES.md:43`)  |
-| `term.cost.monthly_budget`            | monthly budget          | `upper.Rule`           | User spend cap in `BuildSnapshot.objectives` (`docs/AUDIENCES.md:98`)                                                                |
-| `term.cost.monthly_total`             | estimated monthly cost  | `upper.Measurement`    | Estimated monthly spend for a route or build (`docs/AUDIENCES.md:51-59`)                                                             |
-| `term.meta.index`                     | index                   | `upper.Document`       | Repo location index ([INDEX.md](INDEX.md))                                                                                           |
-| `term.meta.glossary`                  | glossary                | `upper.Document`       | Repo-local glossary ([GLOSSARY.md](GLOSSARY.md))                                                                                     |
-| `term.meta.dictionary`                | dictionary              | `upper.Document`       | Consolidated Knowledge-Base dictionary (`Knowledge-Base/dictionary/`)                                                                |
-| `term.meta.codeowners`                | CODEOWNERS              | `upper.Rule`           | Path ownership rules ([.github/CODEOWNERS](.github/CODEOWNERS))                                                                      |
-| `term.meta.llms_txt`                  | llms.txt                | `upper.Document`       | Static AI-reader entry point ([llms.txt](llms.txt))                                                                                  |
-| `term.meta.roadmap`                   | roadmap                 | `upper.Document`       | Local milestone roadmap ([ROADMAP.md](ROADMAP.md))                                                                                   |
-| `term.meta.agents_md`                 | AGENTS.md               | `upper.Document`       | Repository agent rules ([AGENTS.md](AGENTS.md))                                                                                      |
+| ID                                    | Label                   | Upper Class            | Voice Builder Grounding                                                                                                             |
+| ------------------------------------- | ----------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `term.context.window_tokens`          | context window          | `upper.Measurement`    | Max context tokens on catalog model (`contracts/v1/docs/COMPONENTS.md:10`, `docs/DATA_SOURCES.md:13`)                               |
+| `term.context.requested_tokens`       | requested tokens        | `upper.Measurement`    | Requested context + output reservation (`contracts/v1/docs/COMPONENTS.md:11`)                                                       |
+| `term.context.reserved_output_tokens` | reserved output tokens  | `upper.Measurement`    | Output token reservation in `context_policy` (`contracts/v1/docs/COMPONENTS.md:11`)                                                 |
+| `term.context.policy_max_tokens`      | context policy limit    | `upper.Rule`           | Operator context ceiling in `context_policy` (`contracts/v1/schemas/component-registry.json:29-34`)                                 |
+| `term.model.family`                   | model family            | `upper.Classification` | Catalog `families[]` grouping (`app/catalog.json:3`, `docs/PICKER_ARCHITECTURE.md:46`)                                              |
+| `term.model.release`                  | model release           | `upper.Artifact`       | Catalog `model` entry with total/active parameters and `kv` layout (`docs/PICKER_ARCHITECTURE.md:47`)                               |
+| `term.model.artifact`                 | model artifact          | `upper.Artifact`       | Quantized file set (format, quantization, byte size, HF repo) (`docs/DATA_SOURCES.md:13,92`, `docs/PICKER_ARCHITECTURE.md:48`)      |
+| `term.model.format`                   | model format            | `upper.Classification` | Weight serialization (`gguf`, `mlx`, `safetensors`, etc.) (`contracts/v1/docs/COMPONENTS.md:15`, `app/canonical.js:28`)             |
+| `term.model.parameters`               | parameter count         | `upper.Measurement`    | Total trainable model weights (`docs/DATA_SOURCES.md:13`, `docs/PICKER_ARCHITECTURE.md:60`)                                         |
+| `term.model.active_parameters`        | active parameters       | `upper.Measurement`    | Per-token active weights in MoE releases (`docs/DATA_SOURCES.md:13,109`)                                                            |
+| `term.precision.weight`               | weight precision        | `upper.Classification` | Named weight storage scheme (`fp16`, `fp8`, `q4_k_m`, `nvfp4`) (`docs/DATA_SOURCES.md:111`)                                         |
+| `term.precision.bits_per_weight`      | bits per weight         | `upper.Measurement`    | Effective stored bits per parameter for an artifact (`docs/DATA_SOURCES.md:80`)                                                     |
+| `term.memory.device_vram_gb`          | device VRAM             | `upper.Measurement`    | Dedicated accelerator memory (`vram_gb`) (`contracts/v1/docs/COMPONENTS.md:13,48`)                                                  |
+| `term.memory.total_selected_vram_gb`  | total selected VRAM     | `upper.Measurement`    | Aggregate VRAM across selected accelerators (`docs/PICKER_ARCHITECTURE.md:156`)                                                     |
+| `term.memory.unified_gb`              | unified memory          | `upper.Measurement`    | Shared CPU/GPU memory pool with per-machine GPU-usable share (`docs/DATA_SOURCES.md:103`)                                           |
+| `term.memory.system_ram_gb`           | system RAM              | `upper.Measurement`    | Host DRAM used for layer/MoE expert offload (`docs/LOAD_MODEL.md:59-60`)                                                            |
+| `term.memory.kv_cache_bytes`          | KV cache                | `upper.Measurement`    | Attention key/value cache bytes per sequence/context (`docs/DATA_SOURCES.md:93-96`)                                                 |
+| `term.memory.required_vram_gb`        | estimated required VRAM | `upper.Measurement`    | Weights + KV cache + engine overhead estimate (`docs/DATA_SOURCES.md:90`)                                                           |
+| `term.compute.backend`                | compute backend         | `upper.Classification` | Accelerator execution interface (`cuda`, `metal`, `rocm`, `vulkan`, `cpu`) (`app/canonical.js:36`, `docs/DATA_SOURCES.md:17`)       |
+| `term.compute.accelerator`            | accelerator             | `upper.Artifact`       | Physical GPU or unified-memory compute device (`contracts/v1/docs/COMPONENTS.md:13`)                                                |
+| `term.compute.sku`                    | compute SKU             | `upper.Offering`       | Provisionable host/instance SKU (`compute_profile`) (`contracts/v1/docs/COMPONENTS.md:14`, `docs/AUDIENCES.md:39`)                  |
+| `term.compute.tensor_parallel_size`   | tensor parallel size    | `upper.Configuration`  | GPUs sharing one model's layers via tensor parallelism (`docs/LOAD_MODEL.md:63`)                                                    |
+| `term.compute.device_count`           | device count            | `upper.Configuration`  | Selected physical/logical devices (`device_count`) (`contracts/v1/docs/COMPONENTS.md:13`)                                           |
+| `term.engine.inference_engine`        | inference engine        | `upper.Artifact`       | Serving runtime (`llama.cpp`, `Ollama`, `LM Studio`, `MLX`, `vLLM`) (`app/canonical.js:29-34`, `docs/LOAD_MODEL.md:78-96`)          |
+| `term.deployment.serving_mode`        | serving mode            | `upper.Configuration`  | Deployment execution mode (`api`, `managed`, `self_hosted`, `hybrid`) (`contracts/v1/docs/COMPONENTS.md:8`, `docs/AUDIENCES.md:43`) |
+| `term.cost.monthly_budget`            | monthly budget          | `upper.Rule`           | User spend cap in `BuildSnapshot.objectives` (`docs/AUDIENCES.md:98`)                                                               |
+| `term.cost.monthly_total`             | estimated monthly cost  | `upper.Measurement`    | Estimated monthly spend for a route or build (`docs/AUDIENCES.md:51-59`)                                                            |
+| `term.meta.index`                     | index                   | `upper.Document`       | Repo location index ([INDEX.md](INDEX.md))                                                                                          |
+| `term.meta.glossary`                  | glossary                | `upper.Document`       | Repo-local glossary ([GLOSSARY.md](GLOSSARY.md))                                                                                    |
+| `term.meta.dictionary`                | dictionary              | `upper.Document`       | Consolidated Knowledge-Base dictionary (`Knowledge-Base/dictionary/`)                                                               |
+| `term.meta.codeowners`                | CODEOWNERS              | `upper.Rule`           | Path ownership rules ([.github/CODEOWNERS](.github/CODEOWNERS))                                                                     |
+| `term.meta.llms_txt`                  | llms.txt                | `upper.Document`       | Static AI-reader entry point ([llms.txt](llms.txt))                                                                                 |
+| `term.meta.roadmap`                   | roadmap                 | `upper.Document`       | Local milestone roadmap ([ROADMAP.md](ROADMAP.md))                                                                                  |
+| `term.meta.agents_md`                 | AGENTS.md               | `upper.Document`       | Repository agent rules ([AGENTS.md](AGENTS.md))                                                                                     |
 
 ---
 
@@ -117,7 +117,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Configuration`
 - **Definition:** Repeatable per-model slot projection (`d0`, `d1`, up to 4 models sharing one machine's hardware and host settings) used by `load.js` to model concurrent multi-model memory, swapping, and bandwidth contention.
 - **Datatype:** `object`
-- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:63`, `docs/LOAD_MODEL.md:10-29`, `app/schema.json:42-64`
+- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:64`, `docs/LOAD_MODEL.md:10-29`, `app/schema.json:42-64`
 
 ### `term.voice_builder.hearing_layer`
 
@@ -133,7 +133,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Document`
 - **Definition:** Recognizer `keyterms` hints and `"heard" -> "meant"` replacement rules split between the reviewed git-tracked seed (`app/dictionary.json`) and gitignored machine-local corrections (`app/dictionary.local.json`).
 - **Datatype:** `object`
-- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:80,103-104`, `app/dictionary.json:1-33`, `app/server.mjs:34-39`
+- **Cite:** `docs/SYSTEM_ARCHITECTURE.md:76,81,104-105`, `app/dictionary.json:1-33`, `app/server.mjs:62-67`
 - **Not to confuse with:** `term.meta.dictionary`, `term.meta.glossary`
 
 ### `term.voice_builder.speech_act`
@@ -168,15 +168,15 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Definition:** Calibrated per-layer routing and kernel dispatch latency in microseconds (`moeLayerUs`) multiplied by MoE block count (`moeBlocks`) per decode step in `app/estimator.js` (superseding the older flat `moeStepMs` description in `docs/DATA_SOURCES.md:109`).
 - **Datatype:** `number`
 - **Unit:** `us/layer`
-- **Cite:** `app/estimator.js:560-600`, `docs/calibration/README.md:6`
+- **Cite:** `app/estimator.js:638-682`, `docs/calibration/README.md:6`
 
 ### `term.voice_builder.headroom_reserve`
 
 - **Label:** `headroom reserve` (alt: `memory headroom`)
 - **Upper class:** `upper.Scope`
-- **Definition:** Memory and thread reservation withheld from model placement so the host remains usable for other apps; currently toggled via the `reserve` boolean slot (`app/schema.json:3617-3622`) applying a catalog-assumed `reserveGb`, with numeric per-resource GB settings proposed in `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`.
+- **Definition:** Memory and thread reservation withheld from model placement so the host remains usable for other apps; currently toggled via the `reserve` boolean slot (`app/schema.json:4338-4363`) applying a catalog-assumed `reserveGb`, with numeric per-resource GB settings proposed in `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`.
 - **Datatype:** `boolean` (runtime toggle) / `number` (proposed GB settings)
-- **Cite:** `app/schema.json:3617-3622`, `docs/LOAD_MODEL.md:41`, `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`
+- **Cite:** `app/schema.json:4338-4363`, `docs/LOAD_MODEL.md:41`, `docs/CONTRACT_PROPOSAL_DRAFT.md:20,34`
 
 ### `term.voice_builder.kv_cache_quantization`
 
@@ -193,7 +193,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Offering`
 - **Definition:** Dated demo-only shopping record (`app/offers/*.json`) for non-local routes (assistant plans, API sheets, endpoints, GPU rentals, on-prem/colo, facilities) carrying source URL, `checked_at` date, and evidence status (`sourced`, `inferred`, `unknown`, `vendor_states`, `community`).
 - **Datatype:** `object`
-- **Cite:** `app/offers.js:1-11`, `docs/SYSTEM_ARCHITECTURE.md:47,102`, `docs/AUDIENCES.md:85-96`
+- **Cite:** `app/offers.js:1-11`, `docs/SYSTEM_ARCHITECTURE.md:47,103`, `docs/AUDIENCES.md:85-96`
 
 ### `term.voice_builder.non_commercial_rights_flag`
 
@@ -209,7 +209,7 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 - **Upper class:** `upper.Rule`
 - **Definition:** Optional Worker authentication check (`worker/src/access.js`), on when `REQUIRE_ACCESS` is not `false` (off for the public demo), then fail-closed: verifies `Cf-Access-Jwt-Assertion` RS256 JWKS signatures (`iss`, `aud`, `exp`, `nbf`) alongside same-origin checks before proxying paid ElevenLabs STT/TTS or TypeSafe Jev calls.
 - **Datatype:** `concept`
-- **Cite:** `worker/src/access.js:71-182`, `worker/src/index.js:204-220`, `docs/DEPLOYMENT.md:19-26,80-97`
+- **Cite:** `worker/src/access.js:71-182`, `worker/src/index.js:209-228`, `docs/DEPLOYMENT.md:21-31,88-105`
 
 ### `term.voice_builder.provenance_manifest`
 
