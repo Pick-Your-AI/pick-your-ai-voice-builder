@@ -24,6 +24,7 @@
     "check:worker": "node scripts/worker.check.mjs",
     "check:deploy": "node scripts/deploy.check.mjs",
     "check:recording-browser": "node scripts/recording.browser.mjs",
+    "check:share-browser": "node scripts/share.browser.mjs",
     "build:dist": "node scripts/build-dist.mjs",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",

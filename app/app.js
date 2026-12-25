@@ -1125,10 +1125,16 @@ function downloadJson() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-/** A build from a shared link: its values through the engine's own checks, as a new turn. */
-function openShared() {
+/**
+ * A build from a shared link: its values through the engine's own checks, as a new turn. Like any
+ * turn it waits for the late data (commit): until that is in the opening stays, without the speed
+ * dial (nothing to size yet), and the address keeps the link, so a reload opens it too.
+ */
+async function openShared() {
   const m = new RegExp(`^#${SHARE_KEY}=([\\w-]+)$`).exec(location.hash);
   if (!m) return false;
+  renderGauges();
+  await loadLate();
   // `history` in this module is the undo history; the browser's is window.history.
   window.history.replaceState(null, '', location.pathname + location.search);
   let data;
@@ -2171,17 +2177,24 @@ function readHeld() {
   held.reply = null;
   for (const [raw, kind] of held.inputs.splice(0)) onFinal(raw, kind);
 }
+/** The turns, then the words, that waited for the late data, once it is in. */
+function runWaiting() {
+  if (!lateIn()) return;
+  const waiting = [...afterLate];
+  afterLate.clear();
+  for (const fn of waiting) fn();
+  readHeld();
+}
 function loadLate() {
   if (lateIn()) return Promise.resolve();
   return globalThis.__vbLate.load().then(
     (text) => {
       engineWorker?.postMessage({ type: 'late', text });
       optionCache = { state: null, lists: new Map() };
+      // Before the first screen (openShared): nothing to draw again, and no build to answer yet.
+      if (!started) return;
       render();
-      const waiting = [...afterLate];
-      afterLate.clear();
-      for (const fn of waiting) fn();
-      readHeld();
+      runWaiting();
     },
     // Offline for a moment: again shortly.
     () => new Promise((r) => setTimeout(r, 2000)).then(loadLate),
@@ -3184,18 +3197,18 @@ function showSession() {
 }
 showSession();
 // A shared build link (#b=…): its decided values become the first frame of the history.
-const shared = openShared();
+const shared = await openShared();
 started = true;
 // The first screen's view model in a task of its own: drawing the rail is the next one.
 view = { state, vm: viewModel(state) };
 await nextTask();
 render();
 pushFrame('', shared ? 'Opened a shared build.' : '');
-readHeld();
 if (shared)
   showReply(
     'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.',
   );
+runWaiting();
 // Jargon on screen (terms.js): a tap opens its plain explanation; "More about …" opens the full
 // Explain panel, the same as asking for it: focus goes to its heading, and back to the term when
 // it closes (rail.js explainFrom, S2).
