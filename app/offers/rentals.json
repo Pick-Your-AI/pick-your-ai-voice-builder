@@ -334,7 +334,7 @@
       "name": "Runpod Pods + Serverless",
       "pricingUrl": "https://www.runpod.io/pricing",
       "machineReadable": "https://api.runpod.io/graphql (query gpuTypes{securePrice communityPrice})",
-      "checked": "2026-12-02",
+      "checked": "2026-12-24",
       "billing": "per second, no commitment",
       "note": null
     },
@@ -343,7 +343,7 @@
       "name": "Lambda Cloud",
       "pricingUrl": "https://lambda.ai/pricing",
       "machineReadable": null,
-      "checked": "2026-12-02",
+      "checked": "2026-12-24",
       "billing": "per GPU-hour, plus sales tax/VAT",
       "note": null
     },
@@ -352,7 +352,7 @@
       "name": "CoreWeave",
       "pricingUrl": "https://www.coreweave.com/pricing",
       "machineReadable": null,
-      "checked": "2026-12-02",
+      "checked": "2026-12-24",
       "billing": "per instance-hour; 'Inference single GPU price' column = instance/8",
       "note": null
     },
@@ -361,7 +361,7 @@
       "name": "Together GPU Clusters",
       "pricingUrl": "https://www.together.ai/gpu-clusters",
       "machineReadable": null,
-      "checked": "2026-12-02",
+      "checked": "2026-12-24",
       "billing": null,
       "note": "Reserved 91+ days and GB200/GB300 NVL72: request capacity"
     },
@@ -370,7 +370,7 @@
       "name": "Google Compute Engine accelerator-optimized VMs",
       "pricingUrl": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
       "machineReadable": null,
-      "checked": "2026-12-02",
+      "checked": "2026-12-24",
       "billing": null,
       "note": "A4 (B200) has no plain on-demand price (N/A); available via DWS Flex-start/Calendar, Spot, or CUDs. GB200 (A4X) not in static page."
     },
@@ -379,7 +379,7 @@
       "name": "Azure Virtual Machines (Linux)",
       "pricingUrl": "https://azure.microsoft.com/pricing/details/virtual-machines/linux/",
       "machineReadable": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08",
+      "checked": "2026-12-24",
       "billing": null,
       "note": null
     },
@@ -885,7 +885,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:b200:serverless_flex_worker",
@@ -907,7 +907,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:h200-141gb:serverless_flex_worker",
@@ -929,7 +929,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:h100-80gb:serverless_flex_worker",
@@ -951,7 +951,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:rtx-pro-6000-96gb:serverless_flex_worker",
@@ -973,7 +973,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:a100-80gb:serverless_flex_worker",
@@ -995,7 +995,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "runpod:rtx-5090-32gb:serverless_flex_worker",
@@ -1017,7 +1017,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.runpod.io/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:b200:1-click-cluster-2wk-1yr,-16-GPUs",
@@ -1039,7 +1039,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:b200:1-click-cluster-2wk-1yr,-64-GPUs",
@@ -1061,7 +1061,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:b200:1-click-cluster-2wk-1yr,-256+-GPUs",
@@ -1083,7 +1083,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:h100-80gb:1-click-cluster-2wk-1yr,-16-GPUs",
@@ -1105,7 +1105,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:h100-80gb:1-click-cluster-2wk-1yr,-64-GPUs",
@@ -1127,7 +1127,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "lambda:h100-80gb:1-click-cluster-2wk-1yr,-256-GPUs",
@@ -1149,7 +1149,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://lambda.ai/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:gb200:on_demand",
@@ -1173,7 +1173,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:b300:on_demand",
@@ -1197,7 +1197,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:b300:spot",
@@ -1221,7 +1221,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:b200:on_demand",
@@ -1245,7 +1245,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:b200:spot",
@@ -1269,7 +1269,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:h200-141gb:on_demand",
@@ -1293,7 +1293,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:h200-141gb:spot",
@@ -1317,7 +1317,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:h100-80gb:on_demand",
@@ -1341,7 +1341,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:h100-80gb:spot",
@@ -1365,7 +1365,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:a100-80gb:on_demand",
@@ -1389,7 +1389,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:a100-80gb:spot",
@@ -1413,7 +1413,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:l40s-48gb:on_demand",
@@ -1437,7 +1437,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:l40s-48gb:spot",
@@ -1461,7 +1461,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:l40-48gb:on_demand",
@@ -1485,7 +1485,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:l40-48gb:spot",
@@ -1509,7 +1509,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:rtx-pro-6000-96gb:on_demand",
@@ -1533,7 +1533,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:rtx-pro-6000-96gb:spot",
@@ -1557,7 +1557,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:rtx-pro-6000-96gb:on_demand:on_demand-1",
@@ -1581,7 +1581,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:rtx-pro-6000-96gb:spot:spot-1",
@@ -1605,7 +1605,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "coreweave:gh200-96gb:on_demand",
@@ -1629,7 +1629,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://www.coreweave.com/pricing",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h100-80gb:on_demand",
@@ -1651,7 +1651,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h100-80gb:on_demand:spot-1",
@@ -1673,7 +1673,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h100-80gb:on_demand:reserved-2",
@@ -1695,7 +1695,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h100-80gb:on_demand:reserved-3",
@@ -1717,7 +1717,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h200-141gb:on_demand",
@@ -1739,7 +1739,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h200-141gb:on_demand:spot-1",
@@ -1761,7 +1761,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h200-141gb:on_demand:reserved-2",
@@ -1783,7 +1783,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:h200-141gb:on_demand:reserved-3",
@@ -1805,7 +1805,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b200:on_demand",
@@ -1827,7 +1827,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b200:on_demand:spot-1",
@@ -1849,7 +1849,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b200:on_demand:reserved-2",
@@ -1871,7 +1871,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b200:on_demand:reserved-3",
@@ -1893,7 +1893,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b300:on_demand",
@@ -1915,7 +1915,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b300:on_demand:spot-1",
@@ -1937,7 +1937,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b300:on_demand:reserved-2",
@@ -1959,7 +1959,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "together-gpu-clusters:b300:on_demand:reserved-3",
@@ -1981,7 +1981,7 @@
       "unknowns": ["minimum cluster size"],
       "status": {},
       "source": "https://www.together.ai/gpu-clusters",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a4-highgpu-8g:dws_flex_start",
@@ -2003,7 +2003,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a4-highgpu-8g:dws_calendar",
@@ -2025,7 +2025,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a4-highgpu-8g:cud_1y",
@@ -2047,7 +2047,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a4-highgpu-8g:cud_3y",
@@ -2069,7 +2069,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-ultragpu-8g:dws_flex_start",
@@ -2091,7 +2091,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-ultragpu-8g:dws_calendar",
@@ -2113,7 +2113,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-ultragpu-8g:cud_1y",
@@ -2135,7 +2135,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-ultragpu-8g:cud_3y",
@@ -2157,7 +2157,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-megagpu-8g:dws_flex_start",
@@ -2179,7 +2179,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-megagpu-8g:dws_calendar",
@@ -2201,7 +2201,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-megagpu-8g:cud_1y",
@@ -2223,7 +2223,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-megagpu-8g:cud_3y",
@@ -2245,7 +2245,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-highgpu-8g:dws_flex_start",
@@ -2267,7 +2267,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-highgpu-8g:dws_calendar",
@@ -2289,7 +2289,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-highgpu-8g:cud_1y",
@@ -2311,7 +2311,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a3-highgpu-8g:cud_3y",
@@ -2333,7 +2333,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-ultragpu-1g:dws_flex_start",
@@ -2355,7 +2355,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-ultragpu-1g:cud_1y",
@@ -2377,7 +2377,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-ultragpu-1g:cud_3y",
@@ -2399,7 +2399,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-highgpu-1g:dws_flex_start",
@@ -2421,7 +2421,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-highgpu-1g:cud_1y",
@@ -2443,7 +2443,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:a2-highgpu-1g:cud_3y",
@@ -2465,7 +2465,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-48:flex_cud_1y",
@@ -2487,7 +2487,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-48:flex_cud_3y",
@@ -2509,7 +2509,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-48:dws_flex_start",
@@ -2531,7 +2531,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-48:resource_cud_1y",
@@ -2553,7 +2553,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-48:resource_cud_3y",
@@ -2575,7 +2575,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-384:flex_cud_1y",
@@ -2597,7 +2597,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-384:flex_cud_3y",
@@ -2619,7 +2619,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-384:dws_flex_start",
@@ -2641,7 +2641,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-384:resource_cud_1y",
@@ -2663,7 +2663,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "gcp:g4-standard-384:resource_cud_3y",
@@ -2685,7 +2685,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
-      "checked": "2026-12-02"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:on_demand",
@@ -2707,7 +2707,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:reserved_1year_per_hour",
@@ -2729,7 +2729,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:reserved_3years_per_hour",
@@ -2751,7 +2751,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:reserved_5years_per_hour",
@@ -2773,7 +2773,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:spot",
@@ -2795,7 +2795,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H100_v5:low_priority",
@@ -2817,7 +2817,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_NC40ads_H100_v5:spot",
@@ -2839,7 +2839,7 @@
       "unknowns": [],
       "status": { "gpusPerUnit": "inferred" },
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_NC40ads_H100_v5:on_demand",
@@ -2861,7 +2861,7 @@
       "unknowns": [],
       "status": { "gpusPerUnit": "inferred" },
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_NC40ads_H100_v5:reserved_1year_per_hour",
@@ -2883,7 +2883,7 @@
       "unknowns": [],
       "status": { "gpusPerUnit": "inferred" },
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_NC40ads_H100_v5:reserved_3years_per_hour",
@@ -2905,7 +2905,7 @@
       "unknowns": [],
       "status": { "gpusPerUnit": "inferred" },
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_NC40ads_H100_v5:low_priority",
@@ -2927,7 +2927,7 @@
       "unknowns": [],
       "status": { "gpusPerUnit": "inferred" },
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96amsr_A100_v4:low_priority",
@@ -2949,7 +2949,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96amsr_A100_v4:spot",
@@ -2971,7 +2971,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96amsr_A100_v4:on_demand",
@@ -2993,7 +2993,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96amsr_A100_v4:reserved_1year_per_hour",
@@ -3015,7 +3015,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96amsr_A100_v4:reserved_3years_per_hour",
@@ -3037,7 +3037,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND128isr_NDR_GB200_v6:on_demand",
@@ -3059,7 +3059,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND128isr_NDR_GB200_v6:reserved_1year_per_hour",
@@ -3081,7 +3081,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND128isr_NDR_GB200_v6:reserved_3years_per_hour",
@@ -3103,7 +3103,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H200_v5:low_priority",
@@ -3125,7 +3125,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_H200_v5:on_demand",
@@ -3147,7 +3147,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_MI300X_v5:spot",
@@ -3169,7 +3169,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_MI300X_v5:low_priority",
@@ -3191,7 +3191,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "azure:Standard_ND96isr_MI300X_v5:on_demand",
@@ -3213,7 +3213,7 @@
       "unknowns": [],
       "status": {},
       "source": "https://prices.azure.com/api/retail/prices",
-      "checked": "2026-12-08"
+      "checked": "2026-12-24"
     },
     {
       "id": "uc:a10-24gb|fluence|datacenter|on_demand|1",

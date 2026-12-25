@@ -1173,14 +1173,16 @@ check('rentals: every offer shows its own age; only an offer old at the refresh 
   assert.ok(aged.every((r) => !r.stale));
   for (const r of aged) {
     const f = fresh.find((x) => x.id === r.id);
-    // A check dated after the reader's local today is clamped to 0 days, so it ages 19 or 20 days.
+    // A check dated after the reader's local today is clamped to 0 days, so it ages 19 or 20 days,
+    // or fewer for a price read by hand after the refresh.
     if (f.ageDays > 0) assert.equal(r.ageDays, f.ageDays + 20, r.id);
-    else assert.ok(r.ageDays >= 19 && r.ageDays <= 20, r.id);
+    else assert.ok(r.ageDays <= 20 && (r.ageDays >= 19 || Date.parse(r.checked) > refreshed), r.id);
     assert.equal(r.mayBeGone, r.via === 'unitedcompute', r.id);
   }
-  // Refreshed five days after these marketplace checks (a United Compute fetch that no longer
-  // saw them), they are stale and follow every current offer; an 11-day-old list price is not.
-  const later = rentalsFor({ gpu: 'H100', now: refreshed, refreshed: Date.parse('2026-12-13') });
+  // Refreshed five days after the newest check here (a United Compute fetch that no longer saw
+  // these listings), they are stale and follow every current offer; a list price is not.
+  const newest = Math.max(refreshed, ...fresh.map((r) => Date.parse(r.checked)));
+  const later = rentalsFor({ gpu: 'H100', now: refreshed, refreshed: newest + 5 * 86_400_000 });
   const firstStale = later.findIndex((r) => r.stale);
   assert.ok(firstStale > 0 && later.slice(firstStale).every((r) => r.stale));
   assert.ok(later.every((r) => r.stale === (r.via === 'unitedcompute')));
@@ -1210,9 +1212,9 @@ check(
           r.monthly.unknowns.includes('data transfer (egress)'),
       );
     }
-    // Hand-checked rows kept through the 2026-12-08 refresh: Together's GPU clusters are not a
-    // United Compute cloud; Azure's NC40ads on-demand price ($6.98/h, eastus) was re-read from
-    // prices.azure.com/api/retail/prices that day (United Compute lists only its spot price).
+    // Hand-checked rows kept through a refresh: Together's GPU clusters are not a United Compute
+    // cloud; Azure's NC40ads on-demand price ($6.98/h, eastus) comes from
+    // prices.azure.com/api/retail/prices (United Compute lists only its spot price).
     const together = rentalsFor({ gpu: 'H100' }).find(
       (r) => r.provider === 'together-gpu-clusters',
     );
@@ -1220,9 +1222,17 @@ check(
     const nc = rentalsFor({ gpu: 'H100 NVL' }).find((r) => r.sku === 'Standard_NC40ads_H100_v5');
     assert.match(nc.gpusPerUnit.note, /inferred/);
     assert.equal(nc.instanceHour.value, 6.98);
-    assert.equal(nc.checked, '2026-12-08');
   },
 );
+
+check('rentals: every hand-checked price was read again on 24 December 2026 or later', () => {
+  const hand = rentalsFile.rentals.filter((r) => r.via !== 'unitedcompute');
+  assert.ok(hand.length > 0);
+  for (const r of hand) {
+    assert.ok(r.checked >= '2026-12-24', `${r.id}: last checked ${r.checked}`);
+    assert.equal(r.checked, rentalsFile.providers.find((p) => p.id === r.provider).checked, r.id);
+  }
+});
 
 check('rentals: catalog hardware ids, unknown GPUs, rentalGpus sizes', () => {
   const byCatalog = rentalsFor({ gpu: 'desktop5090', count: 2 });
