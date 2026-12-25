@@ -232,7 +232,7 @@ Browsers expose only coarse hints (CPU thread count, rounded/capped device memor
 
 ## 13. Local live demo
 
-`app/` runs the local-hardware scenario with a live microphone. It is a local tool only: not part of the site build, not deployed.
+`app/` runs the local-hardware scenario with a live microphone. The same page is public at [voicedemo.pickyour.ai](https://voicedemo.pickyour.ai) (see [DEPLOYMENT.md](DEPLOYMENT.md)); these steps run it on your own computer.
 
 1. Put `ELEVENLABS_API_KEY` and `TYPESAFE_API_KEY` in the repository's `.env` (gitignored; variable names are listed in `.env.example`).
 2. `npm start`, then open http://127.0.0.1:5180 in Chrome or Edge and allow the microphone.

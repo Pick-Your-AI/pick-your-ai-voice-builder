@@ -2,7 +2,7 @@
 
 Repository-local index mapping where domain terms, schemas, rules, runtime code, deployment infrastructure, and documentation live on `main`.
 
-> **State note:** Earlier vocabulary extraction notes (`Knowledge-Base#5#issuecomment-7499807866`) reflected a 3-file placeholder repository prior to the prototype import (`#3`) and deployment wiring (`#6`). `main` now includes vendored research contracts (`contracts/v1/`), architecture and calibration docs (`docs/`), the static prototype and 24 offline check suites (`app/`), the Cloudflare Worker API proxy (`worker/`), Apache origin configuration (`deploy/`), build/verification scripts (`scripts/`), and CI/CD workflows (`.github/workflows/`).
+> **State note:** Earlier vocabulary extraction notes (`Knowledge-Base#5#issuecomment-7499807866`) reflected a 3-file placeholder repository prior to the prototype import (`#3`) and deployment wiring (`#6`). `main` now includes vendored research contracts (`contracts/v1/`), architecture and calibration docs (`docs/`), the static prototype and its offline check suites (`app/`), the Cloudflare Worker API proxy (`worker/`), Apache origin configuration (`deploy/`), build/verification scripts (`scripts/`), and CI/CD workflows (`.github/workflows/`).
 
 ## 1. Governance, Vocabulary & Entry Points
 
@@ -10,19 +10,19 @@ Repository-local index mapping where domain terms, schemas, rules, runtime code,
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [INDEX.md](INDEX.md)                     | Repository-local file inventory pointing to authoritative definitions and schemas                        |
 | [GLOSSARY.md](GLOSSARY.md)               | Draft Voice Builder domain glossary mapped to `Knowledge-Base` `upper.*` and `term.*` IDs                |
-| [ROADMAP.md](ROADMAP.md)                 | Local delivery milestones (`M1`–`M5`) grounded in open issues (`#2`, `#5`, `#8`, `#9`–`#13`)             |
+| [ROADMAP.md](ROADMAP.md)                 | Local delivery milestones (`M1`–`M5`) grounded in open issues (`#9`–`#12`)                               |
 | [llms.txt](llms.txt)                     | Curated AI-reader entry point citing pinned `Knowledge-Base` dictionary and `data-quality#9` rules       |
 | [AGENTS.md](AGENTS.md)                   | Contributor/agent non-negotiables, CI commands, privacy rules, and prompt-injection inoculation          |
 | [.github/CODEOWNERS](.github/CODEOWNERS) | Scoped review ownership (`@Pick-Your-AI/lead-maintainers-voice-builder`) for governance files            |
-| [README.md](README.md)                   | Human overview, local runbook, script table, and repository layout (maintained separately; open PR `#8`) |
+| [README.md](README.md)                   | Human overview, demo status, local runbook, scripts table, and repository layout (maintained separately) |
 
 ## 2. Vendored Research Contract (`contracts/`)
 
-Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1` at SHA `d4bdca479f78439b3b98e7418b37acbaccbaa63c` (`v1.0.0`). Verified byte-for-byte by `npm run contracts:verify`.
+Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1` at the commit in `sourceSha` of `contracts/PROVENANCE.json` (`v1.0.0`). Verified byte-for-byte by `npm run contracts:verify`.
 
 | Path                                                                                                               | What it defines                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [contracts/PROVENANCE.json](contracts/PROVENANCE.json)                                                             | Upstream repo, pinned commit SHA (`d4bdca479f78439b3b98e7418b37acbaccbaa63c`), and 46 file SHA-256 hashes                                                          |
+| [contracts/PROVENANCE.json](contracts/PROVENANCE.json)                                                             | Upstream repo, pinned commit SHA (`sourceSha`), and 46 file SHA-256 hashes                                                                                         |
 | [contracts/v1/README.md](contracts/v1/README.md)                                                                   | Contract overview, tier mapping (T0–T6), layered data model, and critical evaluation invariants                                                                    |
 | [contracts/v1/ADOPTION.md](contracts/v1/ADOPTION.md)                                                               | Research adoption boundaries, outcome vs. severity distinctions, and freeze rules                                                                                  |
 | [contracts/v1/IMPORT_MANIFEST.json](contracts/v1/IMPORT_MANIFEST.json)                                             | 43-file baseline manifest mapping upstream source paths to vendored SHA-256 digests                                                                                |
@@ -93,7 +93,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 
 | Path                                                                 | Contents                                                                                                                       |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [scripts/check.mjs](scripts/check.mjs)                               | Offline test runner executing all 24 `app/*.check.mjs` verification suites                                                     |
+| [scripts/check.mjs](scripts/check.mjs)                               | Offline test runner executing every `app/*.check.mjs` verification suite                                                       |
 | [scripts/contracts.mjs](scripts/contracts.mjs)                       | Contract provenance checker (`verify [--upstream]`) and upstream vendorer (`update [--ref]`)                                   |
 | [scripts/worker.check.mjs](scripts/worker.check.mjs)                 | Offline Cloudflare Worker proxy and RS256 Access JWT verification suite                                                        |
 | [scripts/build-dist.mjs](scripts/build-dist.mjs)                     | Static `dist/` bundler (copies public `app/` browser assets, `contracts/v1/baseline/`, `deploy/.htaccess`, and `version.json`) |
@@ -121,14 +121,14 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 
 ## 7. Frontend & Local Runtime Inventory (`app/`)
 
-> **Inventory note:** `app/` holds the browser application, domain data files, local proxy server, import scripts, and 24 offline test suites. (Documented here for vocabulary traceability; untouched on the governance branch to avoid conflicting with open PR `#8`.)
+> **Inventory note:** `app/` holds the browser application, domain data files, local proxy server, import scripts, and the offline check suites. (Documented here for vocabulary traceability.)
 
 - **Decision & catalog data (`app/*.json`, `app/offers/*.json`):**
   - `app/schema.json` — declarative decision slots, rule-expression conditions, repeatable `deployments` group, `budget`, `hearing.keyterms`, and `conversation` policies.
   - `app/catalog.json` — models, quantized artifacts, hardware machines, hosts, engines, usage profiles, and sourced assumptions.
   - `app/dictionary.json` — reviewed seed keyterms and `"heard" -> "meant"` speech corrections (`app/dictionary.local.json` is gitignored).
   - `app/phrasebook.json` — templated assistant replies and formatting variants.
-  - `app/knowledge.json` — 80 explainable concepts (`short` / `detail` / `technical`) with dated sources.
+  - `app/knowledge.json` — explainable concepts (`short` / `detail` / `technical`) with dated sources.
   - `app/compare.json`, `app/electricity.json`, `app/epoch-hardware.json`, `app/hub-stats.json`, `app/measured.json`, `app/parts.buildcores.json`, `app/quality.json`, `app/tour.json`, `app/LICENSE-buildcores.md`.
   - `app/offers/*.json` (`api.json`, `checklists.json`, `colo.json`, `compliance.json`, `endpoints.json`, `facility.json`, `models-dev.json`, `onprem.json`, `plans.json`, `price-history.json`, `rentals.json`, `team-admin.json`) plus `app/offers/SPOTCHECK.md`.
 - **Core engine, contract bridge & runtime modules (`app/*.js`, `app/server.mjs`):**

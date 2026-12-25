@@ -6,13 +6,13 @@
 
 - [Repository Index](INDEX.md): verified inventory of contracts, docs, worker proxy, scripts, workflows, and `app/` files
 - [Domain Glossary](GLOSSARY.md): `draft` Voice Builder terms mapped to `upper.*` and `term.*` IDs
-- [Roadmap](ROADMAP.md): local milestones grounded in open issues (`#2`, `#5`, `#8`, `#9`–`#13`)
+- [Roadmap](ROADMAP.md): local milestones grounded in open issues (`#9`–`#12`)
 - [Agent & Contributor Rules](AGENTS.md): non-negotiables, offline checks, privacy boundaries, and prompt-injection inoculation
 - [Pinned Knowledge-Base Dictionary](https://github.com/Pick-Your-AI/Knowledge-Base/tree/2927363c509d91bd800086ca124be5f181ae9a02/dictionary): pinned at commit `2927363c509d91bd800086ca124be5f181ae9a02` (`dictionary/upper.json`, `dictionary/terms.json`)
 
 ## Contracts, Data & Architecture
 
-- [Contract Provenance](contracts/PROVENANCE.json): pins `contracts/v1/` byte-identically to `Pick-Your-AI/pick-your-ai-research` commit `d4bdca479f78439b3b98e7418b37acbaccbaa63c` (`v1.0.0`)
+- [Contract Provenance](contracts/PROVENANCE.json): pins `contracts/v1/` byte-identically to the `Pick-Your-AI/pick-your-ai-research` commit in its `sourceSha` (`v1.0.0`)
 - [Contract README](contracts/v1/README.md) & [Component Registry](contracts/v1/schemas/component-registry.json): 29 canonical component kinds across tiers T0–T6
 - [Core Ruleset](contracts/v1/baseline/core-ruleset.json) & [Core Dependency Graph](contracts/v1/baseline/core-dependency-graph.json): 45 starter rules and 59 cross-tier dependency edges
 - [System Architecture](docs/SYSTEM_ARCHITECTURE.md) & [Picker Architecture](docs/PICKER_ARCHITECTURE.md): turn pipeline, decision slots, capacity model, and route isolation
