@@ -100,6 +100,7 @@ Read-only verbatim vendor of `Pick-Your-AI/pick-your-ai-research` `contracts/v1`
 | [scripts/hub-stats.py](scripts/hub-stats.py)                         | DuckDB HTTP-range query against `cfahlgren1/hub-stats` parquet snapshots                                                       |
 | [scripts/diagrams.py](scripts/diagrams.py)                           | Builds `docs/*.svg` from `docs/diagrams/`, outlining text in the brand kit fonts (`--check` reports stale files)               |
 | [scripts/deploy/setup-ssh.sh](scripts/deploy/setup-ssh.sh)           | CI SSH key and pinned `known_hosts` setup for GoDaddy releases                                                                 |
+| [scripts/deploy/newest-commit.sh](scripts/deploy/newest-commit.sh)   | Check that a commit is still the newest on `main`, run right before a deploy goes live                                         |
 | [scripts/deploy/remote-release.sh](scripts/deploy/remote-release.sh) | Atomic GoDaddy release staging, validation, activation, rollback, and pruning                                                  |
 | [scripts/deploy/verify-live.sh](scripts/deploy/verify-live.sh)       | Post-deploy live verification against `version.json` and Worker `/api/health`                                                  |
 

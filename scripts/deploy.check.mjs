@@ -2,7 +2,7 @@
 // Offline checks for the GoDaddy static deploy scripts and GitHub Actions deploy/Pin invariants.
 // Needs no secrets, no keys, and no network.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -22,6 +22,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SETUP_SSH = join(ROOT, 'scripts/deploy/setup-ssh.sh');
 const REMOTE_RELEASE = join(ROOT, 'scripts/deploy/remote-release.sh');
 const VERIFY_LIVE = join(ROOT, 'scripts/deploy/verify-live.sh');
+const NEWEST_COMMIT = join(ROOT, 'scripts/deploy/newest-commit.sh');
 const DEPLOY_HTACCESS = join(ROOT, 'deploy/.htaccess');
 const DEPLOY_YML = join(ROOT, '.github/workflows/deploy-production.yml');
 const PULLFROG_YML = join(ROOT, '.github/workflows/pullfrog.yml');
@@ -201,7 +202,7 @@ function populateValidRelease(dir, sha) {
 }
 
 // 1. Bash syntax check for all deploy scripts.
-for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE]) {
+for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE, NEWEST_COMMIT]) {
   execFileSync('bash', ['-n', script], { stdio: 'pipe' });
 }
 
@@ -601,6 +602,82 @@ assert.match(
   verifyLive,
   /CF_ACCESS_CLIENT_SECRET/,
   'verify-live.sh must keep Cloudflare Access service-token secret support',
+);
+
+// 6. An older commit never replaces a newer one. On 2026-12-22 the deploy of #58 started after the
+//    newer #60 was live and put the older build back: jobs start when a runner is free, not in
+//    commit order. So each job asks right before its change whether its commit is still the newest.
+withTempDir('pyai-newest-', (dir) => {
+  // Stands in for GitHub's API: main is at $MAIN, an empty $MAIN is a failed call, and the first
+  // $FAILS calls fail.
+  const gh = join(dir, 'gh');
+  const calls = join(dir, 'calls');
+  writeFileSync(
+    gh,
+    `#!/usr/bin/env bash
+echo call >>"${calls}"
+[ "$(wc -l <"${calls}")" -gt "$FAILS" ] || exit 1
+[ "$*" = "api repos/o/r/git/ref/heads/main --jq .object.sha" ] && [ -n "$MAIN" ] && echo "$MAIN"
+`,
+  );
+  chmodSync(gh, 0o755);
+  const ask = (sha, main, fails = 0) => {
+    const files = { GITHUB_OUTPUT: join(dir, 'output'), GITHUB_STEP_SUMMARY: join(dir, 'summary') };
+    for (const file of [...Object.values(files), calls]) writeFileSync(file, '');
+    const { status } = spawnSync('bash', [NEWEST_COMMIT, sha], {
+      env: {
+        ...process.env,
+        ...files,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'o/r',
+        MAIN: main,
+        FAILS: String(fails),
+        NEWEST_SLEEP: '0',
+      },
+    });
+    const [output, summary] = Object.values(files).map((file) => readFileSync(file, 'utf8'));
+    return { status, output, summary };
+  };
+  assert.deepEqual(ask(SHA_A, SHA_A), { status: 0, output: 'newest=true\n', summary: '' });
+  const older = ask(SHA_A, SHA_B);
+  assert.equal(older.status, 0, 'a newer commit on main is normal, not a failed run');
+  assert.equal(older.output, 'newest=false\n');
+  assert.match(older.summary, new RegExp(`Not deployed.*${SHA_B}`));
+  assert.equal(ask(SHA_A, SHA_A, 2).output, 'newest=true\n', 'a failed read is tried again');
+  const unread = ask(SHA_A, '');
+  assert.notEqual(unread.status, 0, 'a deploy must stop when main cannot be read');
+  assert.equal(unread.output, '');
+});
+
+const stepsOf = (id) =>
+  deployYml
+    .split(/^(?= {2}[\w-]+:$)/m)
+    .find((job) => job.startsWith(`  ${id}:\n`))
+    .split(/^ {6}- /m)
+    .slice(1);
+for (const [id, goesLive] of [
+  ['deploy-static', / -- activate "\$SHA"/],
+  ['deploy-worker', /npx cf deploy /],
+]) {
+  const steps = stepsOf(id);
+  const at = steps.findIndex((step) => goesLive.test(step));
+  assert.match(steps[at - 1], /newest-commit\.sh/, `${id} must check its commit before going live`);
+  assert.match(
+    steps[at],
+    /^ {8}if: steps\.newest\.outputs\.newest == 'true'$/m,
+    `${id} must go live only with the newest commit on main`,
+  );
+}
+assert.doesNotMatch(
+  stepsOf('rollback-static').join(''),
+  /newest/,
+  'a rollback goes back on purpose, so it must not check for the newest commit',
+);
+// By default a job that joins the queue cancels the one already waiting, even a newer commit's.
+assert.equal(
+  deployYml.match(/^ {6}queue: max$/gm)?.length,
+  deployYml.match(/^ {4}concurrency:$/gm).length,
+  'every deploy and rollback job must keep its place in the queue',
 );
 
 console.log(
