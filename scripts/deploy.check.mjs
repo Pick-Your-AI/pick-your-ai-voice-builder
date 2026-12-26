@@ -2,7 +2,7 @@
 // Offline checks for the GoDaddy static deploy scripts and GitHub Actions deploy/Pin invariants.
 // Needs no secrets, no keys, and no network.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -204,6 +204,94 @@ function populateValidRelease(dir, sha) {
 for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE]) {
   execFileSync('bash', ['-n', script], { stdio: 'pipe' });
 }
+
+// A runner can get an HTML page instead of version.json even after activation succeeds (#61).
+// Replay the verifier without contacting a host. Never print the response body or raw headers.
+withTempDir('pyai-live-', (dir) => {
+  const curl = join(dir, 'curl');
+  writeFileSync(
+    curl,
+    String.raw`#!/usr/bin/env bash
+output=/dev/null
+headers=/dev/null
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    -o) output=$2; shift ;;
+    -D) headers=$2; shift ;;
+  esac
+  shift
+done
+case "$1" in
+  *version.json?probe=*) echo 200 ;;
+  *version.json*)
+    case "$MODE" in
+      offline) exit 28 ;;
+      partial)
+        if [ ! -e "$TMPDIR/partial" ]; then
+          touch "$TMPDIR/partial"
+          printf '{"commit":"%s"}' "$commit" > "$output"
+          exit 28
+        fi
+        # An empty response must not reuse the earlier body.
+        echo 200; exit ;;
+      challenge)
+        printf 'HTTP/2 403\r\nContent-Type: text/html; charset=utf-8\r\nCF-Ray: af0123456789beef-LAX\r\nCf-Mitigated: challenge\r\nSet-Cookie: PRIVATE\r\n\r\n' > "$headers"
+        echo '<html>PRIVATE</html>' > "$output"
+        echo 403; exit ;;
+      invalid) commit=PRIVATE ;;
+      non200)
+        printf 'HTTP/2 503\r\nContent-Type: application/json\r\n\r\n' > "$headers"
+        printf '{"commit":"%s"}' "$commit" > "$output"
+        echo 503; exit ;;
+      stale) commit=$PREVIOUS ;;
+      retry) if [ ! -e "$TMPDIR/tried" ]; then touch "$TMPDIR/tried"; exit 28; fi ;;
+    esac
+    printf 'HTTP/2 200\r\nContent-Type: application/json\r\n\r\n' > "$headers"
+    printf '{"commit":"%s"}' "$commit" > "$output"
+    echo 200 ;;
+  *'/?v='*)
+    echo '<script src="theme-init.js"></script><script src="app.js"></script>' > "$output"
+    printf 'HTTP/2 200\ncontent-type: text/html\ncache-control: no-cache\ncontent-security-policy: test\nx-content-type-options: test\nreferrer-policy: test\npermissions-policy: microphone=(self)\nstrict-transport-security: test\n' ;;
+  */server.mjs|*/eval.mjs|*/.htaccess|*/dictionary.local.json|*/sessions/test.jsonl) echo 404 ;;
+  */api/config) echo '{"mode":"hosted"}' > "$output"; echo 200 ;;
+  http:*) echo '301 https://demo.invalid/' ;;
+  *) echo 'HTTP/2 200' ;;
+esac
+`,
+  );
+  chmodSync(curl, 0o755);
+  function verify(mode, success = false) {
+    const result = spawnSync('bash', [VERIFY_LIVE, SHA_A, 'https://demo.invalid'], {
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        TMPDIR: dir,
+        VERIFY_ATTEMPTS: '2',
+        VERIFY_SLEEP: '0',
+        MODE: mode,
+        commit: SHA_A,
+        PREVIOUS: SHA_B,
+        CF_ACCESS_CLIENT_ID: 'PRIVATE',
+        CF_ACCESS_CLIENT_SECRET: 'PRIVATE',
+      },
+      encoding: 'utf8',
+    });
+    const log = result.stdout + result.stderr;
+    assert.equal(result.status, success ? 0 : 1, log);
+    assert.doesNotMatch(log, /PRIVATE/);
+    return log;
+  }
+  assert.match(
+    verify('challenge'),
+    /HTTP 403 type=text\/html cf-ray=af0123456789beef-LAX cf-mitigated=challenge/,
+  );
+  assert.match(verify('offline'), /curl exit 28/);
+  assert.match(verify('partial'), /HTTP 200 type=- cf-ray=- cf-mitigated=-/);
+  assert.match(verify('invalid'), /HTTP 200 type=application\/json/);
+  assert.match(verify('non200'), /HTTP 503 type=application\/json/);
+  assert.ok(verify('stale').includes(SHA_B));
+  assert.match(verify('retry', true), /Live verification passed/);
+  assert.doesNotMatch(verify('current', true), /attempt 1/);
+});
 
 // 2. setup-ssh.sh writes hardened multiplexed SSH config, parses cleanly with real `ssh -G`,
 //    and never leaks key material.
