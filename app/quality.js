@@ -16,9 +16,58 @@ import { allowed } from './rights.js';
 import { dayText } from './offers/sources.js';
 
 // Set once quality.json is in (late-data.js: after the first question in the page).
+// Core task categories stand in before quality.json loads so API/hosted shared links keep their
+// task answer without fabricating any benchmark score; whenIn replaces them with Q.tasks.
+const FALLBACK_TASKS = [
+  {
+    id: 'conversation',
+    label: 'Conversation',
+    short: 'Conversation',
+    ask: 'chatting, answering questions, giving advice',
+    plain: 'chatting, answering questions, giving advice',
+    independent: [],
+    vendor: [],
+  },
+  {
+    id: 'instructions',
+    label: 'Following instructions',
+    short: 'Instructions',
+    ask: 'keeping to the format, length or style you ask for',
+    plain: 'keeping to the format, length or style you ask for',
+    independent: [],
+    vendor: [],
+  },
+  {
+    id: 'reasoning',
+    label: 'Reasoning',
+    short: 'Reasoning',
+    ask: 'hard problems in maths, science or planning',
+    plain: 'hard problems in maths, science or planning',
+    independent: [],
+    vendor: [],
+  },
+  {
+    id: 'coding',
+    label: 'Coding',
+    short: 'Coding',
+    ask: 'writing and fixing code',
+    plain: 'writing and fixing code',
+    independent: [],
+    vendor: [],
+  },
+  {
+    id: 'tools',
+    label: 'Using tools',
+    short: 'Tools',
+    ask: 'calling functions and APIs correctly',
+    plain: 'acting through other apps and your own code: search, calendars, databases',
+    independent: [],
+    vendor: [],
+  },
+];
 export let QUALITY_CREDIT = '';
 export let QUALITY_CHECKED = '';
-export let QUALITY_TASKS = [];
+export let QUALITY_TASKS = FALLBACK_TASKS;
 export let ECI_CAPTION = '';
 export let EXCLUDED_SOURCES = [];
 let QT = null; // the quantization ladder (Q.quant)
@@ -61,7 +110,7 @@ const fixed = (n, d) =>
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0');
 
 /** A benchmark's name as shown. */
-export const benchName = (bench) => Q.names[bench] ?? bench;
+export const benchName = (bench) => Q.names?.[bench] ?? bench;
 
 /** A score in words, by its unit: Epoch fractions as percent, Arena and ECI as relative points. */
 function valueText(r) {
@@ -220,15 +269,16 @@ function taskOf(task, rows, reasoning) {
  * - gap: why evidence is missing, when known; related: related-model entries named, never scored.
  */
 export function qualityFor(modelId, { reasoning = null } = {}) {
+  const allTasks = Q.tasks ?? [];
   const rows = BY_MODEL().get(modelId) ?? [];
   const own = rows.filter((r) => !r.related);
   const eciRow = own.find((r) => r.by === 'eci') ?? null;
-  const all = Object.fromEntries(Q.tasks.map((t) => [t.id, taskOf(t, own, reasoning)]));
-  const core = Q.tasks.filter((t) => !t.extra).map((t) => all[t.id]);
-  const extras = Q.tasks.filter((t) => t.extra).map((t) => all[t.id]);
+  const all = Object.fromEntries(allTasks.map((t) => [t.id, taskOf(t, own, reasoning)]));
+  const core = allTasks.filter((t) => !t.extra).map((t) => all[t.id]);
+  const extras = allTasks.filter((t) => t.extra).map((t) => all[t.id]);
   const shown = new Set([...core, ...extras].filter((t) => t.known).slice(0, MAX_TASKS));
   for (const t of core) if (shown.size < Math.min(MAX_TASKS, core.length) && !t.known) shown.add(t);
-  const tasks = Q.tasks.map((t) => all[t.id]).filter((t) => shown.has(t));
+  const tasks = allTasks.map((t) => all[t.id]).filter((t) => shown.has(t));
   const known = Boolean(eciRow) || tasks.some((t) => t.known);
   // Non-commercial data among the scores every view shows: its credit line goes with them.
   const nc = tasks.some((t) =>
@@ -236,12 +286,12 @@ export function qualityFor(modelId, { reasoning = null } = {}) {
   );
   return {
     modelId,
-    checked: Q.checked,
+    checked: Q.checked ?? '',
     known,
     eci: eciRow ? { ...scoreOf(eciRow), caption: Q.eci.caption, label: Q.eci.label } : null,
     tasks,
     all,
-    gap: Q.gaps[modelId] ?? (known ? null : Q.none),
+    gap: Q.gaps?.[modelId] ?? (known ? null : (Q.none ?? null)),
     related: rows
       .filter((r) => r.related)
       .map((r) => ({
@@ -250,7 +300,7 @@ export function qualityFor(modelId, { reasoning = null } = {}) {
         url: Q.sources[r.by].url,
       })),
     nc,
-    credit: nc ? `${Q.credit} ${Q.ncCredit}` : Q.credit,
+    credit: nc ? `${Q.credit} ${Q.ncCredit}` : (Q.credit ?? ''),
   };
 }
 
@@ -316,6 +366,7 @@ function familyOf(q, container) {
  * (a general study's steps with this version's step marked: not this model), or 'unknown'.
  */
 export function quantQualityFor(format, { modelId = null } = {}) {
+  if (!QT) return null;
   const raw = typeof format === 'string' ? format : (format?.q ?? null);
   if (!raw) return null;
   const named = /^(.*) \((\w+)\)$/.exec(raw);
@@ -433,7 +484,7 @@ export function measuredWords(m) {
  * names the model it was measured on, its source, licence and checked date.
  */
 export function quantStudiesFor(artifact, { modelId = null } = {}) {
-  if (!modelId || !artifact?.q) return [];
+  if (!QT || !modelId || !artifact?.q) return [];
   const format = artifact.format ?? 'gguf';
   const owner = lower(String(artifact.repo ?? '').split('/')[0]);
   const out = [];
@@ -566,7 +617,7 @@ export function qualityLines(modelId, opts) {
     if (!t.known) lines.push(`${t.short}: no benchmark found`);
   }
   if (x.gap) lines.push(x.gap);
-  lines.push(x.credit.split('. ')[0].replace(/\.$/, ''));
+  if (x.credit) lines.push(x.credit.split('. ')[0].replace(/\.$/, ''));
   if (x.nc) lines.push(Q.ncCredit.replace(/\.$/, ''));
   return lines;
 }
@@ -598,6 +649,9 @@ export function qualityHtml(modelId, opts) {
       : '') +
     `<dl class="q-dl">${rows}</dl>` +
     (x.gap ? `<p class="q-gap">${esc(x.gap)}</p>` : '') +
-    `<p class="q-credit">${esc(x.credit)} Checked ${esc(dayText(x.checked) ?? x.checked)}.</p></div>`
+    (x.credit
+      ? `<p class="q-credit">${esc(x.credit)}${x.checked ? ` Checked ${esc(dayText(x.checked) ?? x.checked)}.` : ''}</p>`
+      : '') +
+    `</div>`
   );
 }
