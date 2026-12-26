@@ -1,7 +1,9 @@
 // What the voice says. The screen shows the whole reply; listening takes longer than reading, so
 // the voice says a short, natural part of it (voiceOf, over the reply's parts from engine.js
-// narrate): a quick acknowledgement, at most one key fact with at most one number, then the next
-// question. Codes, flags, file names, links, quotes and parentheticals are never said, numbers are
+// narrate): the next question, at most one key fact with at most one number, and a quick
+// acknowledgement when there is room, never more than MAX_SENTENCES, MAX_WORDS and MAX_CHARS
+// (capSpoken holds any line to them; the band shows at most MAX_BAND_SENTENCES and
+// MAX_BAND_CHARS, bandOf). Codes, flags, file names, links, quotes and parentheticals are never said, numbers are
 // said round in the audio only ("about 34 gigabytes"; the band shows the plan's 34.3, D-10), and
 // tips and caveats stay on screen, with a short cue the first time ("Ask me for the tip."), never
 // sending the listener to the screen.
@@ -10,12 +12,21 @@
 import { phrases } from './domain.js';
 import { NUMBER, namedNumber } from './units.js';
 
-/** The most words said before the question. */
-export const MAX_WORDS = 25;
-/** The most words said in all, the question included. */
-export const MAX_LINE_WORDS = 30;
-/** The most sentences said, the question included. */
-export const MAX_SENTENCES = 3;
+/** The most sentences said in a turn, the question and a cue included. */
+export const MAX_SENTENCES = 2;
+/** The most words said in a turn (as wordCount counts them), the question included. */
+export const MAX_WORDS = 20;
+/** The most characters said in a turn (as charCount counts them), the question included. */
+export const MAX_CHARS = 120;
+/** The most sentences the voice band shows of a reply before "Read more". */
+export const MAX_BAND_SENTENCES = 2;
+/** The most characters the voice band shows of a reply before "Read more". */
+export const MAX_BAND_CHARS = 200;
+/**
+ * The most items a reply lists: a longer list names that many and how many more are on screen
+ * (template.js `replying`; aloud "or something else").
+ */
+export const MAX_LIST_ITEMS = 3;
 /** The most numbers the finished plan's result line says (its speed, its price, a total). */
 export const MAX_RESULT_NUMBERS = 3;
 /**
@@ -28,14 +39,140 @@ export const MAX_ACK_NUMBERS = 2;
 export const wordCount = (text) =>
   (phrases.speakable(String(text ?? '')).match(/[\p{L}\p{N}$]\S*/gu) ?? []).length;
 
+/** The characters of `text` as the band shows it or as the voice says it (phrases.speakable), the more. */
+export const charCount = (text) =>
+  Math.max(String(text ?? '').trim().length, phrases.speakable(String(text ?? '')).trim().length);
+
 /** `text` as sentences: one ends at . ! or ? before the next one's first word ("incl." does not). */
 export const sentencesOf = (text) =>
   String(text ?? '')
     .split(
-      /(?<!\b(?:[Ii]ncl|[Aa]pprox|[Ee]st|vs|etc|e\.g|i\.e)\.)(?<=[.!?])\s+(?=[\p{Lu}\p{N}$"“'‘(])/u,
+      /(?<!\b(?:[Ii]ncl|[Aa]pprox|[Ee]st|vs|etc|e\.g|i\.e)\.)(?<=[.!?…])\s+(?=[\p{Lu}\p{N}$"“'‘(])/u,
     )
     .map((s) => s.trim())
     .filter(Boolean);
+
+/** How a spoken line breaks the caps (MAX_SENTENCES, MAX_WORDS, MAX_CHARS); empty when it keeps them. */
+export function capFaults(line) {
+  const faults = [];
+  const sentences = sentencesOf(line).length;
+  const words = wordCount(line);
+  const chars = charCount(line);
+  if (sentences > MAX_SENTENCES) faults.push(`${sentences} sentences`);
+  if (words > MAX_WORDS) faults.push(`${words} words`);
+  if (chars > MAX_CHARS) faults.push(`${chars} characters`);
+  return faults;
+}
+const withinCaps = (line) => capFaults(line).length === 0;
+
+/** `text` cut at a clause, else between words, to what `ok` accepts, ending with `end`; or ''. */
+function cutTo(text, ok, end) {
+  const t = String(text ?? '')
+    .trim()
+    .replace(/[.!?…]+$/, '');
+  const at = [...t.matchAll(/[,;:—]\s+|\s+/g)].map((m) => m.index).reverse();
+  for (const i of at) {
+    const s = `${t.slice(0, i).replace(/[,;:—\s]+$/, '')}${end}`;
+    if (ok(s)) return s;
+  }
+  return '';
+}
+
+// An acknowledgement or a filler said before what matters ("Okay: …", "Got it, …", "Sure, …").
+const ACK =
+  /^(?:okay|ok|got it|sure|thanks|thank you|hey there|hi|hello|alright|right|great|noted)\b/i;
+/**
+ * `line` held to the caps, at the one place every line passes before it is said (app.js speak):
+ * a line within them is said as it is; else the question (its last asking sentence) stays, then
+ * as many of the other sentences as fit, facts before a cue ("Ask me for more.") and an
+ * acknowledgement; a sentence too long even alone is cut at a clause.
+ */
+export function capSpoken(line) {
+  const text = String(line ?? '').trim();
+  if (withinCaps(text)) return text;
+  const all = sentencesOf(text);
+  const q = all.findLastIndex((s) => s.endsWith('?'));
+  const cues = new Set(['more', 'tip'].map((k) => phrases.say(`voice.cue.${k}`)));
+  const rank = (s) => (cues.has(s) ? 2 : ACK.test(s) ? 1 : 0);
+  const rest = all
+    .map((s, i) => ({ s, i }))
+    .filter(({ i }) => i !== q)
+    .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i);
+  const kept = new Set(q >= 0 ? [q] : []);
+  const said = (keep) => all.filter((_, i) => keep.has(i)).join(' ');
+  for (const { i } of rest) {
+    const next = new Set([...kept, i]);
+    if (withinCaps(said(next))) kept.add(i);
+  }
+  const out = said(kept);
+  if (out && withinCaps(out)) return out;
+  const one = q >= 0 ? all[q] : (rest[0]?.s ?? text);
+  return cutTo(one, withinCaps, one.endsWith('?') ? '?' : '.') || one;
+}
+
+/**
+ * What the voice band shows of a reply before "Read more": `lead` (the line the voice says of it)
+ * if given, else the reply's first sentences within `budget` characters (a phone's narrower
+ * band); at most MAX_BAND_SENTENCES sentences and MAX_BAND_CHARS characters either way, a first
+ * sentence longer than that cut with "…".
+ */
+export function bandOf(text, lead = '', budget = MAX_BAND_CHARS) {
+  const most = lead ? MAX_BAND_CHARS : Math.min(budget, MAX_BAND_CHARS);
+  let shown = '';
+  for (const s of sentencesOf(String(lead || text || '').trim()).slice(0, MAX_BAND_SENTENCES)) {
+    const next = shown ? `${shown} ${s}` : s;
+    if (shown && next.length > most) break;
+    shown = next;
+  }
+  return shown.length > most ? cutTo(shown, (s) => s.length <= most, '…') : shown;
+}
+
+// A tail that stands for the rest of a list ("4 more on screen", "or something else").
+const LIST_TAIL =
+  /^(?:\d+ more(?: on screen)?|more|others|so on|the like|something else|another(?: on screen)?)$/i;
+// Words that make a piece a clause of its own rather than an item of a list.
+const CLAUSAL =
+  /\b(?:is|are|was|were|be|been|has|have|had|do|does|did|can|could|will|would|should|may|might|must|since|because|which|while|so|if|when|that's|it's)\b/i;
+/**
+ * `pieces` (split at commas) as a list, the last two joined by and/or, each item at most `words`
+ * words; or null. `semi`: split at semicolons (items that hold commas), the last after "; and".
+ */
+function listOf(pieces, semi = false) {
+  const words = semi ? 8 : 6;
+  const tail = (semi ? /^()(?:and|or)\s+(.+)$/ : /^(?:(.*)\s+)?(?:and|or)\s+(.+)$/).exec(
+    pieces.at(-1),
+  );
+  if (!tail) return null;
+  const items = [...pieces.slice(0, -1), ...(tail[1] ? [tail[1]] : []), tail[2]];
+  if (items.length > 2 && CLAUSAL.test(items[0])) items.shift();
+  const short = (s) => s.split(/\s+/).length <= words && !CLAUSAL.test(s);
+  if (items.length < 2 || !items.slice(1).every(short)) return null;
+  return { items, count: items.filter((s) => !LIST_TAIL.test(s.trim())).length };
+}
+/**
+ * The lists in `text` (parentheticals left out): in each clause, items set apart by commas (or
+ * by semicolons, when they hold commas) that end with "and" or "or" before the last ("a phone, a
+ * Windows laptop, a Mac, or a gaming PC"), each a few words; a piece before them that is a clause
+ * ("Which version should it be, for …") is the lead-in. Each as { items, count }, `count` without
+ * a tail that stands for the rest ("3 more on screen").
+ */
+export function listsIn(text) {
+  let t = String(text ?? '');
+  for (let was = ''; was !== t;) {
+    was = t;
+    t = t.replace(/\s*[([][^()[\]]*[)\]]/g, '');
+  }
+  const out = [];
+  for (const m of t.matchAll(/[^:—?!]+?(?=[:—?!]|\.(?:\s|$)|$)/g)) {
+    const semis = m[0].trim().split(/;\s+/);
+    const lists = [
+      semis.length > 1 ? listOf(semis, true) : null,
+      ...semis.map((p) => listOf(p.split(/,\s+/))),
+    ];
+    out.push(...lists.filter(Boolean));
+  }
+  return out;
+}
 
 // What is never said: flags and paths (-ctk, --port, /v1), snake_case and key=value, code,
 // a path or unit pair (models/qwen), a link, a file name, a version string, brackets and quotes.
@@ -171,16 +308,24 @@ export function echoes(question, value) {
 // list is never cut, and a cut keeps a verb.
 const CLAUSE =
   /(?<=[;:])\s+|(?<=,)\s+(?=(?:because|since|so|but|which|while|though|although|as|when|if|unless|then|dropping|giving|keeping|leaving|trading|like)\b)/;
+// Else before ", and …" or ", or …" that starts a clause of its own ("…, and vLLM serves many
+// people at once"), never inside a list ("NVIDIA, AMD, and Intel"); else at any comma
+// ("A token is a piece of text the model reads or writes, on average …").
+const JOINED = /(?<=,)\s+(?=(?:and|or)\s)/;
+const COMMA = /(?<=,)\s+/;
 /** The longest start of `sentence` that `ok` accepts, cut at a clause, or ''. */
 function clauseFit(sentence, ok) {
   if (ok(sentence)) return sentence;
-  const clauses = sentence.split(CLAUSE);
-  for (let n = clauses.length - 1; n > 0; n--) {
-    const s = `${clauses
-      .slice(0, n)
-      .join(' ')
-      .replace(/[,;:]$/, '')}.`;
-    if (wordCount(s) >= 4 && hasVerb(s) && ok(s)) return s;
+  for (const at of [CLAUSE, JOINED, COMMA]) {
+    const clauses = sentence.split(at);
+    for (let n = clauses.length - 1; n > 0; n--) {
+      if (at === JOINED && !hasVerb(clauses[n].replace(/^(?:and|or)\s/, ''))) continue;
+      const s = `${clauses
+        .slice(0, n)
+        .join(' ')
+        .replace(/[,;:]$/, '')}.`;
+      if (wordCount(s) >= 4 && hasVerb(s) && ok(s)) return s;
+    }
   }
   return '';
 }
@@ -198,17 +343,43 @@ function questionWords(text, multi = false) {
   if (last < 0) return null;
   let start = last;
   while (start > 0 && all[start - 1].endsWith('?')) start -= 1;
-  const core = all
-    .slice(start, last + 1)
-    .map((s) => {
-      const m = /^(.*?)(?::|,)\s+((?:[^,?]+,\s+){3,}(?:or\s+)?[^,?]+)\?$/.exec(s);
-      if (!m) return s;
-      const [first, second, third] = m[2].split(/,\s+/);
-      return phrases.say('voice.question.top3', { head: m[1], first, second, third });
-    })
-    .join(' ');
+  const finish = multi ? ` ${phrases.say('voice.question.multi')}` : '';
+  const fits = (q) => withinCaps(`${q}${finish}`);
+  // A question's shorter wordings, longest first: its first three options, its first two, its
+  // head alone ("What do you use?").
+  const shorter = (s, most = 2) => {
+    const m = /^(.*?)(?::|,)\s+((?:[^,?]+,\s+){1,}(?:or\s+)?[^,?]+)\?$/.exec(s);
+    if (!m) return [s];
+    const options = m[2].split(/,\s+/).map((o) => o.replace(/^or\s+/, ''));
+    // Two pieces are a phrase of its own ("2 of the RTX 5090 with vLLM, the 4-bit version"), not options.
+    if (options.length < 3) return [s];
+    const [first, second, third] = options;
+    return [
+      ...(options.length > 3 ? [] : [s]),
+      ...(options.length > 3 && most >= 3
+        ? [phrases.say('voice.question.top3', { head: m[1], first, second, third })]
+        : []),
+      ...(options.length > 2 && most >= 2
+        ? [phrases.say('voice.question.top2', { head: m[1], first, second })]
+        : []),
+      phrases.say('voice.question.head', { head: m[1] }),
+    ];
+  };
+  const asks = all.slice(start, last + 1);
+  // Every asking sentence, a list of more than three options as its first three; when that is
+  // over the caps, the last asking sentence alone in its longest wording within them.
+  const full = asks.map((s) => (/(?:[^,?]+,\s+){3,}/.test(s) ? shorter(s, 3)[0] : s)).join(' ');
+  const core =
+    (fits(full) && full) ||
+    shorter(asks.at(-1), 3).find(fits) ||
+    cutTo(shorter(asks.at(-1)).at(-1), fits, '?') ||
+    full;
   return {
-    question: multi ? `${core} ${phrases.say('voice.question.multi')}` : core,
+    question: `${core}${finish}`,
+    // Its shorter wordings within the caps, longest first, to leave room for an acknowledgement.
+    shorter: shorter(asks.at(-1))
+      .filter((s) => s !== core && s.length < core.length && fits(s))
+      .map((s) => `${s}${finish}`),
     core,
     before: all.slice(0, start).join(' '),
     whole: start === 0 && last === all.length - 1,
@@ -229,7 +400,7 @@ const cueOf = (said) => /^#(\w+)$/.exec(said.trim())?.[1] ?? null;
 export function voiceOf(parts) {
   const ask = parts.findLast((p) => p.role === 'question');
   const asked = ask ? questionWords(ask.voice(), ask.multi) : null;
-  const question = asked?.question ?? '';
+  let question = asked?.question ?? '';
   // A "question" that asks nothing (the shortlist in words, the plan) is what the turn answers.
   const others = parts
     .filter((p) => p !== ask || !asked)
@@ -239,10 +410,10 @@ export function voiceOf(parts) {
   const tips = others.filter((p) => cueOf(p.said) && chunksOf([p.text]).length > 0);
   const spoken = others.filter((p) => !cueOf(p.said));
   let cue = tips.length ? cueOf(tips[0].said) : null;
-  // The words before the question: MAX_WORDS, and fewer after a long question (MAX_LINE_WORDS in
-  // all), with room kept for a cue.
-  const words = () =>
-    Math.min(MAX_WORDS, MAX_LINE_WORDS - wordCount(question)) - (cue ? cueWords(cue) : 0);
+  // The question said shorter than written (or not at all): it waits for "tell me more" too.
+  let shortened = false;
+  // Whether the line with acknowledgement `l`, fact `f` and cue `k` keeps to the caps.
+  const fits = (l, f, k) => withinCaps(spokenLine({ lead: l, fact: f, cue: k, question }));
   // Parts said in full: the screen's words, all of them (no shorter voice.* words, nothing in
   // brackets or dropped); everything else waits for "tell me more".
   const whole = new Set();
@@ -262,11 +433,13 @@ export function voiceOf(parts) {
     return cut;
   };
   const leadPart = spoken.find((p) => p.role === 'lead');
-  let lead = leadPart
-    ? firstOf(leadPart, (s) => wordCount(s) <= words() && numbersIn(s) <= MAX_ACK_NUMBERS)
+  const ack = leadPart
+    ? firstOf(leadPart, (s) => fits(s, '', null) && numbersIn(s) <= MAX_ACK_NUMBERS)
     : '';
-  const fits = (s) =>
-    !repeats(lead, s) && wordCount(`${lead} ${s}`) <= words() && numbersIn(`${s} ${question}`) <= 1;
+  let lead = ack;
+  // A fact said beside acknowledgement `l` and cue `k`: one number at most with the question.
+  const factFits = (l, k) => (s) =>
+    !repeats(l, s) && numbersIn(`${s} ${question}`) <= 1 && fits(l, s, k);
   let fact = '';
   let factPart = null; // the part `fact` says, when it is a fact the turn brought
   const answer = spoken.find((p) => p.role === 'answer');
@@ -279,33 +452,39 @@ export function voiceOf(parts) {
     // The longest wording (one per line, engine.js resultOf) that leaves room for a cue due; with
     // none short enough, the tip waits for "what was the tip".
     const wordings = result.said.split('\n').map((l) => spokenSentences(l).join(' '));
-    const fitsAlone = (l) => wordCount(l) <= words();
     fact =
-      (leadPart?.must && lead && wordings.find((l) => fitsAlone(`${lead} ${l}`))) ||
-      (wordings.find(fitsAlone) ?? wordings[0]);
-    if (cue && wordCount(fact) > words()) cue = null;
-    if (lead && wordCount(`${lead} ${fact}`) > words()) {
+      (leadPart?.must && lead && wordings.find((l) => fits(lead, l, null))) ||
+      (wordings.find((l) => fits('', l, null)) ?? wordings[0]);
+    if (cue && !fits('', fact, cue)) cue = null;
+    if (lead && !fits(lead, fact, cue)) {
       lead = '';
       whole.delete(leadPart);
     }
   } else if (answer) {
     // An answer said in part leaves a cue that there is more, room kept for it. The
-    // acknowledgement stays when the answer fits beside it, the cue left out if need be ("tell me
-    // more" works uncued); else what was asked for comes before the acknowledgement.
+    // acknowledgement stays when the answer fits beside it, the cue left out first ("tell me
+    // more" works uncued, and the band shows "Read more"); else what was asked for is said alone.
     const kept = cue;
     const said = lead;
     const tryWith = (l, c) => {
       lead = l;
       cue = c;
-      fact = firstOf(answer, fits);
+      fact = firstOf(answer, factFits(l, c));
       return Boolean(fact);
     };
     const allSaid = () => !unsaid(answer.text, `${lead} ${fact}`);
-    const found =
-      tryWith(said, kept ?? 'more') ||
-      (said && tryWith(said, kept)) ||
-      tryWith('', kept ?? 'more') ||
-      tryWith('', kept);
+    const cues = [...new Set([kept ?? 'more', kept, null])];
+    const anyway = () => (said ? [said, ''] : ['']).some((l) => cues.some((k) => tryWith(l, k)));
+    // What was asked for comes before the next question: when no part of it fits beside the
+    // question, it is said without it (the question waits for "tell me more", and is on screen).
+    let found = anyway();
+    if (!found && question) {
+      const asking = question;
+      question = '';
+      found = anyway();
+      if (found) shortened = true;
+      else question = asking;
+    }
     // Nothing of it fits: the acknowledgement, and the cue that there is more.
     if (!found) {
       lead = said;
@@ -314,38 +493,79 @@ export function voiceOf(parts) {
     } else if (!lead) whole.delete(leadPart);
     // All of it said: no cue that there is more.
     if (fact && allSaid()) cue = kept;
-  } else
-    for (const p of [
+  } else {
+    // The turn's first fact that fits: beside the acknowledgement and the cue, else without the
+    // cue, else without the acknowledgement (a fact matters more than the "Okay" before it).
+    const facts = [
       ...spoken.filter((x) => x.role === 'fact'),
       // What the question says before it asks ("… so it's locked on. Which others …?").
       ...(asked?.before ? [{ role: 'fact', text: ask.text, said: asked.before }] : []),
       ...spoken.filter((x) => x.role === 'suggest'),
-    ]) {
-      fact = firstOf(p, fits);
-      if (fact) {
-        factPart = p;
-        break;
-      }
+    ];
+    const cues = [...new Set([cue, null])];
+    const ways = (lead ? [lead, ''] : ['']).flatMap((l) => cues.map((k) => [l, k]));
+    for (const [l, k] of ways) {
+      factPart = facts.find((p) => (fact = firstOf(p, factFits(l, k))));
+      if (!fact) continue;
+      if (!l && lead) whole.delete(leadPart);
+      lead = l;
+      cue = k;
+      break;
     }
-  // At most MAX_SENTENCES are said, the cue apart (a fixed few words): a pick is always
-  // acknowledged (N-1), so a fact the turn only brought waits for "tell me more" first; what was
-  // asked for (an answer, the plan's result) goes before its acknowledgement.
-  const over = () => sentencesOf(spokenLine({ lead, fact, question })).length > MAX_SENTENCES;
-  if (fact && factPart && over()) {
-    fact = '';
-    whole.delete(factPart);
   }
+  // Within the caps whatever was picked: the cue goes first, then the acknowledgement, then the
+  // fact (the acknowledgement comes back when it fits alone with the question).
+  const over = () => !fits(lead, fact, cue);
+  if (cue && over()) cue = null;
   if (lead && over()) {
     lead = '';
     whole.delete(leadPart);
   }
   if (fact && over()) {
     fact = '';
-    whole.clear();
+    if (factPart) whole.delete(factPart);
+    else whole.clear();
+    if (ack && fits(ack, '', null)) lead = ack;
+  }
+  // A pick is acknowledged (N-1) even when only the question fits beside it: with the question
+  // worded shorter (fewer options), else as a bare "Okay.", else as "Okay, which …?" (one
+  // sentence with the question, when the question takes both sentences); the cue goes first.
+  // `ack`: the acknowledgement of a pick; `confirms`: a note that stands for one ("I'll assume 32 GB").
+  const picked = spoken.find((p) => p.ack || p.confirms);
+  if (!lead && !fact && !result && picked && question) {
+    // The acknowledgement alone within the caps, when it did not fit beside the long question.
+    const said =
+      picked === leadPart
+        ? ack || firstOf(leadPart, (s) => withinCaps(s) && numbersIn(s) <= MAX_ACK_NUMBERS)
+        : '';
+    const bare = phrases.voiced(() => phrases.say('reply.ack.bare'));
+    const asking =
+      /^(?:Which|What|How|Will|Would|Must|Do|Does|Is|Are|Should|Can|Could|Want|Who|Where|When)\b/;
+    const shorter = asked?.shorter ?? [];
+    const joined = (q) => [
+      bare.replace(/[.!]$/, ','),
+      q.replace(/^\p{Lu}/u, (x) => x.toLowerCase()),
+    ];
+    const ways = [
+      ...(said ? shorter.map((q) => [said, q]) : []),
+      ...[question, ...shorter].map((q) => [bare, q]),
+      ...[question, ...shorter].filter((q) => asking.test(q)).map(joined),
+    ];
+    const way =
+      ways.find(
+        ([l, q]) => !l.endsWith(',') && withinCaps(spokenLine({ lead: l, question: q, cue })),
+      ) ?? ways.find(([l, q]) => withinCaps(spokenLine({ lead: l, question: q })));
+    if (way) {
+      if (!withinCaps(spokenLine({ lead: way[0], question: way[1], cue }))) cue = null;
+      shortened = way[1].toLowerCase() !== question.toLowerCase();
+      [lead, question] = way;
+    }
+    // Only an acknowledgement said in full is left out of "tell me more".
+    if (lead !== said) whole.delete(leadPart);
   }
   const more = [
     ...others.filter((p) => !whole.has(p)),
-    ...(asked && !(asked.whole && asked.core === ask.text.trim()) ? [ask] : []),
+    ...(asked && (shortened || !(asked.whole && asked.core === ask.text.trim())) ? [ask] : []),
   ]
     .map((p) => unsaid(p.text, `${lead} ${fact}`))
     .filter(Boolean);
@@ -363,8 +583,6 @@ export function voiceOf(parts) {
     result: Boolean(result),
   };
 }
-/** The words a cue of `kind` takes ("Ask me for more."). */
-const cueWords = (kind) => wordCount(phrases.say(`voice.cue.${kind}`));
 
 /**
  * The words the voice says for `voice` (voiceOf): the acknowledgement and fact, a cue whose kind
@@ -389,15 +607,15 @@ export function voiceOfText(text) {
   return voiceOf(said ? parts : parts.slice(1));
 }
 
-/** A sentence in pieces of at most MAX_WORDS words, cut at clauses, else between words. */
+/** A sentence in pieces within the caps, cut at clauses, else between words. */
 function piecesOf(sentence) {
-  if (wordCount(sentence) <= MAX_WORDS) return [sentence];
+  if (withinCaps(sentence)) return [sentence];
   const out = [];
   let cur = '';
   for (const clause of sentence.split(/(?<=[,;:])\s+/))
-    for (const word of wordCount(clause) > MAX_WORDS ? clause.split(/\s+/) : [clause]) {
+    for (const word of withinCaps(clause) ? [clause] : clause.split(/\s+/)) {
       const next = cur ? `${cur} ${word}` : word;
-      if (cur && wordCount(next) > MAX_WORDS) {
+      if (cur && !withinCaps(next)) {
         out.push(cur);
         cur = word;
       } else cur = next;
@@ -406,13 +624,13 @@ function piecesOf(sentence) {
   return out;
 }
 
-/** `texts` as the voice says them in turn ("tell me more"): pieces of at most MAX_WORDS words. */
+/** `texts` as the voice says them in turn ("tell me more"): pieces, each within the caps. */
 export function chunksOf(texts) {
   const out = [];
   let cur = '';
   for (const piece of texts.flatMap(spokenSentences).flatMap(piecesOf)) {
     const next = cur ? `${cur} ${piece}` : piece;
-    if (cur && wordCount(next) > MAX_WORDS) {
+    if (cur && !withinCaps(next)) {
       out.push(cur);
       cur = piece;
     } else cur = next;
@@ -423,8 +641,8 @@ export function chunksOf(texts) {
 
 /**
  * What breaks the voice's rules in a reply's spoken words (`voice`, voiceOf, with every cue due):
- * more than MAX_WORDS words before the question or MAX_LINE_WORDS in all, more than MAX_SENTENCES
- * sentences (the cue apart), more than one number besides the answer the acknowledgement confirms,
+ * more than MAX_SENTENCES sentences, MAX_WORDS words or MAX_CHARS characters (the question and
+ * the cue included), more than one number besides the answer the acknowledgement confirms,
  * code, a format name (one in `about`, what the listener asked to have explained, is said), a fact
  * that is a fragment (no verb: "For 256 at once.") or only repeats the acknowledgement, a cue
  * joined onto a sentence (", and ask me for more"), or a word said twice in a row ("ChatGPT Free,
@@ -432,12 +650,7 @@ export function chunksOf(texts) {
  */
 export function faultsOf(voice, about = '') {
   const line = spokenLine(voice);
-  const before = line.slice(0, line.length - voice.question.length);
-  const faults = [];
-  if (wordCount(before) > MAX_WORDS) faults.push(`${wordCount(before)} words`);
-  if (wordCount(line) > MAX_LINE_WORDS) faults.push(`${wordCount(line)} words in all`);
-  const sentences = sentencesOf(spokenLine({ ...voice, cue: null })).length;
-  if (sentences > MAX_SENTENCES) faults.push(`${sentences} sentences`);
+  const faults = capFaults(line);
   const joined = /,\s+and\s+ask\b/i.exec(line);
   if (joined) faults.push(`a joined cue "${joined[0]}"`);
   // Across a space, comma or semicolon; an acknowledgement's colon starts its own clause ("Got

@@ -215,6 +215,19 @@ export function storedRecord(record) {
           ),
         },
       };
+    // Speech on topic that the reader did not take as meant for the assistant: asked again, with
+    // the question in front and its nearest choices (nav-words.js retryReply), never silence.
+    case 'retry':
+      return {
+        kind: 'turn',
+        row: {
+          ...base,
+          reply_text: text(record.reply, LIMITS.replyText),
+          spoken_text: text(record.spoken, LIMITS.spokenText),
+          choices_json: jsonCapped({ offered: record.choices ?? null }, LIMITS.choicesJson),
+          error: text(`retry: ${record.reason ?? ''}`, LIMITS.error),
+        },
+      };
     case 'ignored':
     case 'discarded':
       return {
