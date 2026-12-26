@@ -306,6 +306,65 @@ check('vendor values win: a priced model or endpoint is never a community record
   assert.equal(eps.models.find((m) => m.openModelId === 'acme-1').endpoints, 2);
 });
 
+check('colliding endpoint provider id keeps its qualified provider record through merge', () => {
+  const collidingMd = {
+    ...md,
+    liquid: {
+      id: 'liquid',
+      name: 'Liquid Inference',
+      api: 'https://api.liquidinference.example/v1',
+      npm: '@ai-sdk/openai-compatible',
+      doc: 'https://liquidinference.example/docs',
+      models: {
+        'acme/acme-1': chat({
+          name: 'Acme 1',
+          open_weights: true,
+          canonical_model_id: 'acme/acme-1',
+          cost: { input: 0.09, output: 0.27 },
+          limit: { context: 131072, output: 8192 },
+          last_updated: '2026-11-22',
+        }),
+      },
+    },
+  };
+  const collidingEndpoints = {
+    ...fixtureEndpoints,
+    providers: [...fixtureEndpoints.providers, { id: 'liquid', name: 'Liquid AI' }],
+  };
+  const community = buildCommunity({
+    ...input,
+    md: collidingMd,
+    endpointsFile: collidingEndpoints,
+  });
+  const ep = community.endpoints.endpoints.find(
+    (e) => e.id === 'liquid.models-dev:acme-1:models.dev',
+  );
+  assert.ok(ep, 'colliding models.dev provider emits a qualified endpoint');
+  assert.equal(ep.provider, 'liquid.models-dev');
+  assert.equal(
+    community.endpoints.providers.find((p) => p.id === 'liquid'),
+    undefined,
+    'colliding models.dev provider must not reuse the vendor id',
+  );
+  assert.deepEqual(
+    community.endpoints.providers.find((p) => p.id === 'liquid.models-dev'),
+    {
+      id: 'liquid.models-dev',
+      name: 'Liquid Inference',
+      policy: null,
+      origin: 'models.dev',
+    },
+  );
+  const merged = mergeEndpoints(collidingEndpoints, community);
+  const byId = new Map(merged.providers.map((p) => [p.id, p]));
+  assert.equal(byId.get('liquid')?.name, 'Liquid AI');
+  assert.equal(byId.get('liquid.models-dev')?.name, 'Liquid Inference');
+  assert.equal(merged.sources[ep.src.start]?.url, 'https://liquidinference.example/docs');
+  for (const row of merged.endpoints) {
+    assert.ok(byId.has(row.provider), `${row.id} references a merged provider`);
+  }
+});
+
 check('snapshot: every vendor rate reaches the app unchanged', () => {
   // On the snapshot's own day, so an announced price change has not replaced the sheet's rates.
   const today = apiFile.snapshot;
@@ -356,6 +415,11 @@ check('snapshot: every vendor rate reaches the app unchanged', () => {
       assert.notEqual(e.price.status, 'community', e.endpointId);
     }
   assert.equal(seen.size, endpointsFile.endpoints.length);
+  const mergedSnapshot = mergeEndpoints(endpointsFile, communityFile);
+  const mergedProviderIds = new Set(mergedSnapshot.providers.map((p) => p.id));
+  for (const row of mergedSnapshot.endpoints) {
+    assert.ok(mergedProviderIds.has(row.provider), `${row.id} references a merged provider`);
+  }
 });
 
 // ---------------------------------------------------------------- labels

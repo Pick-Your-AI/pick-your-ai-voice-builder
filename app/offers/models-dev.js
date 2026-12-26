@@ -442,7 +442,7 @@ export function buildCommunity({ md, labModels, apiFile, endpointsFile, catalog,
     if (!best.size) continue;
     if (!ours)
       endpointProviders.push({
-        id: pid,
+        id: providerId,
         name: p.name,
         policy: null,
         origin: 'models.dev',
