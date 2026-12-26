@@ -129,7 +129,7 @@ Replies are spoken by ElevenLabs **Eleven v4** (`eleven_v4`), its highest-qualit
 
 CI (`.github/workflows/ci.yml`) runs directly on pull requests. On pushes to `main`, `deploy-production.yml` calls the same workflow once before deployment.
 
-CI runs `npm ci`, `npm run lint`, `npm run format:check`, `npm run contracts:verify -- --upstream`, `npm run check`, `npm run check:worker`, `npm run check:recording-browser`, `npm run build:dist`, and Worker `npm run deploy:dry-run`. It uses no secrets and calls no paid API. `.github/workflows/brand-check.yml` runs the Pick Your AI brand kit check in `warn` mode.
+CI runs `npm ci`, `npm run lint`, `npm run format:check`, `npm run contracts:verify -- --upstream`, `npm run check`, `npm run check:worker`, `npm run check:recording-browser`, `npm run check:share-browser`, `npm run build:dist`, and Worker `npm run deploy:dry-run`. It uses no secrets and calls no paid API. `.github/workflows/brand-check.yml` runs the Pick Your AI brand kit check in `warn` mode.
 
 See [AGENTS.md](AGENTS.md) for contributor rules (no fabricated facts, unknown is not pass, WCAG 2.2 AA, no secrets, recordings stay private, and untrusted external text inoculation).
 
