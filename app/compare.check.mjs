@@ -1,5 +1,7 @@
 // Offline checks for the comparison's own measures and economics (compare.js).
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import plansFile from './offers/plans.json' with { type: 'json' };
 
 const checks = [];
 const check = (name, fn) => checks.push([name, fn]);
@@ -8,8 +10,9 @@ const check = (name, fn) => checks.push([name, fn]);
 globalThis.matchMedia ??= () => ({ matches: true, addEventListener() {}, addListener() {} });
 const { applyTurn, initialState } = await import('./engine.js');
 const { deriveContext } = await import('./providers.js');
+const { makeContext } = await import('./domain.js');
 const { breakEven, economicsFor } = await import('./offers.js');
-const { breakEvenWords, localCandidate, measure, withHostedReference } =
+const { breakEvenWords, compareCostParts, localCandidate, measure, withHostedReference } =
   await import('./compare.js');
 const built = (acts) =>
   deriveContext(
@@ -159,6 +162,100 @@ check('compare: an invalid workload shows memory as unknown, not the single mode
   const ok = measure(deriveContext({ ...c.values, profile: 'chat' }));
   assert.ok(ok.r.memory.usedGb > 0, 'a valid workload still has its figure');
 });
+
+check(
+  'compare: cost row labels regular monthly price and calculates intro and first-year totals',
+  () => {
+    const promo = plansFile.plans
+      .find((p) => p.id === 'workspace-business-starter')
+      .billing.find((b) => b.kind === 'promo');
+    const beforeCutoff = Date.parse(promo.checked) + 15 * 86_400_000 - 1000;
+    mock.timers.enable({ apis: ['Date'], now: beforeCutoff });
+    try {
+      const starterNew = makeContext({
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-starter',
+        workspaceCustomer: 'new',
+      });
+      const partsNew = compareCostParts(starterNew.candidate.monthlyCost, starterNew.market);
+      assert.equal(partsNew.t.main, '$350');
+      assert.equal(partsNew.period, '/month (regular monthly price)');
+      assert.ok(partsNew.sub.includes('Introductory total from $280/month for the first 3 months'));
+      assert.ok(partsNew.sub.includes('(20 × $3.50 + 30 × $7)'));
+      assert.ok(partsNew.sub.includes('first-year estimate from $3,990'));
+
+      // Unknown customer status shows regular price, $4,200/year at list, and the conditional offer.
+      const starterUnknown = makeContext({
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-starter',
+      });
+      const partsUnknown = compareCostParts(
+        starterUnknown.candidate.monthlyCost,
+        starterUnknown.market,
+      );
+      assert.equal(partsUnknown.t.main, '$350');
+      assert.equal(partsUnknown.period, '/month (regular monthly price)');
+      assert.ok(partsUnknown.sub.includes('$4,200/year at list'));
+      assert.ok(
+        partsUnknown.sub.includes(
+          'new Google Workspace customers: introductory total from $280/month',
+        ),
+      );
+      assert.ok(partsUnknown.sub.includes('first-year estimate from $3,990'));
+
+      // Existing customer (without naming a tier) sees list price only.
+      const starterExisting = makeContext({
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-starter',
+        workspaceCustomer: 'existing',
+      });
+      const partsExisting = compareCostParts(
+        starterExisting.candidate.monthlyCost,
+        starterExisting.market,
+      );
+      assert.equal(partsExisting.t.main, '$350');
+      assert.equal(partsExisting.period, '/month');
+      assert.doesNotMatch(partsExisting.sub, /\$280|\$3,990|regular monthly price/);
+
+      // Calculated from the billing term (not hardcoded): 50 Business Standard seats ($14 list, $7 promo).
+      const standardNew = makeContext({
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-standard',
+        workspaceCustomer: 'new',
+      });
+      const partsStandard = compareCostParts(standardNew.candidate.monthlyCost, standardNew.market);
+      assert.equal(partsStandard.t.main, '$700');
+      assert.equal(partsStandard.period, '/month (regular monthly price)');
+      assert.ok(partsStandard.sub.includes('Introductory total from $560/month'));
+      assert.ok(partsStandard.sub.includes('(20 × $7 + 30 × $14)'));
+      assert.ok(partsStandard.sub.includes('first-year estimate from $7,980'));
+
+      // Reopening Compare after the UTC cutoff with the exact same inputs drops the offer.
+      mock.timers.tick(1000);
+      const afterCutoff = makeContext({
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-starter',
+        workspaceCustomer: 'new',
+      });
+      const partsAfter = compareCostParts(afterCutoff.candidate.monthlyCost, afterCutoff.market);
+      assert.equal(partsAfter.t.main, '$350');
+      assert.equal(partsAfter.period, '/month');
+      assert.doesNotMatch(partsAfter.sub, /\$280|\$3,990|Introductory total/);
+    } finally {
+      mock.timers.reset();
+    }
+  },
+);
 
 let failed = 0;
 for (const [name, fn] of checks) {

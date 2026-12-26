@@ -31,6 +31,7 @@ let turns = null;
 let engine = null;
 let domain = null;
 let modes = null;
+let offers = null;
 let lateText = null; // the late data's text, should it come before the init has made its holders
 const lateIn = new Promise((resolve) => {
   self.addEventListener('message', ({ data }) => {
@@ -59,11 +60,12 @@ const loaded = new Promise((resolve) => {
 const late = await loaded;
 // The hardware popovers' BuildCores rows (popover-facts.js), as the page shows them: fetched
 // beside the engine's modules, not after them.
-[turns, engine, domain, modes] = await Promise.all([
+[turns, engine, domain, modes, offers] = await Promise.all([
   import('./turns.js'),
   import('./engine.js'),
   import('./domain.js'),
   import('./mode.js'),
+  import('./offers.js'),
   // parts.js and its data asked for now, beside the engine: not once popover-facts.js is in, and
   // its data not once parts.js is (asked for by the same rights, it is the module parts.js then
   // imports). Without them the popovers show the rest of their sheet.
@@ -82,18 +84,28 @@ const late = await loaded;
 // Its turns read the late data: none is worked out before it is in.
 if (late) await lateIn;
 
-// Results by the turn they are for: the state they start from, its number, the mode and the action.
+// Results by the turn they are for: the UTC day, state they start from, its number, mode and action.
 const MAX_RESULTS = 200;
 // key → { head, more, state, reset, options } | null: the message's two texts, and what planAhead
 // reads (the turn's state, whether it starts over, the options its screen offers first).
 const results = new Map();
 const jobs = new Map(); // key → { gen, at }
+let resultsDay = offers.quoteDay();
 let screen = null; // { id, state, base, turn, mode, queue: [action], sent: Set }
 let ahead = []; // [{ state, base, turn, mode, action }]: the screens a level ahead
 const LOOKAHEAD_OPTIONS = 3; // options of the next screen worked out, per screen a level ahead
 const LOOKAHEAD_SCREENS = 2; // screens a level ahead: those the first options on screen bring
 
-const keyOf = (base, turn, mode, action) => `${turn}|${mode}|${action}|${base}`;
+function syncDay() {
+  const day = offers.quoteDay();
+  if (day === resultsDay) return;
+  resultsDay = day;
+  results.clear();
+  jobs.clear();
+  ahead = [];
+  if (screen) screen.sent = new Set();
+}
+const keyOf = (base, turn, mode, action) => `${resultsDay}|${turn}|${mode}|${action}|${base}`;
 function remember(key, value) {
   if (results.size >= MAX_RESULTS) results.delete(results.keys().next().value);
   results.set(key, value);
@@ -101,6 +113,7 @@ function remember(key, value) {
 
 /** The next unit of work: an option on screen, else one a level ahead. */
 function nextTask() {
+  syncDay();
   if (screen)
     for (const action of screen.queue) {
       const key = keyOf(screen.base, screen.turn, screen.mode, action);
@@ -224,6 +237,7 @@ async function run() {
 }
 
 self.onmessage = ({ data }) => {
+  syncDay();
   if (data.type === 'screen') {
     const base = JSON.stringify(data.state);
     // The same screen again (a render with nothing new): what is worked out is sent again under

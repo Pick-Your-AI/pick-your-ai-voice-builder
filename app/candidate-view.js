@@ -364,6 +364,7 @@ export function costText(mc, market = null) {
   const community = communityPriceText(mc.sources);
   const free = mc.freeTier && !mc.freeTier.beyond ? freeTierText(mc.freeTier) : null;
   const freeNote = mc.freeTier?.beyond ? freeTierText(mc.freeTier) : null;
+  const offer = planOfferText(mc);
   const upper = mc.upper === true;
   const lead = [upper ? `Upper bound: ${UPPER_ENERGY}` : null, freeNote].filter(Boolean);
   if (mc.partial || unknowns.length)
@@ -379,6 +380,7 @@ export function costText(mc, market = null) {
       ...(range ? { high: mc.total.high } : {}),
       currency: mc.currency,
       complete: false,
+      ...(offer ? { offer } : {}),
       ...(then ? { then } : {}),
       ...(community ? { community } : {}),
       ...(free ? { free } : {}),
@@ -395,6 +397,7 @@ export function costText(mc, market = null) {
     // A monthly figure that leaves a purchase out is complete as a month, never as a total.
     complete: true,
     ...(upper ? { upper: true } : {}),
+    ...(offer ? { offer } : {}),
     ...(then ? { then } : {}),
     ...(community ? { community } : {}),
     ...(free ? { free } : {}),
@@ -665,10 +668,57 @@ export const costSources = (x) => (x?.sources ?? []).filter((s) => s?.url);
  * first-year promo until 31 Dec 2026, list $21". A promotion is said on its term (D-6). '' when
  * the data states no terms (free plans, other markets).
  */
-export const termText = (t, currency) =>
-  `${t.promo?.upTo ? 'from ' : ''}${money(t.value, currency)}/${t.perSeat ? 'seat/' : ''}month ${t.label}${t.promoText ? `, ${t.promoText}` : ''}`;
+export const termText = (t, currency) => {
+  const base = `${t.promo?.upTo ? 'from ' : ''}${money(t.value, currency)}/${t.perSeat ? 'seat/' : ''}month ${t.label}${t.promoText ? `, ${t.promoText}` : ''}`;
+  const cp = t.conditionalPromo;
+  if (!cp) return base;
+  const per = `${cp.upTo ? 'from ' : ''}${money(cp.value, currency)}/${t.perSeat ? 'seat/' : ''}month`;
+  return `${base}; new ${cp.product} customers: ${per}${cp.promoText ? ` (${cp.promoText})` : ''}`;
+};
 export const billingText = (mc) =>
   (mc?.terms ?? []).map((t) => termText(t, mc.currency)).join('; ');
+
+/**
+ * A plan's promotional totals derived from its calculated billing term (`t.promo`, or
+ * `t.conditionalPromo` while new-customer eligibility is unknown): regular monthly price label,
+ * introductory monthly total (with the capped seat split when applicable) and first-year estimate.
+ * null when no active or conditional promotion exists on the plan's terms.
+ */
+export function planOfferText(mc) {
+  const term = (mc?.terms ?? []).find((t) => t.promo || t.conditionalPromo);
+  if (!term) return null;
+  const p = term.promo ?? term.conditionalPromo;
+  const conditional = !term.promo;
+  const currency = mc.currency ?? 'USD';
+  const from = p.upTo ? 'from ' : '';
+  const introAmount = conditional ? p.amount : term.amount;
+  const yearAmount = conditional ? p.yearAmount : term.yearAmount;
+  const introValue = conditional ? p.value : term.value;
+  const listValue = conditional ? p.list : term.list;
+  const units = term.units ?? 1;
+  const rest = units - p.discounted;
+  const split =
+    units > 1
+      ? ` (${p.discounted} × ${money(introValue, currency)}${rest ? ` + ${rest} × ${money(listValue, currency)}` : ''})`
+      : '';
+  const forTerm = p.term ? ` for the ${p.term}` : '';
+  const billed = term.kind !== mc.billedAs && term.label ? ` ${term.label}` : '';
+  const intro = `${from}${money(introAmount, currency)}/month`;
+  const firstYear = p.months != null ? `${from}${money(yearAmount, currency)}` : null;
+  const listYear = mc.amount != null ? `${money(mc.amount * 12, currency)}/year at list` : null;
+  const introClause = `introductory total ${intro}${billed}${forTerm}${split}${firstYear ? `; first-year estimate ${firstYear}` : ''}`;
+  return {
+    conditional,
+    regularLabel: 'regular monthly price',
+    introAmount,
+    yearAmount,
+    intro,
+    firstYear,
+    detail: conditional
+      ? `${listYear ? `${listYear}; ` : ''}new ${p.product} customers: ${introClause}`
+      : introClause.charAt(0).toUpperCase() + introClause.slice(1),
+  };
+}
 /** The privacy record's source, and each of its fields' own sources when they are facts. */
 export function privacySources(p) {
   if (!p) return [];

@@ -1872,7 +1872,7 @@ function planCandidate(p, market) {
         // Each billing term (annual, monthly) with its own source and date; else the price's.
         sources: p.monthlyCost?.terms?.length
           ? p.monthlyCost.terms.map((t) => ({
-              label: `${t.label} price${t.promoText ? `, ${t.promoText}` : ''}`,
+              label: `${t.label} price${t.promoText ? `, ${t.promoText}` : t.conditionalPromo?.promoText ? `, ${t.conditionalPromo.promoText}` : ''}`,
               url: t.source,
               checked: t.checked,
               status: t.status,
@@ -1924,8 +1924,15 @@ function planCandidate(p, market) {
 }
 
 // Candidate lists per situation: the context is derived many times per turn.
+// Expires at the UTC day rollover so dated offers never survive past their cutoff in a long tab.
 const ROUTE_CACHE = new Map();
+let routeCacheDay = null;
 const cached = (key, fn) => {
+  const day = OFFERS.quoteDay();
+  if (routeCacheDay !== day) {
+    ROUTE_CACHE.clear();
+    routeCacheDay = day;
+  }
   if (!ROUTE_CACHE.has(key)) {
     if (ROUTE_CACHE.size > 64) ROUTE_CACHE.clear();
     ROUTE_CACHE.set(key, fn());
@@ -1935,6 +1942,7 @@ const cached = (key, fn) => {
 // What this module keeps may rest on data the page has only after the first question (quality
 // scores, measured speeds, the offers' side files: late-data.js): made again once it is in.
 onLateData(() => {
+  routeCacheDay = null;
   const memos = [figureMemo, solved, tips, gpuRuns, counts, loads, ROUTE_CACHE, qualityMemo, RATED];
   for (const memo of memos) memo.clear();
 });
@@ -2126,6 +2134,7 @@ function plansOf(values, market) {
       : 'any',
     seats: numberOr(values.seats, 1),
     have: listOf(values.have),
+    workspaceCustomer: values.workspaceCustomer ?? undefined,
     org: values.org ?? undefined,
   };
   const device = values.device ?? null;
@@ -3339,6 +3348,7 @@ function teamAll(values, market) {
   const args = {
     market: market.id,
     have: listOf(values.have),
+    workspaceCustomer: values.workspaceCustomer ?? undefined,
     seats: numberOr(values.seats, 1),
     peak: numberOr(values.peakConcurrency) ?? undefined,
     requirements: requirementsOf(values),
@@ -4588,6 +4598,19 @@ function routesOf(values, own, ownFor, talk = {}, onTops = null) {
       : null;
   const focus = candidate ?? (route === 'own_server' ? topsOf().own_server : shortlist[0]) ?? null;
   const have = listOf(values.have);
+  const workspacePlan =
+    candidate?.kind === 'plan'
+      ? candidate
+      : ((hybrid.legs ?? []).find((l) => l.candidate?.kind === 'plan')?.candidate ?? null);
+  // Ask whether the visitor already has Google Workspace whenever a chosen Workspace plan has an
+  // active new-customer-only offer (unless a Workspace plan in `have` already identifies them as
+  // an existing customer).
+  const workspaceCustomerAsk = Boolean(
+    workspacePlan?.product === 'Google Workspace' &&
+    (workspacePlan.monthlyCost?.terms ?? []).some(
+      (t) => t.promo?.newCustomersOnly || t.conditionalPromo?.newCustomersOnly,
+    ),
+  );
   const requirementKeys = OFFERS.REQUIREMENTS;
   // The must-haves of the leg being picked (a hybrid's public-text leg carries no data class, so
   // health data's BAA binds only the restricted leg); otherwise of the whole build.
@@ -4626,6 +4649,7 @@ function routesOf(values, own, ownFor, talk = {}, onTops = null) {
     // The context's `routeTops` (deriveContext): read through topsOf, made when first read.
     topsOf,
     havePlans: have.length ? plansOf(values, market).filter((p) => have.includes(p.id)) : [],
+    workspaceCustomerAsk,
     org: values.org ?? null,
     teamOrg: TEAM_ORGS.has(values.org),
     requirements: requirementsOf(values),

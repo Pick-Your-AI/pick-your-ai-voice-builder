@@ -2524,6 +2524,95 @@
       ]
     },
     {
+      "id": "workspaceCustomer",
+      "about": "Whether the visitor already has a Google Workspace subscription (no tier name required). Asked when pricing a Google Workspace plan with an active new-customer offer and no Workspace tier is already listed in have. Unanswered or unsure keeps list pricing with a conditional offer.",
+      "literacy": 0,
+      "priority": -0.5,
+      "label": "Google Workspace subscription",
+      "topic": "whether you already have Google Workspace",
+      "plural": "Google Workspace subscription status (already have Workspace, new to Workspace, not sure)",
+      "icon": "chat",
+      "kind": "choice",
+      "routes": ["assistant_app"],
+      "static": "@appRoute",
+      "relevant": {
+        "op": "any",
+        "args": [
+          {
+            "op": "exists",
+            "value": {
+              "ref": {
+                "scope": "answer",
+                "slot": "workspaceCustomer"
+              }
+            }
+          },
+          {
+            "op": "eq",
+            "left": {
+              "ref": {
+                "scope": "context",
+                "pointer": "/workspaceCustomerAsk"
+              }
+            },
+            "right": {
+              "literal": true
+            }
+          }
+        ]
+      },
+      "required": {
+        "op": "eq",
+        "left": {
+          "ref": {
+            "scope": "context",
+            "pointer": "/workspaceCustomerAsk"
+          }
+        },
+        "right": {
+          "literal": true
+        }
+      },
+      "question": "{@ask.workspaceCustomer}",
+      "jev": "Does the speaker say whether they or their team already have a Google Workspace subscription (without needing to name a tier), are new to Google Workspace, or are not sure? A personal Google AI or Gmail account does not count as Google Workspace.",
+      "options": {
+        "list": [
+          { "id": "existing", "icon": "chat" },
+          { "id": "new", "icon": "chat" },
+          { "id": "unknown", "icon": "help" }
+        ],
+        "item": {
+          "value": "{item.id}",
+          "label": "{item.id|phrase:workspace_customer.label}",
+          "spoken": "{item.id|phrase:workspace_customer.spoken}",
+          "describe": "{item.id|phrase:workspace_customer.describe}"
+        }
+      },
+      "pill": {
+        "label": "{option.label}",
+        "icon": "chat"
+      },
+      "facts": [
+        {
+          "label": "Google Workspace",
+          "value": "{option.label}"
+        }
+      ],
+      "render": [
+        { "type": "heading", "text": "{@heading.workspaceCustomer}" },
+        {
+          "type": "cards",
+          "w": 220,
+          "from": "options",
+          "item": {
+            "icon": "{item.icon}",
+            "l1": "{item.id|phrase:workspace_customer.label}",
+            "l2": "{item.id|phrase:workspace_customer.sub}"
+          }
+        }
+      ]
+    },
+    {
       "id": "apiModel",
       "ack": false,
       "label": "model API",

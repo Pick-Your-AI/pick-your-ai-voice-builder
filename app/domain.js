@@ -32,6 +32,7 @@ import {
   upfrontFigure,
 } from './candidate-view.js';
 import { createPhrasebook, get } from './template.js';
+import { quoteDay } from './offers.js';
 import { dayText } from './offers/sources.js';
 // Money as published, one formatter everywhere (DE-9): cents kept, whole dollars without them;
 // an estimate to two or three significant figures (approx, D-7).
@@ -56,14 +57,19 @@ export const PROMPTS = schema.prompts;
 export const CONVERSATION = schema.conversation;
 export const BUDGET = schema.budget;
 
-// A context depends on its inputs alone, and a turn asks for the same one many times over (the
-// engine's checks, the rail, the reply, the gauges): each is made once, from a copy of the values,
-// and shared, so frozen. The most recently used ones are kept (the app's speculation makes many
-// that may never be used; the screen's own stay).
+// A context depends on its inputs and the current UTC day (dated offers expire at 00:00 UTC), and
+// a turn asks for the same one many times over (the engine's checks, the rail, the reply, the
+// gauges): each is made once, from a copy of the values, and shared, so frozen. The most recently
+// used ones are kept (the app's speculation makes many that may never be used; the screen's own
+// stay).
 const CONTEXTS = new Map();
 const CONTEXTS_MAX = 64;
+let contextsDay = null;
 // Made before the late data was in (late-data.js): made again.
-onLateData(() => CONTEXTS.clear());
+onLateData(() => {
+  CONTEXTS.clear();
+  contextsDay = null;
+});
 // The detail level a step chip's words are said at, in every mode (pill().chip).
 const CHIP_DETAIL = 2;
 
@@ -74,6 +80,11 @@ const CHIP_DETAIL = 2;
  * but nothing is derived from them while another route is active.
  */
 export const makeContext = (values, detail = 2, focus = 0, view = focus, talk = {}) => {
+  const day = quoteDay();
+  if (contextsDay !== day) {
+    CONTEXTS.clear();
+    contextsDay = day;
+  }
   const key = JSON.stringify([values, detail, focus, view, talk]);
   let c = CONTEXTS.get(key);
   if (c) {
@@ -470,13 +481,27 @@ function planCardWords(c) {
       promo: t.promoText ? `, ${t.promoText}` : '',
     };
     const months = t.promo?.months;
-    if (months == null || months >= 12) return say1('plan.card.term', words);
-    const rest = units - t.promo.discounted;
-    return say1('plan.card.term_promo', {
-      ...words,
-      from: t.promo.upTo ? 'from ' : '',
-      split: `${t.promo.discounted} × ${money(t.value)}${rest ? ` + ${rest} × ${money(t.list)}` : ''}`,
-      regular: money(units * t.list),
+    if (months != null && months < 12) {
+      const rest = units - t.promo.discounted;
+      return say1('plan.card.term_promo', {
+        ...words,
+        from: t.promo.upTo ? 'from ' : '',
+        split: `${t.promo.discounted} × ${money(t.value)}${rest ? ` + ${rest} × ${money(t.list)}` : ''}`,
+        regular: money(units * t.list),
+      });
+    }
+    const base = say1('plan.card.term', words);
+    const cp = t.conditionalPromo;
+    if (!cp || cp.months == null || cp.months >= 12) return base;
+    const rest = units - cp.discounted;
+    return say1('plan.card.term_conditional_promo', {
+      base,
+      product: cp.product,
+      from: cp.upTo ? 'from ' : '',
+      month: money(cp.amount),
+      split: `${cp.discounted} × ${money(cp.value)}${rest ? ` + ${rest} × ${money(cp.list)}` : ''}`,
+      promo: cp.promoText ? `, ${cp.promoText}` : '',
+      year: money(cp.yearAmount),
     });
   };
   const terms = mc.terms ?? [];

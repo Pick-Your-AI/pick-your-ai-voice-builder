@@ -152,6 +152,8 @@ const TERM_LABEL = { annual: 'billed annually', monthly: 'billed monthly' };
 // a commitment, and nothing is paid up front.
 const BY_MONTH = 'billed monthly on a one-year commitment';
 const PROMO_FRESH_DAYS = 14;
+/** Current UTC calendar day (YYYY-MM-DD): all dated offers and quote caches roll over at 00:00 UTC. */
+export const quoteDay = () => new Date().toISOString().slice(0, 10);
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 const billedOn = (t, price) => t.kind !== 'promo' && (t.list ?? t.value) === price.value;
 /**
@@ -177,14 +179,24 @@ const promoScope = (p) =>
   (p.maxSeats != null ? ` on the first ${p.maxSeats} seats` : '') +
   (p.newCustomersOnly ? ' for new customers only' : '');
 
-function billingTerms(plan, price, count, today, existingCustomer) {
+function customerStatusFor(plan, ownedProducts, workspaceCustomer) {
+  if (ownedProducts.has(plan.product)) return 'existing';
+  if (
+    plan.product === 'Google Workspace' &&
+    (workspaceCustomer === 'existing' || workspaceCustomer === 'new')
+  )
+    return workspaceCustomer;
+  return 'unknown';
+}
+
+function billingTerms(plan, price, count, today, customerStatus) {
   if (price.value === 0) return [];
-  const active = (b) =>
+  const live = (b) =>
     b.kind === 'promo' &&
     b.active === true &&
-    !(b.newCustomersOnly && existingCustomer) &&
+    b.value != null &&
     (b.until ? b.until >= today : b.checked && daysBetween(b.checked, today) <= PROMO_FRESH_DAYS);
-  const promos = (plan.billing ?? []).filter((b) => active(b) && b.value != null);
+  const promos = (plan.billing ?? []).filter(live);
   // Said on the term itself, never in brackets a short row drops (D-6): what it is, until when,
   // and the list price it lowers. A promotion the page says only "up to" is said so, with the day
   // it was read (D2), as is one with no end date.
@@ -198,40 +210,72 @@ function billingTerms(plan, price, count, today, existingCustomer) {
     const checked = p.upTo || !p.until ? `, checked ${dayText(p.checked)}` : '';
     return `${offer}${promoScope(p)}${end}${checked}, list ${usd(list)}`;
   };
+  const calcPromo = (p, b) => {
+    const months = promoMonthsOf(p.term);
+    // A cap limits the discount, never the number of seats billed.
+    const discounted = Math.min(count, p.maxSeats ?? count);
+    const month = cents(discounted * p.value + (count - discounted) * b.value);
+    return {
+      discounted,
+      maxSeats: p.maxSeats,
+      newCustomersOnly: Boolean(p.newCustomersOnly),
+      until: p.until,
+      term: p.term ?? null,
+      months,
+      upTo: p.upTo === true,
+      checked: p.checked ?? null,
+      value: p.value,
+      list: b.value,
+      amount: month,
+      yearAmount: cents(splitTotal(month, b.value * count, months)),
+      promoText: promoWords(p, b.value),
+      product: plan.product,
+      source: p.source ?? null,
+      status: p.status ?? null,
+      note: p.note ?? null,
+    };
+  };
   const terms = (plan.billing ?? [])
     .filter((b) => b.value != null && b.period === 'month' && TERM_LABEL[b.kind])
     .map((b) => {
-      const promo = promos.find((p) => p.appliesTo === b.kind && p.value < b.value) ?? null;
-      const at = promo ?? b;
-      const months = promo ? promoMonthsOf(promo.term) : null;
-      // A cap limits the discount, never the number of seats billed.
-      const discounted = promo ? Math.min(count, promo.maxSeats ?? count) : 0;
-      const month = discounted * at.value + (count - discounted) * b.value;
+      const rawPromo = promos.find((p) => p.appliesTo === b.kind && p.value < b.value) ?? null;
+      // New-customer-only offers apply only when confirmed new; unknown keeps list pricing with
+      // the offer carried as conditional, and existing customers see list pricing alone.
+      const applyPromo =
+        rawPromo && (!rawPromo.newCustomersOnly || customerStatus === 'new') ? rawPromo : null;
+      const conditional =
+        rawPromo && rawPromo.newCustomersOnly && customerStatus === 'unknown' ? rawPromo : null;
+      const at = applyPromo ?? b;
+      const applied = applyPromo ? calcPromo(applyPromo, b) : null;
+      const conditionalPromo = conditional ? calcPromo(conditional, b) : null;
+      const listMonth = cents(b.value * count);
+      const listYear = cents(b.value * count * 12);
       return {
         kind: b.kind,
         units: count,
         label: b.billed === 'monthly' ? BY_MONTH : TERM_LABEL[b.kind],
         ...(b.billed ? { billed: b.billed } : {}),
-        ...(promo ? { promoText: promoWords(promo, b.value) } : {}),
+        ...(applied ? { promoText: applied.promoText } : {}),
         value: at.value,
-        ...(promo
+        ...(applied
           ? {
               list: b.value,
               promo: {
-                discounted,
-                maxSeats: promo.maxSeats,
-                newCustomersOnly: promo.newCustomersOnly,
-                until: promo.until,
-                term: promo.term ?? null,
-                months,
-                upTo: promo.upTo === true,
-                checked: promo.checked ?? null,
+                discounted: applied.discounted,
+                maxSeats: applied.maxSeats,
+                newCustomersOnly: applied.newCustomersOnly,
+                until: applied.until,
+                term: applied.term,
+                months: applied.months,
+                upTo: applied.upTo,
+                checked: applied.checked,
               },
             }
           : {}),
+        ...(conditionalPromo ? { conditionalPromo } : {}),
         perSeat: Boolean(b.perSeat),
-        amount: cents(month),
-        yearAmount: cents(splitTotal(month, b.value * count, months)),
+        amount: applied ? applied.amount : listMonth,
+        yearAmount: applied ? applied.yearAmount : listYear,
         source: at.source ?? null,
         checked: at.checked ?? null,
         status: at.status ?? null,
@@ -256,7 +300,7 @@ export function promoYearWords(t) {
   return `first ${p.months} month${p.months === 1 ? '' : 's'} at the promo price${limits}, then ${12 - p.months} at list`;
 }
 
-function planCost(plan, seats, us, today, existingCustomer) {
+function planCost(plan, seats, us, today, customerStatus) {
   const unknowns = [];
   let price = plan.price;
   const freeEverywhere =
@@ -285,7 +329,7 @@ function planCost(plan, seats, us, today, existingCustomer) {
   const count = price.perSeat ? Math.max(seats, minSeats) : perPerson ? seats : 1;
   const unit = price.perSeat ? 'seat' : perPerson ? 'person' : 'subscription';
   const amount = cents(price.value * count);
-  const terms = us ? billingTerms(plan, price, count, today, existingCustomer) : [];
+  const terms = us ? billingTerms(plan, price, count, today, customerStatus) : [];
   const term = terms.find((t) => billedOn(t, price));
   const billedAs = term?.kind ?? (price.annualOnly ? 'annual' : null);
   const billingLabel = term?.label ?? TERM_LABEL[billedAs];
@@ -306,13 +350,22 @@ function planCost(plan, seats, us, today, existingCustomer) {
     .filter((t) => t.kind === 'annual')
     .sort((a, b) => a.yearAmount - b.yearAmount)[0];
   const yearly = annual?.billed === 'monthly' ? annual.label : 'billed yearly';
+  const conditionalYear = (t) => {
+    const cp = t?.conditionalPromo;
+    if (!cp) return '';
+    if (cp.months == null) return `; ${promoYearWords({ promo: cp })}`;
+    const from = cp.upTo ? 'from ' : '';
+    return `; new ${cp.product} customers: ${from}${usd(cp.yearAmount)} (${promoYearWords({ promo: cp })})`;
+  };
   const year =
     price.value === 0
       ? null
       : annual
         ? {
             amount: annual.yearAmount,
-            label: annual.promo ? `${yearly}, ${promoYearWords(annual)}` : yearly,
+            label: annual.promo
+              ? `${yearly}, ${promoYearWords(annual)}`
+              : `${yearly}${conditionalYear(annual)}`,
             source: annual.source,
             checked: annual.checked,
           }
@@ -463,10 +516,11 @@ export function plansFor({
   dataBoundary = 'any',
   seats = 1,
   have = [],
+  workspaceCustomer = 'unknown',
   org,
   plans = plansFile.plans,
   // Today's date (YYYY-MM-DD): a promotion shows only until its end date.
-  today = new Date().toISOString().slice(0, 10),
+  today = quoteDay(),
 } = {}) {
   const us = marketId(market) === PRICED_MARKET;
   const seatCount = Math.max(1, Math.ceil(finite(seats) ?? 1));
@@ -482,7 +536,13 @@ export function plansFor({
       price,
       monthlyCost,
       units = null,
-    } = planCost(plan, seatCount, us, today, ownedProducts.has(plan.product));
+    } = planCost(
+      plan,
+      seatCount,
+      us,
+      today,
+      customerStatusFor(plan, ownedProducts, workspaceCustomer),
+    );
     privacyCheck(plan, dataBoundary, hard, soft, notes);
     if (plan.seats?.max != null && seatCount > plan.seats.max)
       hard.push(`up to ${plan.seats.max} seats`);
@@ -579,7 +639,7 @@ function findApiModel(modelId) {
   return all.find((m) => m.id === id) ?? all.find((m) => m.modelId === id) ?? null;
 }
 
-const todayYmd = () => new Date().toISOString().slice(0, 10);
+const todayYmd = quoteDay;
 
 /**
  * A model's rates on `today` (YYYY-MM-DD). An announced change in effect replaces the sheet's
@@ -1445,6 +1505,7 @@ export function teamPlansFor({
   market = PRICED_MARKET,
   seats = 1,
   have = [],
+  workspaceCustomer = 'unknown',
   today,
   peak,
   requirements,
@@ -1463,7 +1524,10 @@ export function teamPlansFor({
   const needList = needListOf(needs);
   const team = plans.filter((p) => TEAM_BY_PLAN.has(p.id));
   const priced = new Map(
-    plansFor({ market, seats: seatCount, plans: team, have, today }).map((p) => [p.id, p]),
+    plansFor({ market, seats: seatCount, plans: team, have, workspaceCustomer, today }).map((p) => [
+      p.id,
+      p,
+    ]),
   );
   const out = team.map((plan) => {
     const t = TEAM_BY_PLAN.get(plan.id);

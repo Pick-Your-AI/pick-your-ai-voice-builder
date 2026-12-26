@@ -1083,9 +1083,10 @@ const offerDay = (id, days = 0) => {
 
 check('Google Workspace: show an undated offer through day 14 and use list on day 15', () => {
   for (const [id, offer, list] of workspace) {
-    const cost = (days) => byId(plansFor({ seats: 5, today: offerDay(id, days) }), id).monthlyCost;
+    const cost = (days, workspaceCustomer = 'new') =>
+      byId(plansFor({ seats: 5, today: offerDay(id, days), workspaceCustomer }), id).monthlyCost;
     for (const days of [0, 14]) {
-      const term = cost(days).terms[0];
+      const term = cost(days, 'new').terms[0];
       assert.equal(term.value, offer, id);
       assert.match(term.promoText, /up to 50% off/);
       assert.ok(
@@ -1093,16 +1094,24 @@ check('Google Workspace: show an undated offer through day 14 and use list on da
           `end date not published, checked ${dayText(offerDay(id))}, list $${list}`,
         ),
       );
+      // Unknown customer status keeps list pricing with the offer attached conditionally.
+      const unknown = cost(days, 'unknown');
+      assert.equal(unknown.terms[0].value, list, id);
+      assert.equal(unknown.terms[0].promo, undefined, id);
+      assert.equal(unknown.year.amount, 12 * 5 * list, id);
+      assert.equal(unknown.terms[0].conditionalPromo?.value, offer, id);
     }
-    assert.equal(cost(15).terms[0].promoText, undefined);
-    assert.equal(cost(15).year.amount, 12 * 5 * list);
+    assert.equal(cost(15, 'new').terms[0].promoText, undefined);
+    assert.equal(cost(15, 'new').year.amount, 12 * 5 * list);
+    assert.equal(cost(15, 'unknown').terms[0].conditionalPromo, undefined);
+    assert.equal(cost(15, 'unknown').year.amount, 12 * 5 * list);
   }
 });
 
 check('Google Workspace: the first 20 seats get the best-case offer, the rest stay at list', () => {
   for (const [id, offer, list] of workspace) {
     for (const seats of [1, 20, 21, 50, 300]) {
-      const args = { seats, today: offerDay(id) };
+      const args = { seats, today: offerDay(id), workspaceCustomer: 'new' };
       const { monthlyCost: cost } = byId(plansFor(args), id);
       const savings = Math.min(seats, 20) * (list - offer);
       assert.equal(cost.amount, seats * list, 'ranking stays at list');
@@ -1111,8 +1120,17 @@ check('Google Workspace: the first 20 seats get the best-case offer, the rest st
       const team = byId(teamPlansFor(args), id);
       assert.equal(team.license.monthly, seats * list);
       assert.equal(team.monthlyCost.year.amount, cost.year.amount);
+      // Unknown customer status keeps list totals and stores the same capped offer conditionally.
+      const unknown = byId(plansFor({ seats, today: offerDay(id) }), id).monthlyCost;
+      assert.equal(unknown.year.amount, 12 * seats * list);
+      assert.equal(unknown.terms[0].amount, seats * list);
+      assert.equal(unknown.terms[0].conditionalPromo.amount, seats * list - savings);
+      assert.equal(unknown.terms[0].conditionalPromo.yearAmount, 12 * seats * list - 3 * savings);
     }
-    const { year, terms } = byId(plansFor({ seats: 50, today: offerDay(id) }), id).monthlyCost;
+    const { year, terms } = byId(
+      plansFor({ seats: 50, today: offerDay(id), workspaceCustomer: 'new' }),
+      id,
+    ).monthlyCost;
     for (const text of [year.label, terms[0].promoText]) {
       assert.match(text, /new customers only/);
       assert.match(text, /first 20 seats/);
@@ -1120,19 +1138,37 @@ check('Google Workspace: the first 20 seats get the best-case offer, the rest st
   }
 });
 
-check('Google Workspace: owning another Workspace plan rules out a new-customer offer', () => {
-  const id = 'workspace-business-starter';
-  for (const plans of [plansFor, teamPlansFor]) {
-    const cost = (have) => byId(plans({ seats: 50, today: offerDay(id), have }), id).monthlyCost;
-    for (const owned of [id, 'workspace-business-standard', 'workspace-enterprise']) {
-      const existing = cost([owned]);
-      assert.equal(existing.terms[0].promo, undefined, owned);
-      assert.equal(existing.year.amount, 4200);
+check(
+  'Google Workspace: existing Workspace status (with or without a tier) rules out the offer',
+  () => {
+    const id = 'workspace-business-starter';
+    for (const plans of [plansFor, teamPlansFor]) {
+      const cost = (extra) =>
+        byId(plans({ seats: 50, today: offerDay(id), ...extra }), id).monthlyCost;
+      // Answering "existing" without naming any Workspace tier drops the promo cleanly.
+      const noTier = cost({ workspaceCustomer: 'existing' });
+      assert.equal(noTier.terms[0].promo, undefined);
+      assert.equal(noTier.terms[0].conditionalPromo, undefined);
+      assert.equal(noTier.year.amount, 4200);
+      // Naming any Workspace tier in `have` also marks them existing (even over workspaceCustomer: 'new').
+      for (const owned of [id, 'workspace-business-standard', 'workspace-enterprise']) {
+        const existing = cost({ have: [owned], workspaceCustomer: 'new' });
+        assert.equal(existing.terms[0].promo, undefined, owned);
+        assert.equal(existing.terms[0].conditionalPromo, undefined, owned);
+        assert.equal(existing.year.amount, 4200);
+      }
+      // Unanswered / unknown shows list pricing with a conditional offer.
+      const unknown = cost({});
+      assert.equal(unknown.terms[0].promo, undefined);
+      assert.equal(unknown.year.amount, 4200);
+      assert.equal(unknown.terms[0].conditionalPromo.yearAmount, 3990);
+      // A personal Google AI plan isn't a Workspace subscription.
+      assert.equal(cost({ have: ['google-ai-pro'], workspaceCustomer: 'new' }).year.amount, 3990);
+      assert.equal(cost({ have: ['google-ai-pro'] }).year.amount, 4200);
+      assert.equal(cost({ have: ['google-ai-pro'] }).terms[0].conditionalPromo.yearAmount, 3990);
     }
-    // A personal Google AI plan isn't a Workspace subscription.
-    assert.equal(cost(['google-ai-pro']).year.amount, 3990);
-  }
-});
+  },
+);
 
 check('Google Workspace: billed monthly on a one-year commitment, never billed yearly', () => {
   const label = 'billed monthly on a one-year commitment';
@@ -1155,9 +1191,12 @@ check('D1: a promotion lowers only its own months of the first year', () => {
   assert.equal(splitTotal(3.5, 7, 3), 73.5);
   assert.equal(splitTotal(3.5, 7, null), 84);
   const seats = 5;
-  const plan = (id, today) => plansFor({ seats, today }).find((p) => p.id === id).monthlyCost;
+  const plan = (id, today, extra = {}) =>
+    plansFor({ seats, today, ...extra }).find((p) => p.id === id).monthlyCost;
   // Workspace Starter, "up to 50% off your first 3 months": 3 × $3.50 + 9 × $7 a seat.
-  const ws = plan('workspace-business-starter', offerDay('workspace-business-starter'));
+  const ws = plan('workspace-business-starter', offerDay('workspace-business-starter'), {
+    workspaceCustomer: 'new',
+  });
   const annual = ws.terms.find((t) => t.kind === 'annual');
   assert.equal(annual.yearAmount, (3 * 3.5 + 9 * 7) * seats);
   assert.equal(ws.year.amount, (3 * 3.5 + 9 * 7) * seats);
@@ -1167,17 +1206,22 @@ check('D1: a promotion lowers only its own months of the first year', () => {
   const cb = plan('m365-copilot-business', '2026-12-07');
   assert.equal(cb.terms.find((t) => t.kind === 'annual').yearAmount, 18 * 12 * seats);
   // Every term of every plan: the first year is never twelve months of a shorter promotion.
-  for (const p of plansFor({ seats: 50, today: offerDay('workspace-business-starter') }))
-    for (const t of p.monthlyCost.terms ?? []) {
-      const months = t.promo ? (t.promo.months ?? 0) : 12;
-      assert.equal(
-        t.yearAmount,
-        Math.round(
-          (t.amount * months + (t.list ?? t.value) * p.billedUnits * (12 - months)) * 100,
-        ) / 100,
-        `${p.id} ${t.kind}`,
-      );
-    }
+  for (const workspaceCustomer of ['new', 'unknown', 'existing'])
+    for (const p of plansFor({
+      seats: 50,
+      today: offerDay('workspace-business-starter'),
+      workspaceCustomer,
+    }))
+      for (const t of p.monthlyCost.terms ?? []) {
+        const months = t.promo ? (t.promo.months ?? 0) : 12;
+        assert.equal(
+          t.yearAmount,
+          Math.round(
+            (t.amount * months + (t.list ?? t.value) * p.billedUnits * (12 - months)) * 100,
+          ) / 100,
+          `${p.id} ${t.kind} (${workspaceCustomer})`,
+        );
+      }
 });
 
 check('D1: an intro API price runs only to its end in a year and in cash over years', () => {

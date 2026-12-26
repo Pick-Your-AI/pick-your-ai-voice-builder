@@ -4,14 +4,18 @@
 // or paid service: everything runs on the catalog and synthetic stand-ins.
 //   node app/review.check.mjs
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { capacityOf, solve } from './capacity.js';
 import { kvCacheGb } from './estimator.js';
 import { deriveContext } from './providers.js';
+import { makeContext } from './domain.js';
+import { quoteDay } from './offers.js';
+import plansFile from './offers/plans.json' with { type: 'json' };
 import { engineOutcomes } from './canonical.js';
 import { loadOf } from './load.js';
 import { applyTurn, initialState } from './engine.js';
 import { clean, learnCorrection, mergeDictionaries } from './hearing.js';
-import { createMic, createPushToTalk, postJson } from './lifecycle.js';
+import { createDayRefresh, createMic, createPushToTalk, postJson } from './lifecycle.js';
 import { splitSpeech, TTS_MAX_CHARS } from './tts.js';
 import { volumeSettings } from './loudness.js';
 import { startStt } from './stt.js';
@@ -491,6 +495,54 @@ await check('tts: a failure while the chain is built never silences the voice', 
   }
   delete globalThis.addEventListener;
 });
+
+await check(
+  'day refresh: UTC rollover expires quote caches and refreshes on visibilitychange',
+  () => {
+    const promo = plansFile.plans
+      .find((p) => p.id === 'workspace-business-starter')
+      .billing.find((b) => b.kind === 'promo');
+    const beforeCutoff = Date.parse(promo.checked) + 15 * 86_400_000 - 1000;
+    mock.timers.enable({ apis: ['Date'], now: beforeCutoff });
+    try {
+      const inputs = {
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan: 'workspace-business-starter',
+        workspaceCustomer: 'new',
+      };
+      let latest = makeContext(inputs);
+      assert.equal(latest.candidate.monthlyCost.year.amount, 3990);
+      let refreshes = 0;
+      const refresh = createDayRefresh({
+        dayOf: quoteDay,
+        onRollover: () => {
+          refreshes += 1;
+          latest = makeContext(inputs);
+        },
+      });
+      // Still before cutoff: returning to the tab does not re-render.
+      assert.equal(refresh.visibilityChange('visible'), false);
+      assert.equal(refreshes, 0);
+
+      // Cross midnight UTC while the tab is hidden; hidden does not refresh yet.
+      mock.timers.tick(1000);
+      assert.equal(refresh.visibilityChange('hidden'), false);
+      assert.equal(refreshes, 0);
+      // Becoming visible refreshes the quote once and drops the expired offer from both caches.
+      assert.equal(refresh.visibilityChange('visible'), true);
+      assert.equal(refreshes, 1);
+      assert.equal(latest.candidate.monthlyCost.year.amount, 4200);
+      assert.equal(deriveContext(inputs).candidate.monthlyCost.year.amount, 4200);
+      // Subsequent visibility events on the same UTC day do not re-trigger.
+      assert.equal(refresh.visibilityChange('visible'), false);
+      assert.equal(refreshes, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  },
+);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall review checks passed');
 process.exit(failed ? 1 : 0);
