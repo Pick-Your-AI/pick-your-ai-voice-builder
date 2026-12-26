@@ -19,29 +19,46 @@ function decodeJsonSegment(segment) {
   return JSON.parse(text);
 }
 
-function normalizeTeamDomain(domain) {
-  const trimmed = String(domain || '')
-    .trim()
-    .replace(/\/+$/, '');
-  if (!trimmed) return '';
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+export function normalizeTeamDomain(domain) {
+  if (typeof domain !== 'string') return '';
+  const trimmed = domain.trim().replace(/\/+$/, '');
+  if (!trimmed || /[\s\\?#@]/.test(trimmed)) return '';
+  const hasScheme = trimmed.includes('://') || /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  if (hasScheme && !/^https:\/\//i.test(trimmed)) return '';
+  const authority = hasScheme ? trimmed.slice('https://'.length) : trimmed;
+  if (!authority || authority.includes('/')) return '';
+  let parsed;
+  try {
+    parsed = new URL(`https://${authority}`);
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:') return '';
+  if (!parsed.hostname || parsed.username || parsed.password) return '';
+  if (parsed.pathname !== '/' || parsed.search || parsed.hash) return '';
+  return parsed.origin;
 }
 
-async function fetchJwks(certsUrl, { fetchImpl = fetch, cache = globalThis.caches?.default } = {}) {
+async function fetchJwks(
+  certsUrl,
+  { fetchImpl = fetch, cache = globalThis.caches?.default, bypassCache = false } = {},
+) {
   const cacheReq = new Request(certsUrl, { method: 'GET' });
-  if (cache) {
-    const cached = await cache.match(cacheReq);
+  if (cache && !bypassCache) {
+    const cached = await cache.match(cacheReq).catch(() => null);
     if (cached) {
       const data = await cached.json().catch(() => null);
-      if (data?.keys) return data.keys;
+      if (Array.isArray(data?.keys) && data.keys.length > 0) {
+        return { keys: data.keys, fromCache: true };
+      }
     }
   }
   const res = await fetchImpl(certsUrl, { headers: { accept: 'application/json' } });
   if (!res.ok) throw new Error(`Access certs fetch failed (${res.status})`);
   const data = await res.json();
   if (!Array.isArray(data?.keys)) throw new Error('Access certs payload missing keys');
-  if (cache) {
-    const toStore = new Response(JSON.stringify(data), {
+  if (cache && data.keys.length > 0) {
+    const toStore = new Response(JSON.stringify({ keys: data.keys }), {
       headers: {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': `public, max-age=${JWKS_CACHE_TTL_SECS}`,
@@ -49,7 +66,7 @@ async function fetchJwks(certsUrl, { fetchImpl = fetch, cache = globalThis.cache
     });
     await cache.put(cacheReq, toStore).catch(() => {});
   }
-  return data.keys;
+  return { keys: data.keys, fromCache: false };
 }
 
 async function verifyRs256(jwk, signingInput, signatureBytes) {
@@ -94,7 +111,7 @@ export async function verifyAccessRequest(
       ok: false,
       status: 503,
       error:
-        'Cloudflare Access verification is not configured (ACCESS_TEAM_DOMAIN / ACCESS_AUD missing)',
+        'Cloudflare Access verification is not configured (ACCESS_TEAM_DOMAIN / ACCESS_AUD missing or invalid)',
     };
   }
 
@@ -144,9 +161,9 @@ export async function verifyAccessRequest(
 
   const certsUrl = `${normalizedIssuer}/cdn-cgi/access/certs`;
   const signingInput = `${parts[0]}.${parts[1]}`;
-  let keys;
+  let jwks;
   try {
-    keys = await fetchJwks(certsUrl, { fetchImpl, cache });
+    jwks = await fetchJwks(certsUrl, { fetchImpl, cache });
   } catch (error) {
     return {
       ok: false,
@@ -155,12 +172,12 @@ export async function verifyAccessRequest(
     };
   }
 
-  let matching = keys.find((k) => k.kid === header.kid);
-  if (!matching && cache) {
-    // Key rotation: retry once bypassing cache before rejecting.
+  let matching = jwks.keys.find((k) => k?.kid === header.kid);
+  if (!matching && jwks.fromCache) {
+    // Key rotation: retry once bypassing cache read and refreshing the cached JWKS.
     try {
-      keys = await fetchJwks(certsUrl, { fetchImpl, cache: null });
-      matching = keys.find((k) => k.kid === header.kid);
+      jwks = await fetchJwks(certsUrl, { fetchImpl, cache, bypassCache: true });
+      matching = jwks.keys.find((k) => k?.kid === header.kid);
     } catch {
       return { ok: false, status: 503, error: 'Unable to refresh Access certs' };
     }
