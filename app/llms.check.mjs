@@ -2,7 +2,8 @@
 // shape, every local link and heading anchor in it resolves, outside links stay on the
 // Pick Your AI GitHub organization or the demo's own host, it states no count that can drift, and
 // it keeps the untrusted-text rule. AGENTS.md, where llms.txt sends agents, gets the same link and
-// host checks, keeps the same rule and names every workflow that hands text to an agent. Reads files only: no network, no keys.
+// host checks, keeps the same rule and names every workflow that hands text to an agent. No entry
+// point names a contract commit other than the vendored one. Reads files only: no network, no keys.
 // Run: node app/llms.check.mjs
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -101,11 +102,27 @@ assert.doesNotMatch(
 );
 
 // --- No count that drifts: the number of checks grows with every PR.
-assert.doesNotMatch(
-  llms,
-  /\b\d+\s+(offline\s+)?checks?\b/i,
-  'llms.txt states no number of checks; INDEX.md and the runner own that',
-);
+for (const file of ['llms.txt', 'INDEX.md'])
+  assert.doesNotMatch(
+    read(file),
+    /\b\d+\s+(offline\s+)?(checks?\b|test suites?\b|`app\/\*\.check\.mjs`)/i,
+    `${file} states no number of checks; the runner prints it`,
+  );
+
+// --- No contract commit that drifts: `npm run contracts:update` moves it, so a line about the
+// contract names the commit in contracts/PROVENANCE.json or none.
+const { sourceSha } = JSON.parse(read('contracts/PROVENANCE.json'));
+for (const file of ['llms.txt', 'AGENTS.md', 'README.md', 'INDEX.md', 'GLOSSARY.md']) {
+  const named = read(file)
+    .split('\n')
+    .filter((line) => /pick-your-ai-research|PROVENANCE\.json/.test(line))
+    .flatMap((line) => line.match(/\b[0-9a-f]{40}\b/g) ?? []);
+  assert.deepEqual(
+    named.filter((sha) => sha !== sourceSha),
+    [],
+    `${file} names a contract commit other than the one in contracts/PROVENANCE.json`,
+  );
+}
 
 // --- Links and anchors resolve, in llms.txt and in the AGENTS.md section it points at.
 const broken = [...problems('llms.txt', llms), ...problems('AGENTS.md', read('AGENTS.md'))];

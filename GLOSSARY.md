@@ -215,6 +215,6 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `contract provenance manifest` (alt: `PROVENANCE.json`)
 - **Upper class:** `upper.Document`
-- **Definition:** SHA-256 integrity manifest (`contracts/PROVENANCE.json`) pinning `contracts/v1/` byte-identically to `Pick-Your-AI/pick-your-ai-research` at commit `d4bdca479f78439b3b98e7418b37acbaccbaa63c` and verified by `npm run contracts:verify`.
+- **Definition:** SHA-256 integrity manifest (`contracts/PROVENANCE.json`) pinning `contracts/v1/` byte-identically to `Pick-Your-AI/pick-your-ai-research` at the commit in its `sourceSha` and verified by `npm run contracts:verify`.
 - **Datatype:** `object`
 - **Cite:** `contracts/PROVENANCE.json:1-7`, `scripts/contracts.mjs:10-14`
