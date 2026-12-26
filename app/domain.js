@@ -455,7 +455,8 @@ function planCardWords(c) {
   // Each term leads with what it bills ("10 seats billed monthly, …"): the row's short value is
   // its first clause, so the seat count shows on the plan, not the billing alone (D-2).
   const term = (t) => {
-    const units = (t.value > 0 ? Math.round(t.amount / t.value) : null) ?? seats ?? 1;
+    // A month can mix two rates. Dividing the total by the promo rate invents extra seats.
+    const units = t.units;
     const words = {
       count: `${units.toLocaleString('en-US')} ${units === 1 ? per : `${per}s`}`,
       label: t.label,
@@ -469,13 +470,14 @@ function planCardWords(c) {
       promo: t.promoText ? `, ${t.promoText}` : '',
     };
     const months = t.promo?.months;
-    return months != null && months < 12
-      ? say1('plan.card.term_promo', {
-          ...words,
-          months: `${months} month${months === 1 ? '' : 's'}`,
-          list: money(t.list),
-        })
-      : say1('plan.card.term', words);
+    if (months == null || months >= 12) return say1('plan.card.term', words);
+    const rest = units - t.promo.discounted;
+    return say1('plan.card.term_promo', {
+      ...words,
+      from: t.promo.upTo ? 'from ' : '',
+      split: `${t.promo.discounted} × ${money(t.value)}${rest ? ` + ${rest} × ${money(t.list)}` : ''}`,
+      regular: money(units * t.list),
+    });
   };
   const terms = mc.terms ?? [];
   const seatsLine = terms.length

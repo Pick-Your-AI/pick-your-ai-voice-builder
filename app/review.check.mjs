@@ -200,6 +200,15 @@ await check('annual plans: upfront bills every seat', () => {
   assert.equal(c.candidate.upfront.amount, c.candidate.monthlyCost.amount * 12);
 });
 
+await check('annual plans: nothing is due up front when the vendor bills by the month', () => {
+  for (const tier of ['starter', 'standard', 'plus']) {
+    const hostedPlan = `workspace-business-${tier}`;
+    const c = deriveContext({ route: 'assistant_app', seats: 20, hostedPlan });
+    assert.equal(c.candidate.id, hostedPlan);
+    assert.equal(c.candidate.upfront, null);
+  }
+});
+
 await check('hearing: a numeric answer survives the echo filter; dictionary learns locally', () => {
   const src = [{ text: 'How many machines would you like?', from: 0, window: 3 }];
   assert.equal(clean('four', { echoSources: src }).text, 'four');

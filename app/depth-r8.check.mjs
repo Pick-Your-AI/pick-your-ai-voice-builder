@@ -6,10 +6,12 @@
 // quote (D-5); the spoken cost keeps the caveat the screen shows (D-6); simple mode's model size
 // carries no unexplained lookup-table note (S-11).
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import catalog from './catalog.json' with { type: 'json' };
+import plansFile from './offers/plans.json' with { type: 'json' };
 import { applyTurn, initialState } from './engine.js';
 import { makeContext, phrases, SLOT } from './domain.js';
-import { purchaseText } from './candidate-view.js';
+import { costText, purchaseText, upfrontText } from './candidate-view.js';
 import { routeCost } from './route-gauge.js';
 
 const A = catalog.assumptions;
@@ -158,12 +160,45 @@ check(
     const year = routeCost(c.candidate).ladder.at(-1);
     assert.match(year.per, /^a year, (billed yearly|at the monthly rate)/);
     // Every paid plan's year says which billing it is.
-    for (const p of ['chatgpt-business', 'm365-copilot-business', 'workspace-business-starter']) {
+    for (const p of ['chatgpt-business', 'm365-copilot-business']) {
       const y = teamPlan(p).candidate?.monthlyCost?.year;
       if (y) assert.match(y.label, /billed yearly|at the monthly rate/, p);
     }
   },
 );
+
+check('Workspace: the plan card, gauge and Compare agree on a 50-seat quote', () => {
+  const hostedPlan = 'workspace-business-starter';
+  const plan = plansFile.plans.find((p) => p.id === hostedPlan);
+  // Exercise the active offer even after the snapshot ages out.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(plan.priceAudit.checked) });
+  try {
+    const quote = (have) =>
+      makeContext({ route: 'assistant_app', org: 'team', seats: 50, hostedPlan, have });
+    const { candidate, shortlistInfo } = quote([]);
+    assert.equal(candidate.id, hostedPlan);
+    const year = routeCost(candidate).ladder.at(-1);
+    assert.equal(year.amount, 3990);
+    assert.match(year.per, /billed monthly on a one-year commitment.*first 20 seats/);
+    assert.match(shortlistInfo.seatsLine, /50 seats billed monthly on a one-year commitment/);
+    assert.ok(shortlistInfo.seatsLine.includes('from $280 a month (20 × $3.50 + 30 × $7)'));
+    assert.ok(shortlistInfo.seatsLine.includes('Then $350 a month. First year from $3,990.'));
+    const cost = costText(candidate.monthlyCost);
+    assert.equal(cost.main, '$350');
+    assert.match(cost.billing, /billed monthly.*first 20 seats.*new customers/);
+    assert.equal(upfrontText(candidate.upfront).none, true);
+
+    const existing = quote(['workspace-enterprise']);
+    assert.equal(routeCost(existing.candidate).ladder.at(-1).amount, 4200);
+    assert.ok(existing.shortlistInfo.seatsLine.includes('50 × $7'));
+    assert.equal(
+      costText(existing.candidate.monthlyCost).billing,
+      '$7/seat/month billed monthly on a one-year commitment',
+    );
+  } finally {
+    mock.timers.reset();
+  }
+});
 
 check('D-5: a team plan card gives seats × price and, sales-led, how to get a quote', () => {
   const m = teamPlan('m365-copilot-business');
