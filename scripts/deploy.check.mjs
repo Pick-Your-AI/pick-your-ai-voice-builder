@@ -209,6 +209,9 @@ for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE]) {
 // Replay the verifier without contacting a host. Never print the response body or raw headers.
 withTempDir('pyai-live-', (dir) => {
   const curl = join(dir, 'curl');
+  const nestedJson = join(dir, 'nested.json');
+  // Deep enough to trigger RecursionError on both CPython <=3.13 (limit 1000) and 3.14+ (C stack guard).
+  writeFileSync(nestedJson, `${'['.repeat(200000)}"PRIVATE"${']'.repeat(200000)}`);
   writeFileSync(
     curl,
     String.raw`#!/usr/bin/env bash
@@ -243,6 +246,14 @@ case "$1" in
         printf 'HTTP/2 503\r\nContent-Type: application/json\r\n\r\n' > "$headers"
         printf '{"commit":"%s"}' "$commit" > "$output"
         echo 503; exit ;;
+      nested503)
+        printf 'HTTP/2 503\r\nContent-Type: application/json\r\nCF-Ray: af0123456789beef-LAX\r\nCf-Mitigated: challenge\r\nSet-Cookie: PRIVATE\r\n\r\n' > "$headers"
+        cp "$TMPDIR/nested.json" "$output"
+        echo 503; exit ;;
+      nested200)
+        printf 'HTTP/2 200\r\nContent-Type: application/json\r\nCF-Ray: af0123456789beef-LAX\r\nSet-Cookie: PRIVATE\r\n\r\n' > "$headers"
+        cp "$TMPDIR/nested.json" "$output"
+        echo 200; exit ;;
       stale) commit=$PREVIOUS ;;
       retry) if [ ! -e "$TMPDIR/tried" ]; then touch "$TMPDIR/tried"; exit 28; fi ;;
     esac
@@ -278,6 +289,7 @@ esac
     const log = result.stdout + result.stderr;
     assert.equal(result.status, success ? 0 : 1, log);
     assert.doesNotMatch(log, /PRIVATE/);
+    assert.doesNotMatch(log, /Traceback|RecursionError/);
     return log;
   }
   assert.match(
@@ -288,6 +300,19 @@ esac
   assert.match(verify('partial'), /HTTP 200 type=- cf-ray=- cf-mitigated=-/);
   assert.match(verify('invalid'), /HTTP 200 type=application\/json/);
   assert.match(verify('non200'), /HTTP 503 type=application\/json/);
+  const nested503Log = verify('nested503');
+  assert.match(
+    nested503Log,
+    /HTTP 503 type=application\/json cf-ray=af0123456789beef-LAX cf-mitigated=challenge/,
+  );
+  assert.match(nested503Log, /live commit '<none>'/);
+  const nested200Log = verify('nested200');
+  assert.match(
+    nested200Log,
+    /HTTP 200 type=application\/json cf-ray=af0123456789beef-LAX cf-mitigated=-/,
+  );
+  assert.match(nested200Log, /live commit '<none>'/);
+  assert.match(nested200Log, new RegExp(`version\\.json commit '<none>' != ${SHA_A}`));
   assert.ok(verify('stale').includes(SHA_B));
   assert.match(verify('retry', true), /Live verification passed/);
   assert.doesNotMatch(verify('current', true), /attempt 1/);

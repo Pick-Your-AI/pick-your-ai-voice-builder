@@ -55,11 +55,13 @@ import json, re, sys
 from pathlib import Path
 
 folder, status, expected = sys.argv[1:]
-try:
-    commit = json.loads((Path(folder) / "version").read_bytes())["commit"]
-except (OSError, ValueError, KeyError, TypeError):
-    commit = None
-if status == "200" and isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit):
+commit = None
+if status == "200":
+    try:
+        commit = json.loads((Path(folder) / "version").read_bytes())["commit"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        commit = None
+if isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit):
     print(commit)
     if commit == expected:
         sys.exit(0)
