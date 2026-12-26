@@ -1205,7 +1205,7 @@ check('rentals: every offer shows its own age; only an offer old at the refresh 
   }
   // Refreshed five days after the newest check here (a United Compute fetch that no longer saw
   // these listings), they are stale and follow every current offer; a list price is not.
-  const newest = Math.max(refreshed, ...fresh.map((r) => Date.parse(r.checked)));
+  const newest = Math.max(refreshed, ...fresh.map((r) => Date.parse(checkOf(r))));
   const later = rentalsFor({ gpu: 'H100', now: refreshed, refreshed: newest + 5 * 86_400_000 });
   const firstStale = later.findIndex((r) => r.stale);
   assert.ok(firstStale > 0 && later.slice(firstStale).every((r) => r.stale));
