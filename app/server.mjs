@@ -383,7 +383,11 @@ createServer(async (req, res) => {
     if (req.method === 'GET') return await serveStatic(req, res, pathname);
     send(res, 405, { error: 'Method not allowed' });
   } catch (error) {
-    send(res, error.status || 500, { error: error.message });
+    send(
+      res,
+      error.status || 500,
+      error.status && error.body ? error.body : { error: error.message },
+    );
   }
 }).listen(PORT, HOST, () => {
   console.log(`Voice builder demo: http://${HOST}:${PORT}`);

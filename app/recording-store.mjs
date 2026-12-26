@@ -8,6 +8,7 @@ import { appendFile, mkdir, readdir, readFile, unlink, writeFile } from 'node:fs
 import { join } from 'node:path';
 import {
   CONSENT_VERSION,
+  RETENTION_MS,
   deviceClass,
   isSessionId,
   parseConsent,
@@ -18,8 +19,20 @@ import {
 // Conversation files from the original local recorder used this timestamp as their name.
 const LEGACY_CONVERSATION = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 
-function httpError(status, message) {
-  return Object.assign(new Error(message), { status });
+function httpError(status, message, fields) {
+  const error = Object.assign(new Error(message), { status }, fields);
+  if (fields) error.body = { error: message, ...fields };
+  return error;
+}
+
+function isFresh(entry, now) {
+  return Boolean(
+    entry &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    Number.isFinite(entry.created) &&
+    entry.created > now - RETENTION_MS,
+  );
 }
 
 export function createRecordingStore({ dir, withoutConsent = false }) {
@@ -44,9 +57,10 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
     await mkdir(dir, { recursive: true });
     await writeFile(consentFile, `${JSON.stringify(all, null, 2)}\n`);
   }
-  async function consented(id) {
-    const c = (await consents())[id];
-    return Boolean(c && c.withdrawnAt == null && c.version === CONSENT_VERSION);
+  async function consented(id, now = Date.now()) {
+    const all = await consents();
+    const c = Object.hasOwn(all, id) ? all[id] : null;
+    return Boolean(c && c.withdrawnAt == null && c.version === CONSENT_VERSION && isFresh(c, now));
   }
 
   return {
@@ -56,20 +70,34 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
     consent: (body, { userAgent } = {}) =>
       serial(async () => {
         const { session, granted, version } = parseConsent(body);
+        const now = Date.now();
         const all = await consents();
-        if (granted)
+        const hasSession = Object.hasOwn(all, session);
+        const existing = hasSession ? all[session] : null;
+        if (granted) {
+          if (hasSession && !isFresh(existing, now))
+            throw httpError(409, 'Recording consent expired', { expired: true });
+          const created = hasSession ? existing.created : now;
           all[session] = {
             version,
-            created: Date.now(),
+            created,
             device: deviceClass(userAgent),
             withdrawnAt: null,
           };
-        else if (all[session]) {
-          all[session].withdrawnAt ??= Date.now();
-          all[session].device = null;
+          await writeConsents(all);
+          return {
+            ok: true,
+            recording: true,
+            version: CONSENT_VERSION,
+            expiresAt: created + RETENTION_MS,
+          };
         }
-        await writeConsents(all);
-        return { ok: true, recording: granted, version: CONSENT_VERSION };
+        if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+          existing.withdrawnAt ??= now;
+          existing.device = null;
+          await writeConsents(all);
+        }
+        return { ok: true, recording: false, version: CONSENT_VERSION };
       }),
 
     trace: (record) =>
@@ -77,10 +105,11 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
         if (!/^[\w-]{1,64}$/.test(record?.session ?? ''))
           throw httpError(400, 'Invalid session id');
         const sid = withoutConsent ? null : traceKey(record).session;
-        if (sid && !(await consented(sid)))
-          throw httpError(403, 'No recording consent for this session');
+        const now = Date.now();
+        if (sid && !(await consented(sid, now)))
+          throw httpError(403, 'No recording consent for this session', { consent: false });
         await mkdir(dir, { recursive: true });
-        const stored = scrubDeep({ ...record, savedAt: new Date().toISOString() });
+        const stored = scrubDeep({ ...record, savedAt: new Date(now).toISOString() });
         // Keep the validated key used by remove(), even if its digits look like a phone number.
         if (sid) stored.sid = sid;
         const line = JSON.stringify(stored);
@@ -115,7 +144,7 @@ export function createRecordingStore({ dir, withoutConsent = false }) {
           else await unlink(path);
         }
         const all = await consents();
-        const session = id in all ? 1 : 0;
+        const session = Object.hasOwn(all, id) ? 1 : 0;
         if (session) {
           delete all[id];
           await writeConsents(all);
