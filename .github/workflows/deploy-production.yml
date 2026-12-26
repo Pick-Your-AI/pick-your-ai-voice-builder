@@ -40,6 +40,8 @@ jobs:
     concurrency:
       group: voicedemo-production-static
       cancel-in-progress: false
+      # Keep every waiting job. By default the next one to arrive would cancel it, even a newer commit's.
+      queue: max
     env:
       SHA: ${{ github.sha }}
       PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
@@ -82,12 +84,21 @@ jobs:
       - name: Validate release on host
         run: ssh pyai-voicedemo 'bash -s' -- validate "$SHA" < scripts/deploy/remote-release.sh
 
+      # Jobs start when a runner is free, not in commit order. An older commit stops here.
+      - name: Check this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deploy/newest-commit.sh "$SHA"
+
       - name: Activate
         id: activate
+        if: steps.newest.outputs.newest == 'true'
         run: ssh pyai-voicedemo 'bash -s' -- activate "$SHA" < scripts/deploy/remote-release.sh
 
       - name: Verify live site
         id: verify
+        if: steps.newest.outputs.newest == 'true'
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -142,6 +153,7 @@ jobs:
     concurrency:
       group: voicedemo-production-worker
       cancel-in-progress: false
+      queue: max
     defaults:
       run:
         working-directory: worker
@@ -159,7 +171,14 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      - name: Check this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ../scripts/deploy/newest-commit.sh "$GITHUB_SHA"
+
       - name: Deploy Worker via cf CLI
+        if: steps.newest.outputs.newest == 'true'
         # The Cloudflare account is `accountId` in worker/cloudflare.config.ts. CLOUDFLARE_ACCOUNT_ID
         # is deliberately not passed: cf prefers it over the config, and the production
         # environment's value points at an old account.
@@ -215,6 +234,7 @@ jobs:
     concurrency:
       group: voicedemo-production-static
       cancel-in-progress: false
+      queue: max
     env:
       TARGET: ${{ inputs.rollback_to }}
       PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
