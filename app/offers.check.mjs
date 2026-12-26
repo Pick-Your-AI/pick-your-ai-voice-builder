@@ -1162,22 +1162,46 @@ check('rentals: an offer age counts local calendar days, not 24-hour periods (DE
 
 check('rentals: every offer shows its own age; only an offer old at the refresh sorts last', () => {
   const refreshed = Date.parse(rentalsFile.sources.unitedcompute.updatedAt);
+  const agedNow = refreshed + 20 * 86_400_000;
   const ids = (list) => list.map((r) => r.id);
+  const dayNumber = (value) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
+      const [y, m, d] = String(value).split('-').map(Number);
+      return Date.UTC(y, m - 1, d) / 86_400_000;
+    }
+    const d = new Date(value);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+  };
+  const checkOf = (r) => (r.via === 'unitedcompute' ? r.checkedAt : r.checked);
+  const expectedAge = (r, at) => Math.max(0, dayNumber(at) - dayNumber(checkOf(r)));
   // At the refresh nothing is stale and every row, marketplace or list price, has an age.
   const fresh = rentalsFor({ gpu: 'H100', now: refreshed });
   assert.ok(fresh.length && fresh.every((r) => !r.stale && r.ageDays != null && !r.mayBeGone));
   // The snapshot ageing 20 days changes each age and marks marketplace listings as maybe gone,
   // but neither demotes nor drops any offer: the order stays by cost.
-  const aged = rentalsFor({ gpu: 'H100', now: refreshed + 20 * 86_400_000 });
+  const aged = rentalsFor({ gpu: 'H100', now: agedNow });
   assert.deepEqual(ids(aged), ids(fresh));
   assert.ok(aged.every((r) => !r.stale));
   for (const r of aged) {
     const f = fresh.find((x) => x.id === r.id);
-    // A check dated after the reader's local today is clamped to 0 days, so it ages 19 or 20 days,
-    // or fewer for a price read by hand after the refresh.
-    if (f.ageDays > 0) assert.equal(r.ageDays, f.ageDays + 20, r.id);
-    else assert.ok(r.ageDays <= 20 && (r.ageDays >= 19 || Date.parse(r.checked) > refreshed), r.id);
+    assert.equal(f.ageDays, expectedAge(f, refreshed), r.id);
+    const expected = expectedAge(r, agedNow);
+    assert.equal(r.ageDays, expected, r.id);
+    if (dayNumber(agedNow) > dayNumber(checkOf(r))) assert.ok(r.ageDays > 0, r.id);
     assert.equal(r.mayBeGone, r.via === 'unitedcompute', r.id);
+  }
+  // Every hand-checked offer across all GPUs and commitments advances to its exact local-day age
+  // when now moves past its checked date (never stuck at 0).
+  const handRows = rentalsFile.rentals.filter((r) => r.via !== 'unitedcompute');
+  const newestHand = Math.max(...handRows.map((r) => Date.parse(r.checked)));
+  const handAgedNow = Math.max(agedNow, newestHand + 2 * 86_400_000);
+  const handAged = rentalGpus()
+    .flatMap((g) => rentalsFor({ gpu: g.gpu, commitment: 'any', now: handAgedNow }))
+    .filter((r) => r.via !== 'unitedcompute');
+  assert.ok(handRows.length > 0 && handAged.length === handRows.length);
+  for (const r of handAged) {
+    assert.equal(r.ageDays, expectedAge(r, handAgedNow), r.id);
+    assert.ok(r.ageDays > 0, r.id);
   }
   // Refreshed five days after the newest check here (a United Compute fetch that no longer saw
   // these listings), they are stale and follow every current offer; a list price is not.
