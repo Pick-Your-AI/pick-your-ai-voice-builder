@@ -52,13 +52,23 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      # Jobs start when a runner is free, not in commit order. Check before uploading so a
+      # superseded run skips transfer and never touches host releases or retention.
+      - name: Check this is still the newest commit on main (before upload)
+        id: newest_before_upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/deploy/newest-commit.sh "$SHA"
+
       - name: Download the voicedemo-dist artifact built by CI for this commit
+        if: steps.newest_before_upload.outputs.newest == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: voicedemo-dist
           path: dist/
 
       - name: Check the artifact matches the exact commit
+        if: steps.newest_before_upload.outputs.newest == 'true'
         run: |
           test -s dist/index.html && test -s dist/.htaccess && test -s dist/app.js
           built="$(python3 -c 'import json; print(json.load(open("dist/version.json"))["commit"])')"
@@ -66,6 +76,7 @@ jobs:
           test "$built" = "$SHA"
 
       - name: Configure SSH
+        if: steps.newest_before_upload.outputs.newest == 'true'
         env:
           SSH_KEY: ${{ secrets.GODADDY_SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.GODADDY_SSH_KNOWN_HOSTS }}
@@ -74,22 +85,28 @@ jobs:
           USER_NAME: ${{ vars.GODADDY_USERNAME }}
         run: bash scripts/deploy/setup-ssh.sh
 
-      - name: Upload release to ~/voicedemo-releases/<sha>
+      - name: Upload release to staging
+        if: steps.newest_before_upload.outputs.newest == 'true'
         run: |
           staging="$(ssh pyai-voicedemo 'bash -s' -- prepare "$SHA" < scripts/deploy/remote-release.sh | tail -n 1)"
           [[ "$staging" == */voicedemo-releases/.incoming-"$SHA" ]]
           rsync -rlptz --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r -e ssh dist/ "pyai-voicedemo:$staging/"
-          ssh pyai-voicedemo 'bash -s' -- finalize "$SHA" < scripts/deploy/remote-release.sh
 
-      - name: Validate release on host
-        run: ssh pyai-voicedemo 'bash -s' -- validate "$SHA" < scripts/deploy/remote-release.sh
+      - name: Validate staged release on host
+        if: steps.newest_before_upload.outputs.newest == 'true'
+        run: ssh pyai-voicedemo 'bash -s' -- validate-staged "$SHA" < scripts/deploy/remote-release.sh
 
-      # Jobs start when a runner is free, not in commit order. An older commit stops here.
-      - name: Check this is still the newest commit on main
+      # Re-check right before finalizing and activating in case main moved during upload.
+      - name: Check this is still the newest commit on main (before activation)
         id: newest
+        if: steps.newest_before_upload.outputs.newest == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/deploy/newest-commit.sh "$SHA"
+
+      - name: Finalize release on host
+        if: steps.newest.outputs.newest == 'true'
+        run: ssh pyai-voicedemo 'bash -s' -- finalize "$SHA" < scripts/deploy/remote-release.sh
 
       - name: Activate
         id: activate
@@ -110,8 +127,12 @@ jobs:
           ssh pyai-voicedemo 'bash -s' -- restore < scripts/deploy/remote-release.sh
           ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh
 
+      - name: Discard staged upload if superseded
+        if: steps.newest_before_upload.outputs.newest == 'true' && steps.newest.outputs.newest == 'false'
+        run: ssh pyai-voicedemo 'bash -s' -- discard "$SHA" < scripts/deploy/remote-release.sh
+
       - name: Prune old releases (keep 5)
-        if: success()
+        if: success() && steps.activate.outcome == 'success'
         run: ssh pyai-voicedemo 'bash -s' -- prune 5 < scripts/deploy/remote-release.sh
 
       - name: Summary
@@ -127,9 +148,13 @@ jobs:
             echo "- URL: $PRODUCTION_URL"
             echo "- Activate: $ACTIVATE_OUTCOME · Verify: $VERIFY_OUTCOME"
             if [ "$JOB_STATUS" = "success" ]; then
-              echo '```'
-              ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh 2>&1 || true
-              echo '```'
+              if [ "$ACTIVATE_OUTCOME" = "success" ]; then
+                echo '```'
+                ssh pyai-voicedemo 'bash -s' -- status < scripts/deploy/remote-release.sh 2>&1 || true
+                echo '```'
+              else
+                echo "- Host status: skipped (activate outcome: $ACTIVATE_OUTCOME)"
+              fi
             else
               echo "- Host status: skipped (job status: $JOB_STATUS)"
             fi

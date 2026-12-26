@@ -13,7 +13,7 @@
 #   ~/.deploy.lock                           shared GoDaddy host deploy lock (acquired first)
 #   ~/voicedemo-releases/.lock               voicedemo app release lock (acquired second)
 #
-# Commands: prepare | finalize | validate | activate | restore | status | prune [keep]
+# Commands: prepare | validate-staged | discard | finalize | validate | activate | restore | status | prune [keep]
 set -euo pipefail
 umask 022
 
@@ -59,7 +59,7 @@ backup_docroot() {
 }
 
 validate() {
-  local sha="$1" dir="$RELEASES/$1"
+  local sha="$1" dir="${2:-$RELEASES/$1}"
   [ -d "$dir" ] || die "release $sha not found on host"
   local req
   for req in index.html .htaccess version.json app.js theme-init.js dictionary.json contracts/v1/baseline/core-ruleset.json; do
@@ -90,6 +90,17 @@ case "$cmd" in
     seed="$(cat "$STATE/current" 2>/dev/null || true)"
     if [ -n "$seed" ] && [ -d "$RELEASES/$seed" ]; then cp -a "$RELEASES/$seed" "$staging"; else mkdir -p "$staging"; fi
     echo "$staging"
+    ;;
+  validate-staged)
+    need_sha "${1:-}"
+    acquire_locks
+    validate "$1" "$RELEASES/.incoming-$1"
+    ;;
+  discard)
+    need_sha "${1:-}"
+    acquire_locks
+    rm -rf "${RELEASES:?}/.incoming-$1"
+    echo "discarded staging for $1"
     ;;
   finalize)
     need_sha "${1:-}"
@@ -163,6 +174,6 @@ case "$cmd" in
     done
     ;;
   *)
-    die "unknown command '$cmd' (prepare|finalize|validate|activate|restore|status|prune)"
+    die "unknown command '$cmd' (prepare|validate-staged|discard|finalize|validate|activate|restore|status|prune)"
     ;;
 esac

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Asks GitHub whether a commit is still the newest on main. Each deploy job runs this right before
-# it changes the live site: jobs start when a runner is free, not in commit order, so an older
-# commit's job can come last and put the older build back.
+# Asks GitHub whether a commit is still the newest on main. Static deploys run this before
+# uploading and again before finalizing/activating; Worker deploys run it right before deploying.
+# Jobs start when a runner is free, not in commit order, so an older commit's job can come last
+# and put the older build back.
 #
 # Usage: newest-commit.sh <sha>   (env: GH_TOKEN, GITHUB_REPOSITORY)
 # Writes newest=true or newest=false to $GITHUB_OUTPUT. Fails if main can't be read in three tries.
@@ -21,6 +22,6 @@ if [ "$sha" = "$newest" ]; then
   echo "$sha is the newest commit on main"
 else
   echo "newest=false" >>"$GITHUB_OUTPUT"
-  echo "::notice title=Not deployed::main has moved on to $newest, and that commit's own run deploys it."
-  echo "**Not deployed:** \`main\` has moved on to \`$newest\`, and that commit's own run deploys it." >>"$GITHUB_STEP_SUMMARY"
+  echo "::notice title=Deploy skipped::This job skipped because main moved to $newest. Check the newer run for $newest for its deployment status; if the newer run fails CI, production stays on the previously deployed version."
+  echo "**Deploy skipped:** This job skipped because \`main\` moved to \`$newest\`. Check the newer run for \`$newest\` for its deployment status; if the newer run fails CI, production stays on the previously deployed version." >>"$GITHUB_STEP_SUMMARY"
 fi
