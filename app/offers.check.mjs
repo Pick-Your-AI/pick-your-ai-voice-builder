@@ -74,6 +74,7 @@ import {
   regionWord,
   rentalFreshness,
   ucRows,
+  withAzurePrices,
 } from './offers/sources.js';
 
 const checks = [];
@@ -831,6 +832,127 @@ check('Azure re-check: each hand row reads its own retail meter; a vanished mete
     ],
   );
   assert.deepEqual(gone, ['azure:Standard_ND96isr_H100_v5:reserved_3years_per_hour']);
+});
+
+check('rentals refresh: partial or malformed Azure responses leave prices and dates intact', () => {
+  const checked = '2026-01-01';
+  const today = '2026-01-02';
+  const base = {
+    providers: [
+      { id: 'azure', checked },
+      { id: 'azure', via: 'unitedcompute', checked: null },
+      { id: 'together-gpu-clusters', checked },
+    ],
+    rentals: [
+      ...['on_demand', 'spot'].map((kind) => ({
+        id: `azure:fixture:${kind}`,
+        provider: 'azure',
+        sku: 'fixture',
+        region: 'eastus',
+        gpusPerUnit: 2,
+        instanceHour: 2,
+        checked,
+      })),
+      {
+        id: 'uc:h100-80gb|azure|datacenter|spot|1',
+        via: 'unitedcompute',
+        provider: 'azure',
+        sku: 'fixture',
+        region: 'eastus',
+        gpusPerUnit: 1,
+        perGpuHour: 1.5,
+        checked,
+      },
+    ],
+  };
+  const regular = {
+    armSkuName: 'fixture',
+    armRegionName: 'eastus',
+    productName: 'Fixture',
+    meterName: 'Fixture',
+    type: 'Consumption',
+    retailPrice: 6,
+  };
+  const spot = { ...regular, meterName: 'Fixture Spot', retailPrice: 4 };
+  const before = structuredClone(base);
+  for (const bad of [null, undefined, {}, '[]']) {
+    assert.throws(() => withAzurePrices(base, bad, today), /expected an Items array/);
+    assert.deepEqual(base, before);
+  }
+  for (const items of [
+    [],
+    [regular],
+    [regular, null],
+    [regular, { ...spot, armRegionName: 'eastus2' }],
+    [regular, { ...spot, armSkuName: undefined }],
+    [regular, { ...spot, productName: undefined }],
+    [regular, { ...spot, meterName: undefined }],
+    [regular, { ...spot, retailPrice: null }],
+    [regular, { ...spot, retailPrice: 0 }],
+    [regular, { ...spot, retailPrice: -4 }],
+    [regular, { ...spot, retailPrice: NaN }],
+    [regular, { ...spot, retailPrice: Infinity }],
+    [regular, { ...spot, retailPrice: true }],
+    [regular, { ...spot, retailPrice: '4' }],
+    [regular, { ...spot, retailPrice: 'unknown' }],
+    [regular, { ...spot, retailPrice: 0.00001 }],
+  ]) {
+    assert.throws(() => withAzurePrices(base, items, today), /azure:fixture:spot/);
+    assert.deepEqual(base, before);
+  }
+  // A hand row missing its SKU cannot match an item whose armSkuName is also undefined.
+  assert.throws(
+    () =>
+      withAzurePrices(
+        {
+          providers: [{ id: 'azure', checked }],
+          rentals: [
+            {
+              id: 'azure:missing:on_demand',
+              provider: 'azure',
+              region: 'eastus',
+              gpusPerUnit: 1,
+              checked,
+            },
+          ],
+        },
+        [{ ...regular, armSkuName: undefined }],
+        today,
+      ),
+    /azure:missing:on_demand/,
+  );
+  // Duplicate SKU entries with unusable prices before a valid meter still resolve cleanly.
+  const updated = withAzurePrices(
+    base,
+    [
+      { ...regular, retailPrice: 0 },
+      { ...regular, retailPrice: NaN },
+      regular,
+      { ...spot, retailPrice: -1 },
+      spot,
+    ],
+    today,
+  );
+  assert.deepEqual(base, before);
+  assert.deepEqual(
+    updated.providers.map((p) => p.checked),
+    [today, null, checked],
+  );
+  assert.deepEqual(
+    updated.rentals.map((r) => [r.perGpuHour, r.checked]),
+    [
+      [3, today],
+      [2, today],
+      [1.5, checked],
+    ],
+  );
+  // With no hand-checked Azure rows, Azure's check date does not advance.
+  const noHandAzure = withAzurePrices(
+    { providers: [{ id: 'azure', checked }], rentals: [base.rentals[2]] },
+    [],
+    today,
+  );
+  assert.equal(noHandAzure.providers[0].checked, checked);
 });
 
 check('United Compute: credit on the file, every row and every rental it prices', () => {

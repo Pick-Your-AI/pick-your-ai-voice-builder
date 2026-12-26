@@ -371,11 +371,16 @@ export function azureRetailUrls(rows) {
 // Which retail meter a hand row prices, from its id's last part (on_demand, spot, low_priority,
 // reserved_<n>year(s)_per_hour), and that meter's machine-hour price.
 function azureMachineHour(row, items) {
+  if (typeof row?.id !== 'string' || !row.sku || !row.region) return null;
   const kind = row.id.split(':').at(-1);
   const linux = items.filter(
     (i) =>
+      i &&
       i.armSkuName === row.sku &&
       i.armRegionName === row.region &&
+      Number.isFinite(i.retailPrice) &&
+      i.retailPrice > 0 &&
+      typeof i.productName === 'string' &&
       !/windows/i.test(i.productName) &&
       i.type !== 'DevTestConsumption',
   );
@@ -384,13 +389,17 @@ function azureMachineHour(row, items) {
     const hit = linux.find(
       (i) => i.type === 'Reservation' && AZURE_RESERVED_YEARS[i.reservationTerm] === years,
     );
-    return hit ? Math.round((hit.retailPrice / (years * 8760)) * 1e3) / 1e3 : null;
+    const hourly = hit ? Math.round((hit.retailPrice / (years * 8760)) * 1e3) / 1e3 : null;
+    return Number.isFinite(hourly) && hourly > 0 ? hourly : null;
   }
-  const meter = { on_demand: null, spot: /spot$/i, low_priority: /low priority$/i }[kind];
-  if (meter === undefined) return null;
+  const meters = { on_demand: null, spot: /spot$/i, low_priority: /low priority$/i };
+  if (!Object.hasOwn(meters, kind)) return null;
+  const meter = meters[kind];
   const hit = linux.find(
     (i) =>
       i.type === 'Consumption' &&
+      typeof i.meterName === 'string' &&
+      i.meterName.length > 0 &&
       (meter ? meter.test(i.meterName) : !/(spot|low priority)$/i.test(i.meterName)),
   );
   return hit ? hit.retailPrice : null;
@@ -398,10 +407,12 @@ function azureMachineHour(row, items) {
 
 /**
  * Re-checks the hand-checked Azure rows against the Azure retail price API (`items`: the
- * concatenated `Items` of azureRetailUrls). A row whose meter is still listed takes its current
- * price and `checked: today`; a row whose meter is gone is dropped. Other rows pass unchanged.
+ * concatenated `Items` of azureRetailUrls). A row whose meter still has a positive price takes its
+ * current price and `checked: today`; a row without one is omitted and listed in `gone`. Other rows
+ * pass unchanged.
  */
 export function azureRecheck(rows, items, today) {
+  if (!Array.isArray(items)) throw new Error('Azure prices: expected an Items array');
   const out = [];
   const gone = [];
   for (const r of rows) {
@@ -410,18 +421,37 @@ export function azureRecheck(rows, items, today) {
       continue;
     }
     const instanceHour = azureMachineHour(r, items);
-    if (instanceHour == null) {
+    const perGpuHour =
+      instanceHour != null && Number.isFinite(r.gpusPerUnit) && r.gpusPerUnit > 0
+        ? Math.round((instanceHour / r.gpusPerUnit) * 1e4) / 1e4
+        : null;
+    if (!Number.isFinite(perGpuHour) || perGpuHour <= 0) {
       gone.push(r.id);
       continue;
     }
     out.push({
       ...r,
       instanceHour,
-      perGpuHour: Math.round((instanceHour / r.gpusPerUnit) * 1e4) / 1e4,
+      perGpuHour,
       checked: today,
     });
   }
   return { rows: out, gone };
+}
+
+/** Update the hand-checked Azure prices and the provider's check date together. */
+export function withAzurePrices(base, items, today) {
+  const { rows, gone } = azureRecheck(base.rentals ?? [], items, today);
+  // The next refresh only queries the rows we save. It cannot recover a missing price.
+  if (gone.length) throw new Error(`Missing Azure retail prices for ${gone.join(', ')}`);
+  const hasAzure = rows.some((r) => r.provider === 'azure' && r.via !== 'unitedcompute');
+  return {
+    ...base,
+    providers: (base.providers ?? []).map((p) =>
+      hasAzure && p.id === 'azure' && p.via !== 'unitedcompute' ? { ...p, checked: today } : p,
+    ),
+    rentals: rows,
+  };
 }
 // ---------------------------------------------------------------- freshness labels
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
