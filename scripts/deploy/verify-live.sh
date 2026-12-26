@@ -45,10 +45,54 @@ if [ "$probe_code" = "302" ] && [[ "$probe_loc" == *".cloudflareaccess.com/"* ]]
   exit 1
 fi
 
-# 1. version.json reports the exact commit SHA.
+# 1. version.json reports the exact commit SHA. Log only bounded metadata on a mismatch.
+# A 200 HTML page, a stale release and a failed request need different follow-up (#61).
+scratch="$(mktemp -d)" || exit 1
+trap 'rm -rf "$scratch"' EXIT
+read_version() {
+  python3 - "$scratch" "$1" "$SHA" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+folder, status, expected = sys.argv[1:]
+try:
+    commit = json.loads((Path(folder) / "version").read_bytes())["commit"]
+except (OSError, ValueError, KeyError, TypeError):
+    commit = None
+if status == "200" and isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit):
+    print(commit)
+    if commit == expected:
+        sys.exit(0)
+
+# Headers can include cookies and redirects. Keep just the final response's diagnostic fields.
+headers = {}
+for line in (Path(folder) / "headers").read_bytes().decode("latin-1").splitlines():
+    if line.startswith("HTTP/"):
+        headers.clear()
+    key, _, value = line.partition(":")
+    headers[key.lower()] = value.strip()
+
+def field(name, pattern):
+    value = headers.get(name, "").split(";")[0]
+    return value if re.fullmatch(pattern, value) else "-"
+
+media = field("content-type", r"[a-zA-Z0-9.+-]{1,24}/[a-zA-Z0-9.+-]{1,64}")
+ray = field("cf-ray", r"[a-fA-F0-9]{16}(?:-[A-Z]{3})?")
+mitigation = field("cf-mitigated", "challenge")
+print(f"  version.json HTTP {status} type={media} cf-ray={ray} cf-mitigated={mitigation}", file=sys.stderr)
+PY
+}
+
 live=""
 for i in $(seq 1 "$ATTEMPTS"); do
-  live="$(c --max-time 15 "$BASE/version.json?v=$SHA-$(date +%s)-$i" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null || true)"
+  live=""
+  : > "$scratch/version" || exit 1
+  : > "$scratch/headers" || exit 1
+  if status="$(c --max-time 15 -D "$scratch/headers" -o "$scratch/version" -w '%{http_code}' "$BASE/version.json?v=$SHA-$(date +%s)-$i")"; then
+    live="$(read_version "$status")" || live=""
+  else
+    echo "  version.json curl exit $?" >&2
+  fi
   [ "$live" = "$SHA" ] && break
   echo "  ..   attempt $i: live commit '${live:-<none>}', waiting ${SLEEP}s"
   sleep "$SLEEP"
@@ -56,7 +100,7 @@ done
 [ "$live" = "$SHA" ] && ok "version.json commit = $SHA" || bad "version.json commit '${live:-<none>}' != $SHA"
 
 # 2. Home page over HTTPS: 200, HTML, no-cache, security headers, external theme-init.js + app.js.
-hdr="$(c -o /tmp/pyai-vd-index.html -D - --max-time 15 "$BASE/?v=$SHA")"
+hdr="$(c -o "$scratch/index.html" -D - --max-time 15 "$BASE/?v=$SHA")"
 code="$(printf '%s' "$hdr" | head -1 | awk '{print $2}')"
 [ "$code" = "200" ] && ok "GET / → 200" || bad "GET / → $code"
 grep -qi '^content-type: text/html' <<<"$hdr" && ok "/ is text/html" || bad "/ content-type"
@@ -65,8 +109,8 @@ for h in content-security-policy x-content-type-options referrer-policy permissi
   grep -qi "^$h:" <<<"$hdr" && ok "header $h" || bad "missing header $h"
 done
 grep -qi '^permissions-policy:.*microphone=(self)' <<<"$hdr" && ok "Permissions-Policy allows microphone=(self)" || bad "Permissions-Policy missing microphone=(self)"
-grep -q 'src="theme-init.js"' /tmp/pyai-vd-index.html && ok "index.html loads external theme-init.js" || bad "index.html missing theme-init.js"
-grep -q 'src="app.js"' /tmp/pyai-vd-index.html && ok "index.html loads app.js" || bad "index.html missing app.js"
+grep -q 'src="theme-init.js"' "$scratch/index.html" && ok "index.html loads external theme-init.js" || bad "index.html missing theme-init.js"
+grep -q 'src="app.js"' "$scratch/index.html" && ok "index.html loads app.js" || bad "index.html missing app.js"
 
 # 3. Core ES modules and contract baseline JSON load with strict MIME types.
 for asset in /theme-init.js /app.js /canonical.js /dictionary.json /contracts/v1/baseline/core-ruleset.json; do
@@ -86,8 +130,8 @@ for private in /server.mjs /eval.mjs /.htaccess /dictionary.local.json /sessions
 done
 
 # 5. Check Worker /api/config through Cloudflare Edge.
-api_code="$(c -o /tmp/pyai-vd-config.json -w '%{http_code}' --max-time 15 "$BASE/api/config")"
-if [ "$api_code" = "200" ] && grep -q '"mode":"hosted"' /tmp/pyai-vd-config.json; then
+api_code="$(c -o "$scratch/config.json" -w '%{http_code}' --max-time 15 "$BASE/api/config")"
+if [ "$api_code" = "200" ] && grep -q '"mode":"hosted"' "$scratch/config.json"; then
   ok "Worker GET /api/config → 200 hosted"
 else
   echo "  note Worker GET /api/config returned $api_code (expected 200 once Worker route is deployed)"
