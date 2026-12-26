@@ -264,6 +264,34 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   });
+  await check(
+    'a slow non-shared visit keeps turns waiting past the shared timeout until late data arrives',
+    async () => {
+      const { context, page, errors, shows, lateRequested, releaseLate } = await visit(
+        browser,
+        '',
+        'gate',
+      );
+      assert.ok(await shows(page.locator(OPTION)), 'the first question');
+      await lateRequested;
+      // Wait past SHARED_LATE_WAIT_MS (4 s) while late data is still in flight.
+      await page.waitForTimeout(4500);
+      assert.equal(await page.evaluate(() => globalThis.__vbLate.isIn()), false);
+      const firstAction = await page.locator(OPTION).first().getAttribute('data-action');
+      await page.locator(OPTION).first().click();
+      await page.waitForTimeout(300);
+      // Turn must still be waiting while late data is in flight (undo disabled, still frame 0).
+      assert.equal(await page.locator('#undo').isDisabled(), true, 'turn waited for late data');
+      releaseLate();
+      await page.waitForFunction(() => globalThis.__vbLate.isIn(), null, { timeout: 10_000 });
+      await page.waitForFunction(() => !window.document.getElementById('undo').disabled, null, {
+        timeout: 10_000,
+      });
+      assert.ok(firstAction, 'clicked a live option');
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
 } finally {
   await browser.close();
   server?.kill();

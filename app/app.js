@@ -1177,6 +1177,7 @@ async function openShared() {
   window.history.replaceState(null, '', location.pathname + location.search);
   const next = openBuild(state, parsed.data);
   if (!lateReady) {
+    sharedFallback = true;
     pendingShared = parsed.data;
     showError(SHARED_LATE_ERROR);
     lateNotice = true;
@@ -2203,7 +2204,7 @@ function sayMore(kind) {
 // again from it (its steps' ⓘ concepts, its options' own fields).
 const afterLate = new Set();
 let lateLoop = null;
-let lateOffline = false;
+let sharedFallback = false;
 let lateNotice = false;
 let pendingShared = null;
 // Words typed or said before the page can read them (its settings and the late data are still
@@ -2215,20 +2216,19 @@ function holdInput(raw, kind) {
   orb.setTranscript(raw, '');
   showReply(phrases.say('local.wait'));
 }
-const canRunTurns = () => started && (lateIn() || lateOffline);
 function readHeld() {
-  if (!canRunTurns() || !held.inputs.length) return;
+  if (!started || !lateIn() || !held.inputs.length) return;
   showReply(held.reply ?? '');
   held.reply = null;
   for (const [raw, kind] of held.inputs.splice(0)) onFinal(raw, kind);
 }
 /** The turns, then the words, that waited for startup or the late data. */
 function runWaiting() {
-  if (!canRunTurns()) return;
+  if (!started || (!lateIn() && !sharedFallback)) return;
   const waiting = [...afterLate];
   afterLate.clear();
   for (const fn of waiting) fn();
-  readHeld();
+  if (lateIn()) readHeld();
 }
 function reconcileLate() {
   if (!started || !lateIn()) return;
@@ -2252,7 +2252,7 @@ function reconcileLate() {
   runWaiting();
 }
 function onLateLoaded(text) {
-  lateOffline = false;
+  sharedFallback = false;
   engineWorker?.postMessage({ type: 'late', text });
   optionCache = { state: null, lists: new Map() };
   // Before the first screen (openShared): nothing to draw again, and no build to answer yet.
@@ -2263,41 +2263,28 @@ function loadLate() {
   if (lateIn()) return Promise.resolve();
   return (lateLoop ??= (function retry() {
     if (lateIn()) return Promise.resolve();
-    return globalThis.__vbLate.load().then(onLateLoaded, () => {
-      lateOffline = true;
-      if (started) runWaiting();
-      return new Promise((r) => setTimeout(r, 2000)).then(retry);
-    });
+    return globalThis.__vbLate
+      .load()
+      .then(onLateLoaded, () => new Promise((r) => setTimeout(r, 2000)).then(retry));
   })());
 }
 /**
- * Waits at most `timeoutMs` for the current late-data attempt while keeping background retries
- * active through loadLate(). Resolves false immediately on fetch failure or once `timeoutMs`
- * elapses, so shared links never hang indefinitely while offline.
+ * Used only by openShared(): waits at most `timeoutMs` for the first late-data attempt while
+ * background retries continue via loadLate(). Resolves false on fetch failure or timeout without
+ * unblocking non-reset turns while late data is still missing.
  */
 async function waitForLate(timeoutMs) {
   if (lateIn()) return true;
-  if (lateOffline) {
-    loadLate();
-    return false;
-  }
   // Attach loadLate's onLateLoaded handler before racing this attempt so tables and worker state
   // are updated before the caller resumes on success.
   loadLate();
   const attempt = globalThis.__vbLate.load().then(
     () => true,
-    () => {
-      lateOffline = true;
-      return false;
-    },
+    () => false,
   );
   let timer;
   const timedOut = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      lateOffline = true;
-      if (started) runWaiting();
-      resolve(false);
-    }, timeoutMs);
+    timer = setTimeout(() => resolve(false), timeoutMs);
   });
   const ok = await Promise.race([attempt, timedOut]);
   clearTimeout(timer);
@@ -2312,9 +2299,12 @@ async function waitForLate(timeoutMs) {
  * turn and mode; else it is looked up, or worked out here.
  */
 function commit(input, actions, jev, before = state, ahead = null) {
-  // Before startup finishes or while the initial late-data fetch is still in flight, a turn waits;
-  // turns that waited follow one another (each from the state the one before it left).
-  if (!canRunTurns()) return void afterLate.add(() => commit(input, actions, jev));
+  const isReset = actions.length === 1 && actions[0]?.type === 'reset';
+  // Before startup finishes, every turn waits. After startup, non-reset turns wait for late data
+  // so offers, prices and scores are never resolved against incomplete data; Start over only
+  // returns to the initial screen (which needs no late data), so it still works in shared fallback.
+  if (!started || (!lateIn() && !(isReset && sharedFallback)))
+    return void afterLate.add(() => commit(input, actions, jev));
   pendingShared = null;
   flushClick();
   flushTurn();
@@ -2705,7 +2695,7 @@ function onFinal(raw, kind) {
   transcript.partial = '';
   utterance += 1;
   if (!raw.trim()) return;
-  if (!canRunTurns()) return holdInput(raw, kind);
+  if (!started || !lateIn()) return holdInput(raw, kind);
   const heard = hear(raw, kind);
   segmentSources = null;
   const input = {
@@ -3350,10 +3340,10 @@ later(
 requestAnimationFrame(() =>
   requestAnimationFrame(() =>
     setTimeout(async () => {
-      const late = waitForLate(SHARED_LATE_WAIT_MS);
+      const late = loadLate();
       loadPartsLines();
       const modules = lateViews.map(([load]) => load());
-      await late;
+      if (!sharedFallback) await late;
       for (const [i, [, made]] of lateViews.entries()) {
         made(await modules[i]);
         await nextTask();
