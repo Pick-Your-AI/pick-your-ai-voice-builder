@@ -148,6 +148,9 @@ function needCoverage(plan, need) {
 // active and its end date (`until`) is not past; one without an end date only until its check is
 // PROMO_FRESH_DAYS old. A promotion row that says neither is never shown.
 const TERM_LABEL = { annual: 'billed annually', monthly: 'billed monthly' };
+// An annual term the vendor bills by the month (`billed: 'monthly'`, Google Workspace): the year is
+// a commitment, and nothing is paid up front.
+const BY_MONTH = 'billed monthly on a one-year commitment';
 const PROMO_FRESH_DAYS = 14;
 const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 const billedOn = (t, price) => t.kind !== 'promo' && (t.list ?? t.value) === price.value;
@@ -170,33 +173,54 @@ export function splitTotal(promo, list, promoMonths, months = 12) {
   const p = promoMonths == null ? 0 : Math.min(Math.max(promoMonths, 0), months);
   return promo * p + list * (months - p);
 }
-function billingTerms(plan, price, count, today) {
+const promoScope = (p) =>
+  (p.maxSeats != null ? ` on the first ${p.maxSeats} seats` : '') +
+  (p.newCustomersOnly ? ' for new customers only' : '');
+
+function billingTerms(plan, price, count, today, existingCustomer) {
   if (price.value === 0) return [];
   const active = (b) =>
     b.kind === 'promo' &&
     b.active === true &&
+    !(b.newCustomersOnly && existingCustomer) &&
     (b.until ? b.until >= today : b.checked && daysBetween(b.checked, today) <= PROMO_FRESH_DAYS);
   const promos = (plan.billing ?? []).filter((b) => active(b) && b.value != null);
   // Said on the term itself, never in brackets a short row drops (D-6): what it is, until when,
   // and the list price it lowers. A promotion the page says only "up to" is said so, with the day
   // it was read (D2), as is one with no end date.
-  const promoWords = (p, list) =>
-    `${p.term ? `${String(p.term).replace(/\s+/g, '-')} ` : ''}promo${p.upTo ? ` of up to ${p.percentOff != null ? `${p.percentOff}%` : usd(list - p.value)} off` : ''}${p.until ? ` until ${dayText(p.until)}` : ', end date not published'}${p.upTo || !p.until ? `, checked ${dayText(p.checked)}` : ''}, list ${usd(list)}`;
+  const promoWords = (p, list) => {
+    const term = p.term ? `${String(p.term).replace(/\s+/g, '-')} ` : '';
+    const saving = p.percentOff != null ? `${p.percentOff}%` : usd(list - p.value);
+    const offer = p.upTo
+      ? `up to ${saving} off${p.term ? ` for the ${p.term}` : ''}`
+      : `${term}promo`;
+    const end = p.until ? ` until ${dayText(p.until)}` : ', end date not published';
+    const checked = p.upTo || !p.until ? `, checked ${dayText(p.checked)}` : '';
+    return `${offer}${promoScope(p)}${end}${checked}, list ${usd(list)}`;
+  };
   const terms = (plan.billing ?? [])
     .filter((b) => b.value != null && b.period === 'month' && TERM_LABEL[b.kind])
     .map((b) => {
       const promo = promos.find((p) => p.appliesTo === b.kind && p.value < b.value) ?? null;
       const at = promo ?? b;
       const months = promo ? promoMonthsOf(promo.term) : null;
+      // A cap limits the discount, never the number of seats billed.
+      const discounted = promo ? Math.min(count, promo.maxSeats ?? count) : 0;
+      const month = discounted * at.value + (count - discounted) * b.value;
       return {
         kind: b.kind,
-        label: TERM_LABEL[b.kind],
+        units: count,
+        label: b.billed === 'monthly' ? BY_MONTH : TERM_LABEL[b.kind],
+        ...(b.billed ? { billed: b.billed } : {}),
         ...(promo ? { promoText: promoWords(promo, b.value) } : {}),
         value: at.value,
         ...(promo
           ? {
               list: b.value,
               promo: {
+                discounted,
+                maxSeats: promo.maxSeats,
+                newCustomersOnly: promo.newCustomersOnly,
                 until: promo.until,
                 term: promo.term ?? null,
                 months,
@@ -206,9 +230,8 @@ function billingTerms(plan, price, count, today) {
             }
           : {}),
         perSeat: Boolean(b.perSeat),
-        amount: cents(at.value * count),
-        // The first year on this term (D1): the promotion's months at its price, the rest at list.
-        yearAmount: cents(splitTotal(at.value, b.value, promo ? months : 12) * count),
+        amount: cents(month),
+        yearAmount: cents(splitTotal(month, b.value * count, months)),
         source: at.source ?? null,
         checked: at.checked ?? null,
         status: at.status ?? null,
@@ -227,13 +250,13 @@ function billingTerms(plan, price, count, today) {
 export function promoYearWords(t) {
   const p = t?.promo;
   if (!p) return '';
-  const best = p.upTo ? ' (at best)' : '';
+  const limits = promoScope(p) + (p.upTo ? ' (at best)' : '');
   if (p.months == null) return 'promo length not published, so costed at list';
-  if (p.months >= 12) return `${String(p.term).replace(/\s+/g, '-')} promo${best}`;
-  return `first ${p.months} month${p.months === 1 ? '' : 's'} at the promo price${best}, then ${12 - p.months} at list`;
+  if (p.months >= 12) return `${String(p.term).replace(/\s+/g, '-')} promo${limits}`;
+  return `first ${p.months} month${p.months === 1 ? '' : 's'} at the promo price${limits}, then ${12 - p.months} at list`;
 }
 
-function planCost(plan, seats, us, today) {
+function planCost(plan, seats, us, today, existingCustomer) {
   const unknowns = [];
   let price = plan.price;
   const freeEverywhere =
@@ -262,14 +285,15 @@ function planCost(plan, seats, us, today) {
   const count = price.perSeat ? Math.max(seats, minSeats) : perPerson ? seats : 1;
   const unit = price.perSeat ? 'seat' : perPerson ? 'person' : 'subscription';
   const amount = cents(price.value * count);
-  const terms = us ? billingTerms(plan, price, count, today) : [];
-  const billedAs =
-    terms.find((t) => billedOn(t, price))?.kind ?? (price.annualOnly ? 'annual' : null);
+  const terms = us ? billingTerms(plan, price, count, today, existingCustomer) : [];
+  const term = terms.find((t) => billedOn(t, price));
+  const billedAs = term?.kind ?? (price.annualOnly ? 'annual' : null);
+  const billingLabel = term?.label ?? TERM_LABEL[billedAs];
   const basis = [
     price.value === 0
       ? 'free'
       : `${usd(price.value)}/month × ${count} ${unit}${count === 1 ? '' : 's'}`,
-    TERM_LABEL[billedAs] ?? null,
+    billingLabel,
     price.value === 0 ? null : 'before tax',
     price.perSeat && count > seats ? `minimum ${minSeats} seats` : null,
   ]
@@ -281,13 +305,14 @@ function planCost(plan, seats, us, today) {
   const annual = terms
     .filter((t) => t.kind === 'annual')
     .sort((a, b) => a.yearAmount - b.yearAmount)[0];
+  const yearly = annual?.billed === 'monthly' ? annual.label : 'billed yearly';
   const year =
     price.value === 0
       ? null
       : annual
         ? {
             amount: annual.yearAmount,
-            label: annual.promo ? `billed yearly, ${promoYearWords(annual)}` : 'billed yearly',
+            label: annual.promo ? `${yearly}, ${promoYearWords(annual)}` : yearly,
             source: annual.source,
             checked: annual.checked,
           }
@@ -307,6 +332,7 @@ function planCost(plan, seats, us, today) {
       year,
       terms,
       billedAs,
+      billingLabel,
     },
   };
 }
@@ -446,11 +472,17 @@ export function plansFor({
   const seatCount = Math.max(1, Math.ceil(finite(seats) ?? 1));
   const needList = needListOf(needs);
   const owned = new Set(have);
+  // A different tier of the same product still makes this an existing customer.
+  const ownedProducts = new Set(plans.filter((p) => owned.has(p.id)).map((p) => p.product));
   const out = plans.map((plan) => {
     const hard = [];
     const soft = [];
     const notes = [];
-    const { price, monthlyCost, units = null } = planCost(plan, seatCount, us, today);
+    const {
+      price,
+      monthlyCost,
+      units = null,
+    } = planCost(plan, seatCount, us, today, ownedProducts.has(plan.product));
     privacyCheck(plan, dataBoundary, hard, soft, notes);
     if (plan.seats?.max != null && seatCount > plan.seats.max)
       hard.push(`up to ${plan.seats.max} seats`);
@@ -468,7 +500,7 @@ export function plansFor({
         ? 'cost unknown'
         : monthlyCost.amount === 0
           ? 'free'
-          : [`${usd(monthlyCost.amount)}/month`, TERM_LABEL[monthlyCost.billedAs]]
+          : [`${usd(monthlyCost.amount)}/month`, monthlyCost.billingLabel]
               .filter(Boolean)
               .join(' ');
     // The privacy notes stay in `reasons`: the card's privacy row already says them.
@@ -1412,6 +1444,8 @@ function seatRulesFor(plan, team) {
 export function teamPlansFor({
   market = PRICED_MARKET,
   seats = 1,
+  have = [],
+  today,
   peak,
   requirements,
   dataClass,
@@ -1428,7 +1462,9 @@ export function teamPlansFor({
   const wanted = [...asked, ...implied];
   const needList = needListOf(needs);
   const team = plans.filter((p) => TEAM_BY_PLAN.has(p.id));
-  const priced = new Map(plansFor({ market, seats: seatCount, plans: team }).map((p) => [p.id, p]));
+  const priced = new Map(
+    plansFor({ market, seats: seatCount, plans: team, have, today }).map((p) => [p.id, p]),
+  );
   const out = team.map((plan) => {
     const t = TEAM_BY_PLAN.get(plan.id);
     const p = priced.get(plan.id);

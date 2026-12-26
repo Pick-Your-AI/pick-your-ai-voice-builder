@@ -807,7 +807,7 @@
   "summary.route.next": "Start from the official link; nothing is bought here.",
   "plan.card.seats": "Seats: {terms}",
   "plan.card.term": "{count} {label}, {units} × {price} a {per} a month = {month} a month, {year} a year{promo}",
-  "plan.card.term_promo": "{count} {label}, {units} × {price} a {per} a month for the first {months}, then {list} = {year} the first year{promo}",
+  "plan.card.term_promo": "{count} {label}, {from}{month} a month ({split}){promo}. Then {regular} a month. First year {from}{year}.",
   "plan.card.seats_unpriced": "Seats: {seats|plural:seat}; the price a seat is not published",
   "plan.card.quote": "To get a price: ask {vendor}'s sales team for a quote; the pricing page on {host} has Contact sales.",
   "plan.card.quote_seats": "To get a price: ask {vendor}'s sales team for a quote for {seats|plural:seat}; the pricing page on {host} has Contact sales.",
