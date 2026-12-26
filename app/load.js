@@ -27,6 +27,7 @@ import {
   machineOf,
   prefillSeconds,
   runs,
+  usableRamGb,
 } from './estimator.js';
 
 const A = catalog.assumptions;
@@ -435,7 +436,7 @@ function evaluate(ctx, users, { bins = 1024 } = {}) {
   // The machine's own memory next to the GPU (fixed host RAM such as the DGX Station's LPDDR5X,
   // or the stated RAM) must hold the spill, as capacityOf's placement rule.
   const spillGb = Math.max(memoryQ, tooBigGb ?? 0) - pool;
-  const hostFits = ramUnknown || (ram > 0 && spillGb <= ram - A.osRamGb);
+  const hostFits = ramUnknown || (ram > 0 && spillGb <= usableRamGb(ram));
   const offloadable =
     overflow &&
     copies === 1 &&
@@ -600,9 +601,11 @@ export function loadOf(input) {
 
   const view = machineOf(base, { ram, count: n, split, link });
   const machines = view.machines;
-  const pool =
+  const pool = Math.max(
+    0,
     (base.memory === 'unified' ? base.unifiedGb * gpuShare(base) : view.vramGb) -
-    (reserve ? A.reserveGb : 0);
+      (reserve ? A.reserveGb : 0),
+  );
   if (base.memory === 'unified') keys.add('unifiedGpuShare');
   if (reserve) keys.add('reserveGb');
   const ctx = {
@@ -806,7 +809,7 @@ export function loadOf(input) {
         // the setting): parallel sessions, vLLM's memory share, llama.cpp's total context.
         suggested: {
           parallel: Number.isFinite(m.cap) ? m.cap : quantileOf(m.dist, percentile),
-          gpuMemoryShare: m.s.kind === 'reserved' ? m.fixedGb / pool : null,
+          gpuMemoryShare: m.s.kind === 'reserved' && pool > 0 ? m.fixedGb / pool : null,
           ctxSizeTokens: m.s.kind === 'slots' ? m.cap * m.s.slotTokens : null,
         },
         memory: {
@@ -824,7 +827,7 @@ export function loadOf(input) {
     }),
   );
   // What a spill can use next to the pool (as capacityOf: the machine's RAM less the system's).
-  const hostFreeGb = base.memory === 'dedicated' && view.ramGb > 0 ? view.ramGb - A.osRamGb : 0;
+  const hostFreeGb = base.memory === 'dedicated' ? usableRamGb(view.ramGb) : 0;
   const swappedNames = r.swapped.map((m) => `${m.s.model.l1} ${m.s.model.l2}`).join(', ');
   const kvMissing = served.some((s) => s.kvOf == null);
   // GPU memory overflows and the RAM size that could hold the spill is not stated.

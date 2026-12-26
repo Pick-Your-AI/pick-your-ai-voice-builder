@@ -990,6 +990,165 @@ check(
   },
 );
 
+check(
+  'small system RAM below osRamGb never subtracts from GPU VRAM or yields negative concurrency',
+  () => {
+    const base = { modelId: 'q35b', hwId: 'desktop5090', concurrency: 1 };
+    const baseline = capacityOf({ ...base, ram: null });
+    assert.equal(baseline.fits, true);
+    assert.equal(baseline.maxConcurrency, 2);
+    assert.equal(baseline.usableConcurrency, 2);
+    for (const ram of [0, 4, 6, 8, -4]) {
+      const r = capacityOf({ ...base, ram });
+      assert.equal(r.fits, true, `ram=${ram} should fit in VRAM`);
+      assert.equal(r.reasonCode, null, `ram=${ram} should have no failure reason`);
+      assert.equal(r.maxConcurrency, baseline.maxConcurrency, `ram=${ram} maxConcurrency`);
+      assert.equal(r.usableConcurrency, baseline.usableConcurrency, `ram=${ram} usableConcurrency`);
+      assert.ok(r.maxConcurrency >= 0, `ram=${ram} maxConcurrency must be non-negative`);
+    }
+    const over = capacityOf({ ...base, ram: 4, concurrency: 3 });
+    assert.equal(over.fits, false);
+    assert.equal(over.reasonCode, 'concurrency');
+    assert.equal(over.maxConcurrency, 2);
+    assert.match(over.reason, /; 2 fit$/);
+    // Normal RAM above osRamGb still adds free host RAM for offload sessions.
+    const ram16 = capacityOf({ ...base, ram: 16 });
+    const ram64 = capacityOf({ ...base, ram: 64 });
+    assert.equal(ram16.fits, true);
+    assert.ok(ram16.maxConcurrency > baseline.maxConcurrency);
+    assert.ok(ram64.maxConcurrency > ram16.maxConcurrency);
+    const offload4 = capacityOf({ ...base, ram: 16, concurrency: 4 });
+    assert.equal(offload4.fits, true);
+    assert.ok(offload4.memory.offloadedGb > 0);
+  },
+);
+
+check('small system RAM reports GPU VRAM cleanly in too_big and loadOf messages', () => {
+  const bigCap = capacityOf({ modelId: 'q24t', hwId: 'desktop5090', ram: 4, engineId: 'llamacpp' });
+  assert.equal(bigCap.fits, false);
+  assert.equal(bigCap.reasonCode, 'too_big');
+  assert.equal(bigCap.maxConcurrency, 0);
+  assert.match(bigCap.reason, /; 32 GB available$/);
+  const bigLoad = loadOf({
+    hwId: 'desktop5090',
+    ram: 4,
+    deployments: [{ modelId: 'q24t', engineId: 'llamacpp', users: 1 }],
+    findMaxUsers: false,
+  });
+  assert.equal(bigLoad.fit, 'no');
+  assert.match(bigLoad.reason, /; 32 GB available$/);
+  const okLoad = loadOf({
+    hwId: 'desktop5090',
+    ram: 4,
+    deployments: [{ modelId: 'q35b', recipe: 'UD-Q6_K', engineId: 'llamacpp', users: 1 }],
+    findMaxUsers: false,
+  });
+  assert.equal(okLoad.fit, 'yes');
+});
+
+check('usableRamGb, fitNextTo, and offload plans clamp host RAM below osRamGb to zero', () => {
+  for (const raw of [null, undefined, Number.NaN, -4, 0, 4, 8])
+    assert.equal(est.usableRamGb(raw), 0, `usableRamGb(${String(raw)})`);
+  assert.equal(est.usableRamGb(16), 8);
+  assert.equal(est.usableRamGb(64), 56);
+  const q35 = MODEL('q35b');
+  const art = q35.artifacts.find((a) => a.q === 'UD-Q6_K');
+  const hw4 = machineOf(HW('desktop5090'), { ram: 4, engine: ENG('llamacpp') });
+  const hw8 = machineOf(HW('desktop5090'), { ram: 8, engine: ENG('llamacpp') });
+  const hw16 = machineOf(HW('desktop5090'), { ram: 16, engine: ENG('llamacpp') });
+  const p4 = placeArtifact(q35, art, hw4, { contextTokens: 32768, sessions: 1, speed: false });
+  assert.equal(est.fitNextTo(p4, 0.5, hw4), 'gpu');
+  assert.equal(est.fitNextTo(p4, 2, hw4), 'none');
+  assert.equal(est.fitNextTo(p4, 2, hw8), 'none');
+  assert.equal(est.fitNextTo(p4, 2, hw16), 'offload');
+  // Synthetic offloaded MoE placement with RAM below osRamGb falls back to layers, never experts.
+  const moe = MODEL('q122');
+  const moeArt = moe.artifacts.find((a) => a.q === 'Q4_K_M');
+  const bare4 = machineOf(
+    { ...HW('desktop5090'), host: undefined },
+    { ram: 4, engine: ENG('llamacpp') },
+  );
+  const syntheticOffload = {
+    artifact: moeArt,
+    sessions: 1,
+    kvGb: est.kvCacheGb(moe, 4096),
+    kvLowerBound: false,
+    totalGb: moeArt.gb + 1 + est.kvCacheGb(moe, 4096),
+    contextTokens: 4096,
+    kv: null,
+    poolGb: bare4.vramGb,
+    gpuGb: bare4.vramGb,
+    ramGb: moeArt.gb + 1 + est.kvCacheGb(moe, 4096) - bare4.vramGb,
+    fit: 'offload',
+  };
+  const offRate = decodeRate(moe, syntheticOffload, bare4);
+  assert.ok(offRate && offRate.perStream > 0);
+  assert.equal(offRate.placement, 'layers');
+});
+
+check('low-RAM unified-memory and low-VRAM builds clamp usable pool to at least zero', () => {
+  const m = MODEL('ornith9');
+  const art = m.artifacts[0];
+  const baseUni = HW('android8');
+  for (const gpuShare of [0.5, 0.75]) {
+    const tinyUni = machineOf({ ...baseUni, id: `tiny-uni-${gpuShare}`, unifiedGb: 4, gpuShare });
+    const p = placeArtifact(m, art, tinyUni, {
+      reserve: true,
+      contextTokens: 4096,
+      sessions: 1,
+      speed: false,
+    });
+    assert.equal(p.poolGb, 0, `gpuShare=${gpuShare} poolGb`);
+    assert.equal(p.gpuGb, 0, `gpuShare=${gpuShare} gpuGb`);
+    assert.equal(p.ramGb, 0);
+    assert.equal(p.fit, 'none');
+  }
+  const androidReserve = capacityOf({
+    modelId: 'q36',
+    hwId: 'android8',
+    ram: 4,
+    reserve: true,
+    concurrency: 1,
+  });
+  assert.equal(androidReserve.fits, false);
+  assert.equal(androidReserve.reasonCode, 'too_big');
+  assert.equal(androidReserve.maxConcurrency, 0);
+  assert.equal(androidReserve.memory.poolGb, 0);
+  assert.equal(androidReserve.memory.usedGb, 0);
+  assert.equal(androidReserve.memory.freeGb, 0);
+  const androidLoad = loadOf({
+    hwId: 'android8',
+    reserve: true,
+    deployments: [{ modelId: 'q36', engineId: 'pocketpal', users: 1 }],
+    findMaxUsers: false,
+  });
+  assert.equal(androidLoad.fit, 'no');
+  assert.equal(androidLoad.machine.poolGb, 0);
+  // Dedicated GPU with VRAM below reserveGb clamps poolGb to 0 without inflating ramGb.
+  const tinyGpu4 = machineOf({ ...HW('desktop5090'), id: 'tiny-gpu', vramGb: 2 }, { ram: 4 });
+  const pGpu4 = placeArtifact(m, art, tinyGpu4, {
+    reserve: true,
+    contextTokens: 4096,
+    sessions: 1,
+    speed: false,
+  });
+  assert.equal(pGpu4.poolGb, 0);
+  assert.equal(pGpu4.gpuGb, 0);
+  assert.ok(close(pGpu4.ramGb, pGpu4.totalGb));
+  assert.equal(pGpu4.fit, 'none');
+  const tinyGpu64 = machineOf({ ...HW('desktop5090'), id: 'tiny-gpu', vramGb: 2 }, { ram: 64 });
+  const pGpu64 = placeArtifact(m, art, tinyGpu64, {
+    reserve: true,
+    contextTokens: 4096,
+    sessions: 1,
+    speed: false,
+  });
+  assert.equal(pGpu64.poolGb, 0);
+  assert.equal(pGpu64.gpuGb, 0);
+  assert.ok(close(pGpu64.ramGb, pGpu64.totalGb));
+  assert.equal(pGpu64.fit, 'offload');
+});
+
 let failed = 0;
 for (const [name, fn] of checks) {
   try {

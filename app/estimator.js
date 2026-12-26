@@ -91,11 +91,13 @@ export function fitNextTo(p, othersGb, hw) {
   const pool = p.poolGb - othersGb;
   if (p.totalGb <= pool) return hw.memory === 'unified' ? 'unified' : 'gpu';
   if (hw.memory === 'unified') return 'none';
-  const ramFree = hw.ramGb ? hw.ramGb - A.osRamGb : 0;
+  const ramFree = usableRamGb(hw.ramGb);
   return p.totalGb - pool <= ramFree ? 'offload' : 'none';
 }
 
 export const capacityGb = (hw) => (hw.memory === 'unified' ? hw.unifiedGb : hw.vramGb);
+/** System RAM available to offload after the OS share (`osRamGb`), clamped to at least 0 GB. */
+export const usableRamGb = (ramGb) => (ramGb > 0 ? Math.max(0, ramGb - A.osRamGb) : 0);
 /** A phone or tablet (catalog hardware `class: "phone"`): run by phone apps only. */
 export const isPhone = (hw) => hw?.class === 'phone';
 /**
@@ -730,7 +732,7 @@ function offloadPlansOf(model, p, hw, engine) {
   const ex = how ? expertBytesOf(model, p.artifact) : null;
   if (ex) {
     const share = how === 'all' ? 1 : Math.min(1, p.ramGb / ex.expertGb);
-    const ramFree = (hw.ramGb ?? 0) - A.osRamGb;
+    const ramFree = usableRamGb(hw.ramGb);
     if (p.totalGb - share * ex.expertGb <= p.poolGb + 1e-9 && share * ex.expertGb <= ramFree)
       plans.push({ mode: 'experts', share, ex });
   }
@@ -1197,7 +1199,7 @@ function placeNow(
     };
   } else if (hw.memory === 'unified') {
     // One physical pool shared by CPU and GPU: the GPU's share of it, never pool + RAM.
-    const poolGb = hw.unifiedGb * gpuShare(hw) - reserveGb;
+    const poolGb = Math.max(0, hw.unifiedGb * gpuShare(hw) - reserveGb);
     p = {
       ...common,
       poolGb,
@@ -1206,7 +1208,7 @@ function placeNow(
       fit: fitOr(totalGb <= poolGb ? 'unified' : 'none'),
     };
   } else {
-    const poolGb = hw.vramGb - reserveGb;
+    const poolGb = Math.max(0, hw.vramGb - reserveGb);
     if (copies > 1) {
       const copyGb = copyWeights + A.engineOverheadGb + (kvPer ?? 0) * Math.ceil(sessions / copies);
       const copyPoolGb = poolGb / copies;
@@ -1224,7 +1226,7 @@ function placeNow(
       p = { ...common, poolGb, gpuGb: totalGb, ramGb: 0, fit: fitOr('gpu') };
     else {
       const spillGb = totalGb - poolGb;
-      const ramFreeGb = hw.ramGb ? hw.ramGb - A.osRamGb : 0;
+      const ramFreeGb = usableRamGb(hw.ramGb);
       p = {
         ...common,
         poolGb,

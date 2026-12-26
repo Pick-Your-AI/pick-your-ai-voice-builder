@@ -24,6 +24,7 @@ import {
   prefillSeconds,
   isPhone,
   runs,
+  usableRamGb,
 } from './estimator.js';
 import { measuredForPlacement } from './measured.js';
 import { fmtGb as gb } from './units.js';
@@ -452,7 +453,7 @@ function capacityCore(input) {
       one.fit === 'none'
         ? copies > 1
           ? `A copy per GPU needs about ${gb(one.copyGb)} GB on each GPU; each has ${gb(one.copyPoolGb)} GB`
-          : `Needs about ${gb(one.totalGb)} GB; ${gb(one.poolGb + (offloadAllowed && hw.ramGb ? hw.ramGb - A.osRamGb : 0))} GB available`
+          : `Needs about ${gb(one.totalGb)} GB; ${gb(one.poolGb + (offloadAllowed ? usableRamGb(hw.ramGb) : 0))} GB available`
         : `Needs about ${gb(one.totalGb)} GB, more than the ${gb(one.poolGb)} GB of GPU memory, and ${engine.name} does not spill to system RAM`,
       { ...shared, ...money, memory: memoryOf(one), maxConcurrency: 0, assumptions: used },
     );
@@ -468,11 +469,11 @@ function capacityCore(input) {
   // Sessions one machine holds: free memory over one session's cache, then the engine's limit.
   // A copy per GPU counts each GPU's free memory on its own (its copy never spills) and has the
   // engine's limit on every copy (vLLM: --max-num-seqs applies per data-parallel rank).
-  const ramFree = offloadAllowed && hw.ramGb && copies === 1 ? hw.ramGb - A.osRamGb : 0;
+  const ramFree = offloadAllowed && copies === 1 ? usableRamGb(hw.ramGb) : 0;
   // Memory not published (phones whose fit a measured run shows): one session, as measured.
   const freeGb =
     one.poolGb == null ? kvPer : one.poolGb / copies + ramFree - copyWeights - A.engineOverheadGb;
-  const memMax = copies * Math.floor(freeGb / kvPer + 1e-9);
+  const memMax = copies * Math.max(0, Math.floor(freeGb / kvPer + 1e-9));
   const engineMax = (shared.batching ? (engine?.concurrency?.max ?? Infinity) : 1) * copies;
   const perMachine = Math.min(memMax, engineMax);
   const limitedBy = engineMax < memMax ? 'engine' : 'memory';
