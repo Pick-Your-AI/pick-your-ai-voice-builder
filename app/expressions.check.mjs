@@ -160,6 +160,8 @@ const nullProto = Object.assign(Object.create(null), { ok: 7 });
 const inherited = Object.create({ secret: 'inherited' });
 const sparse = [];
 sparse[1] = 'b';
+// A hole reads as undefined anyway, so only an inherited index shows that the own-property check works.
+Object.setPrototypeOf(sparse, Object.assign(Object.create(Array.prototype), { 0: 'inherited' }));
 const pointerCases = [
   [{}, '/toString', UNKNOWN, 'object /toString'],
   [{}, '/constructor', UNKNOWN, 'object /constructor'],
@@ -204,19 +206,19 @@ check(
 );
 check(
   evaluate(
-    { op: 'exists', value: { ref: { scope: 'catalog', kind: 'constructor', pointer: '/name' } } },
-    { catalog: {} },
+    { op: 'exists', value: { ref: { scope: 'catalog', kind: 'leak', pointer: '/name' } } },
+    { catalog: Object.create({ leak: { name: 'inherited' } }) },
   ),
   false,
-  'catalog scope rejects prototype keys',
+  'catalog scope rejects inherited keys',
 );
 check(
   evaluate(
-    { op: 'exists', value: { ref: { scope: 'selection', kind: 'toString', pointer: '/length' } } },
-    { selection: {} },
+    { op: 'exists', value: { ref: { scope: 'selection', kind: 'leak', pointer: '/name' } } },
+    { selection: Object.create({ leak: { name: 'inherited' } }) },
   ),
   false,
-  'selection scope rejects prototype keys',
+  'selection scope rejects inherited keys',
 );
 
 // 6. Preserved exists semantics (schema.json relies on false -> not existing) and error guards.
