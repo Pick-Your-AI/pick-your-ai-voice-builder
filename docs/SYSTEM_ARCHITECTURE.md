@@ -2,7 +2,7 @@
 
 How the local voice demo (`app/`) is put together: which parts run where, which external services it calls, what data leaves the machine, and where state lives. For the slot engine's internals (schema, conditions, estimator, scaling limits) see [PICKER_ARCHITECTURE.md](PICKER_ARCHITECTURE.md); for conversation behaviour see [INTERACTION_MODEL.md](INTERACTION_MODEL.md); for where catalog facts come from see [DATA_SOURCES.md](DATA_SOURCES.md).
 
-**Scope.** This is a local demo in its own repository, not part of the production website ([pick-your-ai-website](https://github.com/Pick-Your-AI/pick-your-ai-website)): nothing here is built into the site's `dist/`, and the static production host is unaffected. The demo needs a small Node server only because the speech and interpretation services require API keys.
+**Scope.** This document covers local development. The [public demo](DEPLOYMENT.md) has its own deployment, separate from the production website ([pick-your-ai-website](https://github.com/Pick-Your-AI/pick-your-ai-website)): nothing here is built into the site's `dist/`, and the static production host is unaffected. The demo needs a small Node server only because the speech and interpretation services require API keys.
 
 ## 1. Systems at a glance
 
