@@ -6,6 +6,7 @@ import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createWorkerHandler } from '../worker/src/index.js';
+import { normalizeTeamDomain, verifyAccessRequest } from '../worker/src/access.js';
 import { CONSENT_VERSION, LIMITS, RETENTION_MS, newSessionId } from '../app/recording-policy.js';
 
 if (!globalThis.crypto?.subtle) globalThis.crypto = webcrypto;
@@ -326,6 +327,297 @@ console.log('ok   missing, expired, wrong-audience, and unconfigured Access JWTs
   assert.deepEqual([...audio], [0x49, 0x44, 0x33]);
 }
 console.log('ok   valid Access JWT proxies /api/stt-token, /api/decide, and /api/tts');
+
+// 5b. normalizeTeamDomain() lowercases HTTPS team domains and rejects non-HTTPS or malformed values.
+{
+  assert.equal(
+    normalizeTeamDomain('https://pickyourai.cloudflareaccess.com'),
+    'https://pickyourai.cloudflareaccess.com',
+  );
+  assert.equal(
+    normalizeTeamDomain('https://PickYourAI.CloudflareAccess.COM/'),
+    'https://pickyourai.cloudflareaccess.com',
+  );
+  assert.equal(
+    normalizeTeamDomain('  PickYourAI.CloudflareAccess.com///  '),
+    'https://pickyourai.cloudflareaccess.com',
+  );
+  assert.equal(
+    normalizeTeamDomain('https://pickyourai.cloudflareaccess.com:443'),
+    'https://pickyourai.cloudflareaccess.com',
+  );
+
+  for (const invalid of [
+    '',
+    '   ',
+    null,
+    undefined,
+    123,
+    'http://pickyourai.cloudflareaccess.com',
+    'HTTP://PickYourAI.CloudflareAccess.com',
+    'http:pickyourai.cloudflareaccess.com',
+    'https:pickyourai.cloudflareaccess.com',
+    'https:///pickyourai.cloudflareaccess.com',
+    '//pickyourai.cloudflareaccess.com',
+    'javascript:alert(1)',
+    'javascript:80',
+    'ftp://pickyourai.cloudflareaccess.com',
+    'data:text/plain,pickyourai',
+    'https://user:pass@pickyourai.cloudflareaccess.com',
+    'https://@pickyourai.cloudflareaccess.com',
+    'user@pickyourai.cloudflareaccess.com',
+    'https://pickyourai.cloudflareaccess.com/cdn-cgi/access/certs',
+    'https://pickyourai.cloudflareaccess.com/.',
+    'https://pickyourai.cloudflareaccess.com/a/..',
+    'pickyourai.cloudflareaccess.com/path',
+    'https://pickyourai.cloudflareaccess.com?foo=bar',
+    'https://pickyourai.cloudflareaccess.com?',
+    'https://pickyourai.cloudflareaccess.com#frag',
+    'https://pickyourai.cloudflareaccess.com#',
+    'https://pick yourai.cloudflareaccess.com',
+    'https://pick\tyourai.cloudflareaccess.com',
+    'https://pickyourai.cloudflareaccess.com\\evil',
+  ]) {
+    assert.equal(normalizeTeamDomain(invalid), '', `expected rejected domain: ${String(invalid)}`);
+  }
+
+  // Mixed-case teamDomain (with or without scheme) and mixed-case iss verify cleanly.
+  const mixedIssJwt = await makeSignedJwt({
+    privateKey: keyPair.privateKey,
+    kid: 'test-kid-1',
+    payload: {
+      iss: 'https://PickYourAI.CloudflareAccess.com/',
+      aud: [aud],
+      exp: now + 300,
+      nbf: now - 10,
+      email: 'demo@pickyour.ai',
+    },
+  });
+  for (const [configuredDomain, token] of [
+    ['https://PickYourAI.CloudflareAccess.COM/', validJwt],
+    ['PickYourAI.CloudflareAccess.com', validJwt],
+    ['https://pickyourai.cloudflareaccess.com', mixedIssJwt],
+  ]) {
+    const before = calls.length;
+    const res = await worker.fetch(
+      new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+        method: 'POST',
+        headers: {
+          origin: 'https://voicedemo.pickyour.ai',
+          'cf-access-jwt-assertion': token,
+        },
+      }),
+      { ...env, ACCESS_TEAM_DOMAIN: configuredDomain },
+    );
+    assert.equal(res.status, 200, configuredDomain);
+    const certCall = calls.slice(before).find((c) => c.url.includes('/cdn-cgi/access/certs'));
+    assert.equal(certCall?.url, 'https://pickyourai.cloudflareaccess.com/cdn-cgi/access/certs');
+  }
+
+  // Plaintext http:// or otherwise invalid team domains fail closed with 503 before fetching certs.
+  const httpJwt = await makeSignedJwt({
+    privateKey: keyPair.privateKey,
+    kid: 'test-kid-1',
+    payload: {
+      iss: 'http://pickyourai.cloudflareaccess.com',
+      aud: [aud],
+      exp: now + 300,
+      nbf: now - 10,
+      email: 'demo@pickyour.ai',
+    },
+  });
+  const beforeInvalidDomain = calls.length;
+  for (const [badDomain, token] of [
+    ['http://pickyourai.cloudflareaccess.com', httpJwt],
+    ['javascript:alert(1)', validJwt],
+    ['https://user:pass@pickyourai.cloudflareaccess.com', validJwt],
+    ['https://pickyourai.cloudflareaccess.com/extra', validJwt],
+  ]) {
+    const res = await worker.fetch(
+      new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+        method: 'POST',
+        headers: {
+          origin: 'https://voicedemo.pickyour.ai',
+          'cf-access-jwt-assertion': token,
+        },
+      }),
+      { ...env, ACCESS_TEAM_DOMAIN: badDomain },
+    );
+    assert.equal(res.status, 503, `bad ACCESS_TEAM_DOMAIN must fail closed: ${badDomain}`);
+  }
+  const httpIssRes = await worker.fetch(
+    new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+      method: 'POST',
+      headers: {
+        origin: 'https://voicedemo.pickyour.ai',
+        'cf-access-jwt-assertion': httpJwt,
+      },
+    }),
+    env,
+  );
+  assert.equal(httpIssRes.status, 403, 'http:// JWT iss must fail issuer validation');
+  assert.equal(
+    calls.length,
+    beforeInvalidDomain,
+    'invalid team domain or http:// issuer must never trigger upstream fetches',
+  );
+}
+console.log('ok   Access team domain normalizes case and rejects non-HTTPS or malformed values');
+
+// 5c. JWKS key rotation refreshes the cache instead of storming upstream, while unknown kids and
+// failed refreshes never poison the cache or loop.
+{
+  const rotatedKeyPair = await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['sign', 'verify'],
+  );
+  const rotatedJwk = {
+    ...(await crypto.subtle.exportKey('jwk', rotatedKeyPair.publicKey)),
+    kid: 'test-kid-2',
+  };
+  const rotatedJwt = await makeSignedJwt({
+    privateKey: rotatedKeyPair.privateKey,
+    kid: 'test-kid-2',
+    payload: {
+      iss: teamDomain,
+      aud: [aud],
+      exp: now + 300,
+      nbf: now - 10,
+      email: 'demo@pickyour.ai',
+    },
+  });
+  const bogusKidJwt = await makeSignedJwt({
+    privateKey: rotatedKeyPair.privateKey,
+    kid: 'bogus-kid-999',
+    payload: {
+      iss: teamDomain,
+      aud: [aud],
+      exp: now + 300,
+      nbf: now - 10,
+      email: 'demo@pickyour.ai',
+    },
+  });
+
+  function makeMemoryCache() {
+    const store = new Map();
+    const puts = [];
+    return {
+      puts,
+      async match(req) {
+        const entry = store.get(req.url);
+        return entry ? entry.clone() : undefined;
+      },
+      async put(req, res) {
+        puts.push({ url: req.url, cacheControl: res.headers.get('cache-control') });
+        store.set(req.url, res.clone());
+      },
+    };
+  }
+
+  let activeKeys = [publicJwk];
+  let failCerts = false;
+  let jwksFetches = 0;
+  const cachedFetch = async (url, init = {}) => {
+    if (String(url) === `${teamDomain}/cdn-cgi/access/certs`) {
+      jwksFetches += 1;
+      if (failCerts) return new Response('upstream error', { status: 500 });
+      return new Response(JSON.stringify({ keys: activeKeys }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return mockFetch(url, init);
+  };
+
+  const cache = makeMemoryCache();
+  const cachedWorker = createWorkerHandler({ fetchImpl: cachedFetch, cache });
+  const postStt = (token) =>
+    cachedWorker.fetch(
+      new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+        method: 'POST',
+        headers: {
+          origin: 'https://voicedemo.pickyour.ai',
+          'cf-access-jwt-assertion': token,
+        },
+      }),
+      env,
+    );
+
+  // Initial request warms the cache; second request with same kid hits cache.
+  assert.equal((await postStt(validJwt)).status, 200);
+  assert.equal((await postStt(validJwt)).status, 200);
+  assert.equal(jwksFetches, 1);
+  assert.equal(cache.puts.length, 1);
+  assert.equal(cache.puts[0].cacheControl, 'public, max-age=600');
+
+  // Rotate keys and send 5 requests signed with the new kid: only 1 refresh fetch occurs (2 total).
+  activeKeys = [rotatedJwk];
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await postStt(rotatedJwt)).status, 200, `rotated request ${i + 1}`);
+  }
+  assert.equal(jwksFetches, 2, '1 initial + 5 rotated requests must trigger only 2 JWKS fetches');
+  assert.equal(cache.puts.length, 2, 'rotation refresh must write fresh JWKS back into cache');
+  assert.equal(cache.puts[1].cacheControl, 'public, max-age=600');
+
+  // Unknown kid triggers one refresh check, rejects with 403, and does not poison cached keys.
+  const bogusRes = await postStt(bogusKidJwt);
+  assert.equal(bogusRes.status, 403);
+  assert.equal(jwksFetches, 3);
+  assert.equal((await postStt(rotatedJwt)).status, 200);
+  assert.equal(jwksFetches, 3, 'valid rotated JWT stays served from cache after unknown kid');
+
+  // Failed refresh returns 503 and leaves existing cached JWKS intact.
+  const putsBeforeFailure = cache.puts.length;
+  failCerts = true;
+  const failedRefresh = await postStt(bogusKidJwt);
+  assert.equal(failedRefresh.status, 503);
+  assert.equal(jwksFetches, 4);
+  assert.equal(cache.puts.length, putsBeforeFailure, 'failed refresh must not overwrite cache');
+  assert.equal((await postStt(rotatedJwt)).status, 200);
+  assert.equal(jwksFetches, 4, 'cached JWKS keeps serving valid tokens during upstream outage');
+
+  // Empty keyset response during refresh rejects with 403 without overwriting warm cache.
+  failCerts = false;
+  activeKeys = [];
+  const emptyRefresh = await postStt(bogusKidJwt);
+  assert.equal(emptyRefresh.status, 403);
+  assert.equal(jwksFetches, 5);
+  assert.equal(cache.puts.length, putsBeforeFailure, 'empty JWKS must not overwrite warm cache');
+  assert.equal((await postStt(rotatedJwt)).status, 200);
+  assert.equal(jwksFetches, 5);
+
+  // Cold cache + unknown kid makes only 1 upstream fetch (no immediate back-to-back retry).
+  activeKeys = [rotatedJwk];
+  let coldFetches = 0;
+  const coldCache = makeMemoryCache();
+  const coldResult = await verifyAccessRequest(
+    new Request('https://voicedemo.pickyour.ai/api/stt-token', {
+      headers: { 'cf-access-jwt-assertion': bogusKidJwt },
+    }),
+    {
+      teamDomain,
+      aud,
+      cache: coldCache,
+      fetchImpl: async () => {
+        coldFetches += 1;
+        return new Response(JSON.stringify({ keys: [rotatedJwk] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    },
+  );
+  assert.equal(coldResult.ok, false);
+  assert.equal(coldResult.status, 403);
+  assert.equal(coldFetches, 1, 'cold cache miss should not retry live fetch immediately');
+}
+console.log('ok   JWKS rotation updates cache without storming or poisoning on failure');
 
 // 6. Oversized TTS text is rejected with 400.
 {
