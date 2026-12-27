@@ -1024,11 +1024,13 @@ check(
 );
 
 check('small system RAM reports GPU VRAM cleanly in too_big and loadOf messages', () => {
-  const bigCap = capacityOf({ modelId: 'q24t', hwId: 'desktop5090', ram: 4, engineId: 'llamacpp' });
-  assert.equal(bigCap.fits, false);
-  assert.equal(bigCap.reasonCode, 'too_big');
-  assert.equal(bigCap.maxConcurrency, 0);
-  assert.match(bigCap.reason, /; 32 GB available$/);
+  for (const ram of [4, -4]) {
+    const bigCap = capacityOf({ modelId: 'q24t', hwId: 'desktop5090', ram, engineId: 'llamacpp' });
+    assert.equal(bigCap.fits, false);
+    assert.equal(bigCap.reasonCode, 'too_big');
+    assert.equal(bigCap.maxConcurrency, 0);
+    assert.match(bigCap.reason, /; 32 GB available$/, `capacityOf ram=${ram}`);
+  }
   const bigLoad = loadOf({
     hwId: 'desktop5090',
     ram: 4,
@@ -1046,11 +1048,17 @@ check('small system RAM reports GPU VRAM cleanly in too_big and loadOf messages'
   assert.equal(okLoad.fit, 'yes');
 });
 
-check('usableRamGb, fitNextTo, and offload plans clamp host RAM below osRamGb to zero', () => {
+check('usableRamGb clamps host RAM below osRamGb to zero', () => {
   for (const raw of [null, undefined, Number.NaN, -4, 0, 4, 8])
     assert.equal(est.usableRamGb(raw), 0, `usableRamGb(${String(raw)})`);
   assert.equal(est.usableRamGb(16), 8);
   assert.equal(est.usableRamGb(64), 56);
+  // Sanity checks on call sites where clamping ramFree is strictly defensive (no observable
+  // negative-vs-zero difference for valid inputs):
+  // - fitNextTo returns gpu/unified whenever p.totalGb <= pool, so p.totalGb - pool > 0 strictly
+  //   at the <= ramFree check (false for both -4 and 0).
+  // - offloadPlansOf is private and only runs when p.ramGb > 0; for any valid MoE (expertGb > 0),
+  //   share * ex.expertGb > 0 strictly at the <= ramFree check (false for both -4 and 0).
   const q35 = MODEL('q35b');
   const art = q35.artifacts.find((a) => a.q === 'UD-Q6_K');
   const hw4 = machineOf(HW('desktop5090'), { ram: 4, engine: ENG('llamacpp') });
@@ -1061,29 +1069,20 @@ check('usableRamGb, fitNextTo, and offload plans clamp host RAM below osRamGb to
   assert.equal(est.fitNextTo(p4, 2, hw4), 'none');
   assert.equal(est.fitNextTo(p4, 2, hw8), 'none');
   assert.equal(est.fitNextTo(p4, 2, hw16), 'offload');
-  // Synthetic offloaded MoE placement with RAM below osRamGb falls back to layers, never experts.
   const moe = MODEL('q122');
   const moeArt = moe.artifacts.find((a) => a.q === 'Q4_K_M');
-  const bare4 = machineOf(
-    { ...HW('desktop5090'), host: undefined },
-    { ram: 4, engine: ENG('llamacpp') },
-  );
-  const syntheticOffload = {
-    artifact: moeArt,
-    sessions: 1,
-    kvGb: est.kvCacheGb(moe, 4096),
-    kvLowerBound: false,
-    totalGb: moeArt.gb + 1 + est.kvCacheGb(moe, 4096),
+  const hw64 = machineOf(HW('desktop5090'), { ram: 64, engine: ENG('llamacpp') });
+  const pMoe4 = placeArtifact(moe, moeArt, hw4, { contextTokens: 4096, sessions: 1, speed: false });
+  const pMoe64 = placeArtifact(moe, moeArt, hw64, {
     contextTokens: 4096,
-    kv: null,
-    poolGb: bare4.vramGb,
-    gpuGb: bare4.vramGb,
-    ramGb: moeArt.gb + 1 + est.kvCacheGb(moe, 4096) - bare4.vramGb,
-    fit: 'offload',
-  };
-  const offRate = decodeRate(moe, syntheticOffload, bare4);
-  assert.ok(offRate && offRate.perStream > 0);
-  assert.equal(offRate.placement, 'layers');
+    sessions: 1,
+    speed: false,
+  });
+  assert.equal(pMoe4.fit, 'none');
+  assert.equal(pMoe64.fit, 'offload');
+  const moeRate = decodeRate(moe, pMoe64, hw64);
+  assert.ok(moeRate && moeRate.perStream > 0);
+  assert.equal(moeRate.placement, 'experts');
 });
 
 check('low-RAM unified-memory and low-VRAM builds clamp usable pool to at least zero', () => {
@@ -1103,10 +1102,12 @@ check('low-RAM unified-memory and low-VRAM builds clamp usable pool to at least 
     assert.equal(p.ramGb, 0);
     assert.equal(p.fit, 'none');
   }
+  // Catalog boundary (android8: 8 * 0.5 - 4 = 0): exercises pool === 0 in capacityOf and loadOf;
+  // no current catalog hardware goes below 0 under reserve: true, so loadOf's Math.max(0, ...)
+  // and pool > 0 guard on suggested.gpuMemoryShare are defensive for future low-memory entries.
   const androidReserve = capacityOf({
     modelId: 'q36',
     hwId: 'android8',
-    ram: 4,
     reserve: true,
     concurrency: 1,
   });
@@ -1124,7 +1125,8 @@ check('low-RAM unified-memory and low-VRAM builds clamp usable pool to at least 
   });
   assert.equal(androidLoad.fit, 'no');
   assert.equal(androidLoad.machine.poolGb, 0);
-  // Dedicated GPU with VRAM below reserveGb clamps poolGb to 0 without inflating ramGb.
+  // Dedicated GPU with VRAM below reserveGb clamps poolGb to 0 without inflating ramGb or
+  // falsely rejecting an offload that fits in usable host RAM (ram=30 -> 22 GB usable > ~20.5 GB).
   const tinyGpu4 = machineOf({ ...HW('desktop5090'), id: 'tiny-gpu', vramGb: 2 }, { ram: 4 });
   const pGpu4 = placeArtifact(m, art, tinyGpu4, {
     reserve: true,
@@ -1136,6 +1138,17 @@ check('low-RAM unified-memory and low-VRAM builds clamp usable pool to at least 
   assert.equal(pGpu4.gpuGb, 0);
   assert.ok(close(pGpu4.ramGb, pGpu4.totalGb));
   assert.equal(pGpu4.fit, 'none');
+  const tinyGpu30 = machineOf({ ...HW('desktop5090'), id: 'tiny-gpu', vramGb: 2 }, { ram: 30 });
+  const pGpu30 = placeArtifact(m, art, tinyGpu30, {
+    reserve: true,
+    contextTokens: 4096,
+    sessions: 1,
+    speed: false,
+  });
+  assert.equal(pGpu30.poolGb, 0);
+  assert.equal(pGpu30.gpuGb, 0);
+  assert.ok(close(pGpu30.ramGb, pGpu30.totalGb));
+  assert.equal(pGpu30.fit, 'offload');
   const tinyGpu64 = machineOf({ ...HW('desktop5090'), id: 'tiny-gpu', vramGb: 2 }, { ram: 64 });
   const pGpu64 = placeArtifact(m, art, tinyGpu64, {
     reserve: true,
