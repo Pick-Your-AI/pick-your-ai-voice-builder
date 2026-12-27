@@ -1269,8 +1269,6 @@ export function rentalsFor({
 }
 
 // ---------------------------------------------------------------- teams and evidence
-/** Requirement keys accepted by teamPlansFor / complianceFor, in display order. */
-export let REQUIREMENTS = Object.freeze([]);
 const REQUIREMENT_LABEL = {
   sso: 'single sign-on',
   scim: 'automatic user provisioning (SCIM)',
@@ -1283,6 +1281,8 @@ const REQUIREMENT_LABEL = {
   dpa: 'a data processing agreement',
   fedramp_moderate: 'FedRAMP Moderate or higher',
 };
+/** Requirement keys accepted by teamPlansFor / complianceFor, in display order. */
+export let REQUIREMENTS = Object.freeze(Object.keys(REQUIREMENT_LABEL));
 const ADMIN_LABEL = {
   sso: 'Single sign-on',
   scim: 'User provisioning (SCIM)',

@@ -125,12 +125,33 @@ check('a model added twice keeps its answers; an unknown member key makes no gap
   assert.deepEqual(membersOf({ 'garbage@1': 'x', 'model@2': 'a' }), [0, 2]);
 });
 
-check('an unknown saved value is rejected before anything is rendered with it', () => {
-  const bad = { org: 'company', route: 'hybrid', legs: 'own_server.secret.50+model_api.public.50' };
-  assert.equal(validShared(bad).legs, undefined);
-  assert.doesNotThrow(() => openBuild(initialState(), { values: bad }));
-  assert.equal(validShared({ org: 'company', needs: 'not-a-need' }).needs, undefined);
-});
+check(
+  'an unknown saved value or unsupported share version is rejected before anything is rendered with it',
+  () => {
+    const bad = {
+      org: 'company',
+      route: 'hybrid',
+      legs: 'own_server.secret.50+model_api.public.50',
+    };
+    assert.equal(validShared(bad).legs, undefined);
+    assert.doesNotThrow(() => openBuild(initialState(), { values: bad }));
+    assert.equal(validShared({ org: 'company', needs: 'not-a-need' }).needs, undefined);
+    assert.equal(
+      openBuild(initialState(), { v: 2, values: { route: 'assistant_app' } }),
+      null,
+      'unsupported share version is rejected',
+    );
+    assert.equal(
+      openBuild(initialState(), { v: 0, values: { route: 'assistant_app' } }),
+      null,
+      'version 0 is rejected',
+    );
+    assert.ok(
+      openBuild(initialState(), { v: 1, values: { route: 'assistant_app' } }),
+      'version 1 is accepted',
+    );
+  },
+);
 
 check('a link shared from a renumbered member reopens on that member', () => {
   const s = play(nvidia(), 'add', 'add', 'set:model:gemma26', 'dep:d2');

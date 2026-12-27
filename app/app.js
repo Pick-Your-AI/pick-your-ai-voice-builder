@@ -1125,6 +1125,7 @@ function downloadJson() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+const SHARED_DAMAGED_ERROR = 'That build link is damaged: starting with an empty build.';
 const SHARED_LATE_WAIT_MS = 4000;
 const SHARED_LATE_ERROR =
   'Some price and benchmark data did not load: missing figures are shown as unknown until it arrives.';
@@ -1135,8 +1136,8 @@ const SHARED_FALLBACK_REPLY =
 
 /**
  * Parses and validates `#b=…` before waiting for late data. Returns null for non-shared visits,
- * `{ damaged: true }` for malformed or empty payloads (rejected immediately), or `{ damaged:
- * false, data }` when the hash carries a build payload with at least one known slot.
+ * `{ damaged: true }` for malformed, unsupported-version, or empty payloads (rejected immediately),
+ * or `{ damaged: false, data }` when the hash carries a build payload with at least one known slot.
  */
 function parseSharedHash() {
   if (!location.hash.startsWith(`#${SHARE_KEY}=`)) return null;
@@ -1149,6 +1150,7 @@ function parseSharedHash() {
     return { damaged: true };
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { damaged: true };
+  if (data.v !== undefined && data.v !== 1) return { damaged: true };
   const values = data.values;
   if (!values || typeof values !== 'object' || Array.isArray(values)) return { damaged: true };
   const keys = Object.keys(values);
@@ -1158,35 +1160,46 @@ function parseSharedHash() {
 
 /**
  * A build from a shared link: its values through the engine's own checks, as a new turn. The hash
- * is validated first so damaged links fail immediately without waiting. For valid links, the wait
- * for late data is bounded (waitForLate): if late data fails or times out, the build still opens
- * with unknown late-data figures and an error notice while background retries continue.
+ * and its values are validated first so damaged or unsupported links fail immediately without
+ * waiting. For valid links, the wait for late data is bounded (waitForLate): if late data fails or
+ * times out, the build still opens with unknown late-data figures and an error notice while
+ * background retries continue.
  */
 async function openShared() {
   const parsed = parseSharedHash();
   if (!parsed) return false;
-  if (parsed.damaged) {
+  const hadLate = lateIn();
+  const preOpen = parsed.damaged ? null : openBuild(state, parsed.data);
+  // Only a link whose sole validatable answer is a late-loaded US state code needs late data to
+  // tell a valid state from a damaged payload; every other invalid link fails immediately.
+  const stateVal = parsed.damaged ? null : parsed.data.values.state;
+  const needsLateToValidate =
+    !hadLate &&
+    !parsed.damaged &&
+    !preOpen &&
+    typeof stateVal === 'string' &&
+    /^[A-Z]{2}$/i.test(stateVal);
+  if (parsed.damaged || (!preOpen && !needsLateToValidate)) {
     // `history` in this module is the undo history; the browser's is window.history.
     window.history.replaceState(null, '', location.pathname + location.search);
-    showError('That build link is damaged: starting with an empty build.');
+    showError(SHARED_DAMAGED_ERROR);
     return false;
   }
   renderGauges();
   const lateReady = await waitForLate(SHARED_LATE_WAIT_MS);
   // `history` in this module is the undo history; the browser's is window.history.
   window.history.replaceState(null, '', location.pathname + location.search);
-  const next = openBuild(state, parsed.data);
-  if (!lateReady) {
-    sharedFallback = true;
-    pendingShared = parsed.data;
-    showError(SHARED_LATE_ERROR);
-    lateNotice = true;
-  }
+  const next = lateReady && !hadLate ? openBuild(state, parsed.data) : preOpen;
   if (!next) {
-    if (lateReady) showError('That build link is damaged: starting with an empty build.');
+    showError(SHARED_DAMAGED_ERROR);
     return false;
   }
   state = next;
+  if (!lateReady) {
+    sharedFallback = true;
+    pendingShared = parsed.data;
+    showLateNotice();
+  }
   return true;
 }
 function labView() {
@@ -1486,7 +1499,11 @@ const needsNow = () =>
  */
 function runLocal(local, input) {
   const ran = runLocalNow(local, { ...input, local: local.type });
-  if (ran) showError('');
+  if (ran) {
+    const keepLate = lateNotice && !lateIn();
+    showError('');
+    if (keepLate) showLateNotice();
+  }
   return ran;
 }
 function runLocalNow(local, input) {
@@ -2204,9 +2221,28 @@ function sayMore(kind) {
 // again from it (its steps' ⓘ concepts, its options' own fields).
 const afterLate = new Set();
 let lateLoop = null;
+let lateFailed = false;
 let sharedFallback = false;
 let lateNotice = false;
 let pendingShared = null;
+let resolveFirstLate = null;
+const firstLate = new Promise((r) => {
+  resolveFirstLate = r;
+});
+// After startup finishes, turns run once late data is in, or in fallback after a late-data fetch
+// actually failed or a shared link already fell back past its bounded wait. A slow non-shared
+// visit whose late-data fetch is still in flight keeps waiting so it never resolves against
+// incomplete data.
+const canRunTurns = () => started && (lateIn() || lateFailed || sharedFallback);
+function showLateNotice() {
+  showError(SHARED_LATE_ERROR);
+  lateNotice = true;
+}
+function syncLateNotice() {
+  if (lateIn() || !Object.keys(state.values).length) {
+    if (lateNotice) showError('');
+  } else if (lateFailed || sharedFallback) showLateNotice();
+}
 // Words typed or said before the page can read them (its settings and the late data are still
 // coming in, S-1): held, with "One moment…" on the band, and read in order once it can.
 const held = { inputs: [], reply: null };
@@ -2217,18 +2253,18 @@ function holdInput(raw, kind) {
   showReply(phrases.say('local.wait'));
 }
 function readHeld() {
-  if (!started || !lateIn() || !held.inputs.length) return;
+  if (!canRunTurns() || !held.inputs.length) return;
   showReply(held.reply ?? '');
   held.reply = null;
   for (const [raw, kind] of held.inputs.splice(0)) onFinal(raw, kind);
 }
 /** The turns, then the words, that waited for startup or the late data. */
 function runWaiting() {
-  if (!started || (!lateIn() && !sharedFallback)) return;
+  if (!canRunTurns()) return;
   const waiting = [...afterLate];
   afterLate.clear();
   for (const fn of waiting) fn();
-  if (lateIn()) readHeld();
+  readHeld();
 }
 function reconcileLate() {
   if (!started || !lateIn()) return;
@@ -2246,13 +2282,15 @@ function reconcileLate() {
       showReply(SHARED_OPEN_REPLY);
     }
   }
-  if (lateNotice) showError('');
+  syncLateNotice();
   render();
   resumeReadouts();
   runWaiting();
 }
 function onLateLoaded(text) {
+  lateFailed = false;
   sharedFallback = false;
+  resolveFirstLate?.();
   engineWorker?.postMessage({ type: 'late', text });
   optionCache = { state: null, lists: new Map() };
   // Before the first screen (openShared): nothing to draw again, and no build to answer yet.
@@ -2263,15 +2301,18 @@ function loadLate() {
   if (lateIn()) return Promise.resolve();
   return (lateLoop ??= (function retry() {
     if (lateIn()) return Promise.resolve();
-    return globalThis.__vbLate
-      .load()
-      .then(onLateLoaded, () => new Promise((r) => setTimeout(r, 2000)).then(retry));
+    return globalThis.__vbLate.load().then(onLateLoaded, () => {
+      lateFailed = true;
+      resolveFirstLate?.();
+      if (started) runWaiting();
+      return new Promise((r) => setTimeout(r, 2000)).then(retry);
+    });
   })());
 }
 /**
  * Used only by openShared(): waits at most `timeoutMs` for the first late-data attempt while
  * background retries continue via loadLate(). Resolves false on fetch failure or timeout without
- * unblocking non-reset turns while late data is still missing.
+ * unblocking slow non-shared visits whose late-data fetch is still in flight.
  */
 async function waitForLate(timeoutMs) {
   if (lateIn()) return true;
@@ -2280,7 +2321,11 @@ async function waitForLate(timeoutMs) {
   loadLate();
   const attempt = globalThis.__vbLate.load().then(
     () => true,
-    () => false,
+    () => {
+      lateFailed = true;
+      resolveFirstLate?.();
+      return false;
+    },
   );
   let timer;
   const timedOut = new Promise((resolve) => {
@@ -2299,12 +2344,9 @@ async function waitForLate(timeoutMs) {
  * turn and mode; else it is looked up, or worked out here.
  */
 function commit(input, actions, jev, before = state, ahead = null) {
-  const isReset = actions.length === 1 && actions[0]?.type === 'reset';
-  // Before startup finishes, every turn waits. After startup, non-reset turns wait for late data
-  // so offers, prices and scores are never resolved against incomplete data; Start over only
-  // returns to the initial screen (which needs no late data), so it still works in shared fallback.
-  if (!started || (!lateIn() && !(isReset && sharedFallback)))
-    return void afterLate.add(() => commit(input, actions, jev));
+  // Wait for startup and (on slow non-shared visits) for late data; once late data is in, has
+  // failed, or a shared link opened in fallback, turns apply immediately (unknown figures flagged).
+  if (!canRunTurns()) return void afterLate.add(() => commit(input, actions, jev));
   pendingShared = null;
   flushClick();
   flushTurn();
@@ -2333,10 +2375,8 @@ function commit(input, actions, jev, before = state, ahead = null) {
   const replayOnly = events.length > 0 && events.every((e) => e.type === 'repeat');
   state = next;
   // Dropped picks wait for a new one; start over clears them.
-  if (events.some((e) => e.type === 'reset')) {
-    needsPick = [];
-    if (lateNotice) showError('');
-  }
+  if (events.some((e) => e.type === 'reset')) needsPick = [];
+  syncLateNotice();
   needsPick = [
     ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
   ].filter((s) => state.values[s] == null);
@@ -2515,7 +2555,9 @@ function finishTurn(
 function onClick(action, fromRect) {
   flushClick();
   flushTurn();
+  const keepLate = lateNotice && !lateIn() && action !== 'reset';
   showError('');
+  if (keepLate) showLateNotice();
   const [verb, slot] = action.split(':');
   // "compare:hw:m5max": show that build beside yours; nothing is committed.
   if (verb === 'compare') return openCompare([`set:${action.slice(verb.length + 1)}`]);
@@ -2675,8 +2717,8 @@ function onPartial(raw) {
   if (heard.text.split(/\s+/).length >= 2) voice.stop(); // barge-in: the user is talking
   transcript.partial = heard.text;
   orb.setTranscript(transcript.committed, heard.text);
-  // Read once the late data is in; the final words are held till then (onFinal, S-1).
-  if (!lateIn()) return;
+  // Read once turns can run; the final words are held till then (onFinal, S-1).
+  if (!canRunTurns()) return;
   lexicalHints(heard.text);
   if (config.jev && heard.text.split(/\s+/).length >= 3) runPartial(heard.text);
 }
@@ -2695,7 +2737,7 @@ function onFinal(raw, kind) {
   transcript.partial = '';
   utterance += 1;
   if (!raw.trim()) return;
-  if (!started || !lateIn()) return holdInput(raw, kind);
+  if (!canRunTurns()) return holdInput(raw, kind);
   const heard = hear(raw, kind);
   segmentSources = null;
   const input = {
@@ -2993,6 +3035,7 @@ $('type-form').addEventListener('submit', async (event) => {
   const text = input.value;
   input.value = '';
   showError('');
+  syncLateNotice();
   if (text.trim()) await recording.ready();
   onFinal(text, 'typed');
 });
@@ -3039,6 +3082,7 @@ function goTo(index) {
   state = { ...frame.state, profile: state.profile, muted: state.muted, hints: {} };
   needsPick = frame.needsPick ?? [];
   showNote(null);
+  syncLateNotice();
   render();
   showReply(frame.reply);
   orb.setTranscript(frame.said, '');
@@ -3340,10 +3384,10 @@ later(
 requestAnimationFrame(() =>
   requestAnimationFrame(() =>
     setTimeout(async () => {
-      const late = loadLate();
+      loadLate();
       loadPartsLines();
       const modules = lateViews.map(([load]) => load());
-      if (!sharedFallback) await late;
+      if (!lateIn() && !sharedFallback && !lateFailed) await firstLate;
       for (const [i, [, made]] of lateViews.entries()) {
         made(await modules[i]);
         await nextTask();

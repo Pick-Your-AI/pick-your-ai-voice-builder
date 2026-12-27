@@ -1866,6 +1866,7 @@ export function shareOf(state) {
 
 /** A shared build opened as a new turn through the engine's own checks; null when nothing holds. */
 export function openBuild(state, data) {
+  if (data?.v !== undefined && data.v !== 1) return null;
   const { values, map } = sharedBuild(data?.values);
   if (!Object.keys(values).length) return null;
   const assumed = validAssumed(data?.assumed, values);

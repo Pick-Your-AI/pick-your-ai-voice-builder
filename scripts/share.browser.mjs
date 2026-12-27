@@ -57,9 +57,11 @@ const COLO_BUILD = build(
   firstOffer,
 );
 // As the page writes and reads them (app.js shareView, openShared).
-const linkOf = (state) =>
-  `#b=${Buffer.from(JSON.stringify({ v: 1, ...shareOf(state) })).toString('base64url')}`;
+const rawLink = (payload) => `#b=${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+const linkOf = (state) => rawLink({ v: 1, ...shareOf(state) });
 const inLink = (url) => JSON.parse(Buffer.from(url.split('#b=')[1], 'base64url').toString());
+const PARTIAL_BUILD = build('set:route:assistant_app');
+const DAMAGED_ERROR = 'That build link is damaged: starting with an empty build.';
 
 /**
  * A new visitor's page at `hash`, navigating with `waitUntil: 'commit'` so callers can interact
@@ -196,19 +198,46 @@ try {
     await context.close();
   });
   await check('a damaged shared link is rejected immediately while late data is held', async () => {
-    for (const bad of ['#b=not-valid-base64!!!', '#b=YWJj', '#b=e30']) {
+    const badLinks = [
+      '#b=not-valid-base64!!!',
+      '#b=YWJj',
+      '#b=e30',
+      rawLink({ v: 2, values: { route: 'assistant_app' } }),
+      rawLink({ v: 0, values: { route: 'assistant_app' } }),
+      rawLink({ v: 1, values: { route: 'not-a-route' } }),
+      rawLink({ v: 1, values: { needs: 'not-a-need' } }),
+    ];
+    for (const bad of badLinks) {
       const { context, page, errors, shows } = await visit(browser, bad, Infinity);
       assert.ok(await shows(page.locator(OPTION), 3000), `first question opens at once (${bad})`);
-      assert.equal(
-        await page.locator('#error').textContent(),
-        'That build link is damaged: starting with an empty build.',
-      );
+      assert.equal(await page.locator('#error').textContent(), DAMAGED_ERROR);
       assert.equal(await page.evaluate(() => window.location.hash), '', 'damaged hash cleared');
       assert.equal(await page.evaluate(() => globalThis.__vbLate.isIn()), false);
       assert.deepEqual(errors, []);
       await context.close();
     }
   });
+  await check(
+    'an invalid or unsupported-version link still shows damaged error when late data fails or arrives later',
+    async () => {
+      for (const bad of [
+        rawLink({ v: 2, values: { route: 'assistant_app' } }),
+        rawLink({ v: 1, values: { route: 'not-a-route' } }),
+      ]) {
+        const { context, page, errors, shows } = await visit(browser, bad, 'fail-once');
+        assert.ok(await shows(page.locator(OPTION), 3000), 'first question opens at once');
+        assert.equal(await page.locator('#error').textContent(), DAMAGED_ERROR);
+        await page.waitForFunction(() => globalThis.__vbLate.isIn(), null, { timeout: 10_000 });
+        assert.equal(
+          await page.locator('#error').textContent(),
+          DAMAGED_ERROR,
+          'damaged-link notice stays after late data arrives',
+        );
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+    },
+  );
   await check(
     'a shared link falls back with unknown prices and an error when late data fails',
     async () => {
@@ -230,6 +259,53 @@ try {
     },
   );
   await check(
+    'option clicks, typing and Start over keep working in shared fallback while offline',
+    async () => {
+      const { context, page, errors, shows } = await visit(browser, linkOf(PARTIAL_BUILD), 'fail');
+      assert.ok(await shows(page.locator(OPTION), 3000), 'shared build question opens in fallback');
+      assert.match(await page.locator('#error').textContent(), /did not load.*unknown/i);
+      assert.equal(await page.locator('#undo').isDisabled(), true, 'starts at frame 0');
+      // Clicking an option in shared fallback advances instead of silently queueing forever.
+      await page.locator(OPTION).first().click();
+      await page.waitForFunction(() => !window.document.getElementById('undo').disabled, null, {
+        timeout: 5000,
+      });
+      assert.match(
+        await page.locator('#error').textContent(),
+        /did not load.*unknown/i,
+        'unknown-data warning stays visible after offline edit',
+      );
+      // Typing a step answer also works in fallback instead of sticking on "One moment…".
+      const beforePos = await page.locator('#history-pos').textContent();
+      await page.fill('#type-input', 'light use');
+      await page.press('#type-input', 'Enter');
+      await page.waitForFunction(
+        (prev) => window.document.getElementById('history-pos').textContent !== prev,
+        beforePos,
+        { timeout: 5000 },
+      );
+      // Start over clears the build and error; clicking an option afterwards still works offline.
+      await page.click('#reset');
+      assert.ok(await shows(page.locator(OPTION), 3000), 'first question after Start over');
+      assert.equal(await page.locator('#error').textContent(), '', 'error cleared on empty build');
+      const afterResetPos = await page.locator('#history-pos').textContent();
+      await page.locator(OPTION).first().click();
+      await page.waitForFunction(
+        (prev) => window.document.getElementById('history-pos').textContent !== prev,
+        afterResetPos,
+        { timeout: 5000 },
+      );
+      assert.match(
+        await page.locator('#error').textContent(),
+        /did not load.*unknown/i,
+        'unknown-data warning reappears once an offline answer is chosen',
+      );
+      assert.equal(await page.evaluate(() => globalThis.__vbLate.isIn()), false);
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
+  await check(
     'a shared link times out and falls back instead of hanging when late data never arrives',
     async () => {
       const state = BUILDS['a model API'];
@@ -237,6 +313,16 @@ try {
       assert.ok(await shows(page.locator(PLAN), 10_000), 'plan opens after bounded wait');
       const alertText = await page.locator('#error').textContent();
       assert.match(alertText, /did not load.*unknown/i, 'clear error notice shown');
+      // Start over and picking an option still work in timeout fallback while stalled.
+      await page.click('#reset');
+      assert.ok(await shows(page.locator(OPTION), 3000), 'first question opens after Start over');
+      const afterResetPos = await page.locator('#history-pos').textContent();
+      await page.locator(OPTION).first().click();
+      await page.waitForFunction(
+        (prev) => window.document.getElementById('history-pos').textContent !== prev,
+        afterResetPos,
+        { timeout: 5000 },
+      );
       assert.equal(await page.evaluate(() => globalThis.__vbLate.isIn()), false);
       assert.deepEqual(errors, []);
       await context.close();
@@ -257,6 +343,53 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   });
+  await check(
+    'late data arriving after an offline edit in fallback clears the error and refreshes the edited build',
+    async () => {
+      const state = COLO_BUILD;
+      let allowLate = false;
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route('**/api/**', (r) => r.fulfill({ status: 503, body: '{}' }));
+      await page.route('**/data/late-*', (r) =>
+        allowLate ? r.continue() : r.fulfill({ status: 503, body: '' }),
+      );
+      await page.goto(URL_ + linkOf(state), { waitUntil: 'commit' });
+      const shows = (locator, timeout = 15_000) =>
+        locator
+          .first()
+          .waitFor({ timeout })
+          .then(
+            () => true,
+            () => false,
+          );
+      assert.ok(await shows(page.locator(PLAN), 5000), 'plan opens in fallback');
+      assert.match(await page.locator('#error').textContent(), /did not load.*unknown/i);
+      // Edit a step while still offline via the step bar (focus -> set).
+      await page.locator('[data-action="focus:nodesSpare"]').first().click();
+      assert.ok(await shows(page.locator(OPTION), 3000), 'reopened spare-nodes step offline');
+      await page.locator('.rt[data-action="set:nodesSpare:0"]').click();
+      assert.ok(await shows(page.locator(PLAN), 3000), 'edited plan renders offline');
+      assert.match(await page.locator('#error').textContent(), /did not load.*unknown/i);
+      // Now restore late data: error clears, colocation rent fills in, and our edit stays.
+      allowLate = true;
+      await page.waitForFunction(() => globalThis.__vbLate.isIn(), null, { timeout: 10_000 });
+      assert.equal(await page.locator('#error').textContent(), '', 'error cleared on recovery');
+      assert.ok(
+        await shows(page.locator(PLAN).getByText(/colocation rent/i), 5000),
+        'late-data prices fill in on edited build',
+      );
+      await page.evaluate(() =>
+        window.dispatchEvent(new CustomEvent('vb:lab', { detail: { mode: 'share' } })),
+      );
+      const url = await page.locator('.lab-url').inputValue({ timeout: 5000 });
+      assert.equal(inLink(url).values.nodesSpare, 0, 'offline edit preserved after late recovery');
+      assert.deepEqual(errors, []);
+      await context.close();
+    },
+  );
   await check('a visit without a link does not wait for the late data', async () => {
     const { context, page, errors, shows } = await visit(browser, '', Infinity);
     assert.ok(await shows(page.locator(OPTION)), 'the first question');
