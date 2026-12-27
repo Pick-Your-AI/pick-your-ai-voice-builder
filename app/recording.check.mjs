@@ -3,7 +3,7 @@
 // line; the local-dev override; delete; scrubbing before the write.
 // Run: node app/recording.check.mjs
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -285,22 +285,29 @@ try {
       return [];
     }
   };
-  const refused = async (p) => {
+  const refusedError = async (p) => {
     try {
       await p;
-      return 200;
+      return null;
     } catch (error) {
-      return error.status;
+      return error;
     }
   };
+  const refused = async (p) => (await refusedError(p))?.status ?? 200;
 
-  // No consent: refused, nothing written.
-  assert.equal(await refused(store.trace(record())), 403);
+  // No consent: refused with consent: false, nothing written.
+  const noConsent = await refusedError(store.trace(record()));
+  assert.equal(noConsent?.status, 403);
+  assert.equal(noConsent?.consent, false);
+  assert.deepEqual(noConsent?.body, {
+    error: 'No recording consent for this session',
+    consent: false,
+  });
   assert.equal(await refused(store.trace(record({ sid: undefined }))), 400);
   assert.deepEqual(await lines(), []);
 
-  // Consent: the line is written, scrubbed.
-  await store.consent(
+  // Consent: the line is written, scrubbed; expiresAt is created + RETENTION_MS.
+  const granted = await store.consent(
     { session: sid, granted: true, version: CONSENT_VERSION },
     { userAgent: 'Mozilla/5.0 (Windows NT 10.0)' },
   );
@@ -313,9 +320,11 @@ try {
   assert.ok(saved.savedAt);
   const consents = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'));
   assert.equal(consents[sid].device, 'desktop');
+  assert.equal(granted.expiresAt, consents[sid].created + RETENTION_MS);
 
-  // Withdraw: refused at once.
-  await store.consent({ session: sid, granted: false });
+  // Withdraw: refused at once; re-granting within retention preserves the original created time.
+  const withdrawnRes = await store.consent({ session: sid, granted: false });
+  assert.deepEqual(withdrawnRes, { ok: true, recording: false, version: CONSENT_VERSION });
   const withdrawn = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[sid];
   assert.equal(withdrawn.device, null);
   assert.ok(withdrawn.withdrawnAt);
@@ -323,7 +332,13 @@ try {
   assert.equal((await lines()).length, 1);
 
   // Delete: this ID's lines and consent go; other lines stay.
-  await store.consent({ session: sid, granted: true, version: CONSENT_VERSION });
+  const renewed = await store.consent({ session: sid, granted: true, version: CONSENT_VERSION });
+  assert.equal(renewed.expiresAt, consents[sid].created + RETENTION_MS);
+  assert.equal(
+    JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[sid].created,
+    consents[sid].created,
+    're-granting consent preserves the first consent timestamp',
+  );
   const other = newSessionId();
   await store.consent({ session: other, granted: true, version: CONSENT_VERSION });
   await store.trace(record({ sid: other, seq: 1 }));
@@ -369,7 +384,198 @@ try {
     deleted: { turns: 1, session: 0 },
   });
   assert.equal(await refused(dev.removeConversation('review-labels')), 400);
+
+  // Retention: 12-month boundary (just before vs at expiry), 409 on expired re-grant,
+  // revocation and deletion on expired sessions, and malformed created timestamps.
+  const now = Date.now();
+  const expiring = newSessionId();
+  const expiredCreated = now - RETENTION_MS;
+  const allConsents = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'));
+  allConsents[expiring] = {
+    version: 'previous notice',
+    created: expiredCreated,
+    device: 'phone',
+    withdrawnAt: null,
+  };
+  await writeFile(join(dir, 'consent.json'), `${JSON.stringify(allConsents, null, 2)}\n`);
+
+  const realNow = Date.now;
+  let clock = now - 1;
+  Date.now = () => clock;
+  try {
+    // Outdated notice version is refused before re-consenting.
+    const outdatedTrace = await refusedError(store.trace(record({ sid: expiring, seq: 1 })));
+    assert.equal(outdatedTrace?.status, 403);
+    assert.equal(outdatedTrace?.consent, false);
+
+    // 1 ms before expiry: re-consenting succeeds and preserves original created timestamp.
+    const justBefore = await store.consent(
+      { session: expiring, granted: true, version: CONSENT_VERSION },
+      { userAgent: 'Mozilla/5.0 (Windows NT 10.0)' },
+    );
+    assert.deepEqual(justBefore, {
+      ok: true,
+      recording: true,
+      version: CONSENT_VERSION,
+      expiresAt: now,
+    });
+    const beforeExpiryConsents = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'));
+    assert.equal(beforeExpiryConsents[expiring].created, expiredCreated);
+
+    // 1 ms before expiry: traces are still accepted and stamped with the active clock.
+    const beforeTurn = await store.trace(
+      record({ session: 'expiry-boundary', sid: expiring, seq: 1 }),
+    );
+    assert.deepEqual(beforeTurn, { ok: true, stored: true });
+    const [storedBefore] = await lines('expiry-boundary');
+    assert.equal(JSON.parse(storedBefore).savedAt, new Date(now - 1).toISOString());
+
+    // Exact expiry boundary (created === now - RETENTION_MS): traces refused, re-grant returns 409.
+    clock = now;
+    const atExpiryTrace = await refusedError(
+      store.trace(record({ session: 'expiry-boundary', sid: expiring, seq: 2 })),
+    );
+    assert.equal(atExpiryTrace?.status, 403);
+    assert.equal(atExpiryTrace?.consent, false);
+    assert.equal((await lines('expiry-boundary')).length, 1, 'expired trace writes nothing');
+
+    const atExpiryGrant = await refusedError(
+      store.consent({ session: expiring, granted: true, version: CONSENT_VERSION }),
+    );
+    assert.equal(atExpiryGrant?.status, 409);
+    assert.equal(atExpiryGrant?.expired, true);
+    assert.deepEqual(atExpiryGrant?.body, { error: 'Recording consent expired', expired: true });
+    assert.equal(
+      JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[expiring].created,
+      expiredCreated,
+      'expired re-grant does not overwrite created',
+    );
+
+    // Wrong notice version on an expired session still reports notice mismatch (not expired).
+    const wrongVersionExpired = await refusedError(
+      store.consent({ session: expiring, granted: true, version: 'old' }),
+    );
+    assert.equal(wrongVersionExpired?.status, 409);
+    assert.equal(wrongVersionExpired?.expired, undefined);
+
+    // Well past expiry (12 months + 1 day): still refused with 403 / 409.
+    clock = now + 86_400_000;
+    assert.equal(
+      await refused(store.trace(record({ session: 'expiry-boundary', sid: expiring, seq: 3 }))),
+      403,
+    );
+    const pastExpiryGrant = await refusedError(
+      store.consent({ session: expiring, granted: true, version: CONSENT_VERSION }),
+    );
+    assert.equal(pastExpiryGrant?.status, 409);
+    assert.equal(pastExpiryGrant?.expired, true);
+
+    // Revocation on an expired session succeeds, clears device, and stamps withdrawnAt once.
+    const revokeExpired = await store.consent({ session: expiring, granted: false });
+    assert.deepEqual(revokeExpired, { ok: true, recording: false, version: CONSENT_VERSION });
+    const revokedEntry = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[expiring];
+    assert.equal(revokedEntry.device, null);
+    assert.equal(revokedEntry.withdrawnAt, clock);
+    assert.equal(revokedEntry.created, expiredCreated);
+
+    clock += 5000;
+    await store.consent({ session: expiring, granted: false });
+    assert.equal(
+      JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[expiring].withdrawnAt,
+      now + 86_400_000,
+      'repeated withdrawal keeps the original withdrawnAt timestamp',
+    );
+
+    // Deleting an expired session removes its turns and consent entry without touching others.
+    assert.deepEqual(await store.remove(expiring), { ok: true, deleted: { turns: 1, session: 1 } });
+    assert.ok(!(await readdir(dir)).includes('expiry-boundary.jsonl'));
+    assert.equal(
+      JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[expiring],
+      undefined,
+    );
+    assert.equal((await lines()).length, 1, 'other sessions stay intact');
+  } finally {
+    Date.now = realNow;
+  }
+
+  // Missing or malformed created values in consent.json fail closed (403 on trace, 409 on re-grant)
+  // and still allow withdrawal and deletion.
+  const malformedCases = [
+    ['missing', { version: CONSENT_VERSION, device: 'desktop', withdrawnAt: null }],
+    ['null', { version: CONSENT_VERSION, created: null, device: 'desktop', withdrawnAt: null }],
+    [
+      'string',
+      { version: CONSENT_VERSION, created: String(now), device: 'desktop', withdrawnAt: null },
+    ],
+    ['boolean', { version: CONSENT_VERSION, created: true, device: 'desktop', withdrawnAt: null }],
+    ['object', { version: CONSENT_VERSION, created: {}, device: 'desktop', withdrawnAt: null }],
+    ['zero', { version: CONSENT_VERSION, created: 0, device: 'desktop', withdrawnAt: null }],
+    ['negative', { version: CONSENT_VERSION, created: -1, device: 'desktop', withdrawnAt: null }],
+    ['null-entry', null],
+    ['array-entry', []],
+  ];
+  for (const [label, entry] of malformedCases) {
+    const badSid = newSessionId();
+    const current = JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'));
+    current[badSid] = entry;
+    await writeFile(join(dir, 'consent.json'), `${JSON.stringify(current, null, 2)}\n`);
+
+    const traceErr = await refusedError(store.trace(record({ sid: badSid, seq: 1 })));
+    assert.equal(traceErr?.status, 403, `malformed created (${label}) refuses trace`);
+    assert.equal(traceErr?.consent, false, `malformed created (${label}) reports consent: false`);
+
+    const grantErr = await refusedError(
+      store.consent({ session: badSid, granted: true, version: CONSENT_VERSION }),
+    );
+    assert.equal(grantErr?.status, 409, `malformed created (${label}) refuses re-grant`);
+    assert.equal(grantErr?.expired, true, `malformed created (${label}) reports expired: true`);
+    assert.deepEqual(
+      JSON.parse(await readFile(join(dir, 'consent.json'), 'utf8'))[badSid],
+      entry,
+      `malformed created (${label}) leaves consent.json unchanged on 409`,
+    );
+
+    assert.deepEqual(await store.consent({ session: badSid, granted: false }), {
+      ok: true,
+      recording: false,
+      version: CONSENT_VERSION,
+    });
+    assert.deepEqual(await store.remove(badSid), { ok: true, deleted: { turns: 0, session: 1 } });
+  }
+
+  // Non-finite numbers parsed from JSON overflow (Infinity / -Infinity) also fail closed.
+  for (const [label, rawCreated] of [
+    ['infinity', '1e309'],
+    ['neg-infinity', '-1e309'],
+  ]) {
+    const infSid = newSessionId();
+    const raw = `{"${infSid}":{"version":"${CONSENT_VERSION}","created":${rawCreated},"device":"desktop","withdrawnAt":null}}\n`;
+    const beforeAll = await readFile(join(dir, 'consent.json'), 'utf8');
+    await writeFile(join(dir, 'consent.json'), raw);
+    try {
+      const traceErr = await refusedError(store.trace(record({ sid: infSid, seq: 1 })));
+      assert.equal(traceErr?.status, 403, `non-finite created (${label}) refuses trace`);
+      assert.equal(traceErr?.consent, false);
+
+      const grantErr = await refusedError(
+        store.consent({ session: infSid, granted: true, version: CONSENT_VERSION }),
+      );
+      assert.equal(grantErr?.status, 409, `non-finite created (${label}) refuses re-grant`);
+      assert.equal(grantErr?.expired, true);
+      assert.equal(
+        await readFile(join(dir, 'consent.json'), 'utf8'),
+        raw,
+        `non-finite created (${label}) leaves consent.json unchanged on 409`,
+      );
+
+      assert.deepEqual(await store.remove(infSid), { ok: true, deleted: { turns: 0, session: 1 } });
+    } finally {
+      await writeFile(join(dir, 'consent.json'), beforeAll);
+    }
+  }
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
-console.log('ok   local store: no consent no line, withdraw, delete, override, scrubbed writes');
+console.log(
+  'ok   local store: no consent no line, retention expiry, withdraw, delete, override, scrubbed writes',
+);
