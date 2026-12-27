@@ -2,7 +2,7 @@
 // Offline checks for the GoDaddy static deploy scripts and GitHub Actions deploy/Pin invariants.
 // Needs no secrets, no keys, and no network.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -12,6 +12,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SETUP_SSH = join(ROOT, 'scripts/deploy/setup-ssh.sh');
 const REMOTE_RELEASE = join(ROOT, 'scripts/deploy/remote-release.sh');
 const VERIFY_LIVE = join(ROOT, 'scripts/deploy/verify-live.sh');
+const NEWEST_COMMIT = join(ROOT, 'scripts/deploy/newest-commit.sh');
 const DEPLOY_HTACCESS = join(ROOT, 'deploy/.htaccess');
 const DEPLOY_YML = join(ROOT, '.github/workflows/deploy-production.yml');
 const PULLFROG_YML = join(ROOT, '.github/workflows/pullfrog.yml');
@@ -201,7 +203,7 @@ function populateValidRelease(dir, sha) {
 }
 
 // 1. Bash syntax check for all deploy scripts.
-for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE]) {
+for (const script of [SETUP_SSH, REMOTE_RELEASE, VERIFY_LIVE, NEWEST_COMMIT]) {
   execFileSync('bash', ['-n', script], { stdio: 'pipe' });
 }
 
@@ -331,16 +333,18 @@ await withTempDirAsync('pyai-rel-', async (home) => {
     assert.match(result.stdout, /^current=$/m);
 
     // 3e. Invalid SHA fails fast without waiting on held host lock.
-    const badShaRun = spawnRemoteRelease(home, ['prepare', 'not-a-sha']);
-    const badSha = await Promise.race([
-      badShaRun.done,
-      sleep(3000).then(() => {
-        badShaRun.child.kill('SIGKILL');
-        throw new Error('invalid SHA blocked while host lock was held');
-      }),
-    ]);
-    assert.notEqual(badSha.code, 0);
-    assert.match(badSha.stderr, /expected a full 40-char commit sha/);
+    for (const badCmd of ['prepare', 'validate-staged', 'discard']) {
+      const badShaRun = spawnRemoteRelease(home, [badCmd, 'not-a-sha']);
+      const badSha = await Promise.race([
+        badShaRun.done,
+        sleep(3000).then(() => {
+          badShaRun.child.kill('SIGKILL');
+          throw new Error(`invalid SHA (${badCmd}) blocked while host lock was held`);
+        }),
+      ]);
+      assert.notEqual(badSha.code, 0);
+      assert.match(badSha.stderr, /expected a full 40-char commit sha/);
+    }
   } finally {
     await bothAppHolder.release();
     await bothHostHolder.release();
@@ -391,7 +395,7 @@ await withTempDirAsync('pyai-rel-', async (home) => {
     await appHolder.release();
   }
 
-  // 3f. Full release lifecycle: finalize -> validate -> activate -> status -> prune.
+  // 3f. Full release lifecycle: validate-staged -> finalize -> validate -> activate -> status -> prune.
   const extraEnv = {};
   if (!hasCommand('rsync')) {
     const stubBin = join(home, 'stub-bin');
@@ -399,8 +403,18 @@ await withTempDirAsync('pyai-rel-', async (home) => {
     extraEnv.PATH = `${stubBin}:${process.env.PATH}`;
   }
   populateValidRelease(join(releasesDir, `.incoming-${SHA_A}`), SHA_A);
+  const valStaged = await spawnRemoteRelease(home, ['validate-staged', SHA_A], extraEnv).done;
+  assert.equal(valStaged.code, 0, valStaged.stderr);
+
   const fin = await spawnRemoteRelease(home, ['finalize', SHA_A], extraEnv).done;
   assert.equal(fin.code, 0, fin.stderr);
+
+  const missingStaged = await spawnRemoteRelease(home, ['validate-staged', SHA_A], extraEnv).done;
+  assert.notEqual(
+    missingStaged.code,
+    0,
+    'validate-staged must validate .incoming-<sha>, not an already-finalized release',
+  );
 
   const val = await spawnRemoteRelease(home, ['validate', SHA_A], extraEnv).done;
   assert.equal(val.code, 0, val.stderr);
@@ -417,6 +431,82 @@ await withTempDirAsync('pyai-rel-', async (home) => {
   assert.equal(prune.code, 0, prune.stderr);
   assert.equal(existsSync(hostLock), true, 'prune must never remove $HOME/.deploy.lock');
   assert.equal(existsSync(appLock), true, 'prune must never remove $RELEASES/.lock');
+
+  // 3g. Skipped/superseded staged uploads stay out of the retention count and never delete a
+  //     retained rollback target (nor overwrite an already-retained release of the same SHA).
+  const retainedShas = ['1', '2', '3', '4', '5'].map((c) => c.repeat(40));
+  const baseEpoch = Math.floor(Date.now() / 1000) - 600;
+  // Remove SHA_A and seed 5 retained releases with ascending mtimes (retainedShas[0] is oldest).
+  rmSync(join(releasesDir, SHA_A), { recursive: true, force: true });
+  for (let i = 0; i < retainedShas.length; i += 1) {
+    const sha = retainedShas[i];
+    const prepR = await spawnRemoteRelease(home, ['prepare', sha], extraEnv).done;
+    assert.equal(prepR.code, 0, prepR.stderr);
+    populateValidRelease(join(releasesDir, `.incoming-${sha}`), sha);
+    const valR = await spawnRemoteRelease(home, ['validate-staged', sha], extraEnv).done;
+    assert.equal(valR.code, 0, valR.stderr);
+    const finR = await spawnRemoteRelease(home, ['finalize', sha], extraEnv).done;
+    assert.equal(finR.code, 0, finR.stderr);
+    const actR = await spawnRemoteRelease(home, ['activate', sha], extraEnv).done;
+    assert.equal(actR.code, 0, actR.stderr);
+    const t = baseEpoch + i * 10;
+    utimesSync(join(releasesDir, sha), t, t);
+  }
+  const oldestTarget = retainedShas[0];
+
+  // Simulate multiple uploads superseded after staging: prepare -> validate-staged -> discard.
+  const skippedShas = ['c', 'd', 'e'].map((c) => c.repeat(40));
+  for (const skippedSha of skippedShas) {
+    const prepS = await spawnRemoteRelease(home, ['prepare', skippedSha], extraEnv).done;
+    assert.equal(prepS.code, 0, prepS.stderr);
+    populateValidRelease(join(releasesDir, `.incoming-${skippedSha}`), skippedSha);
+    const valS = await spawnRemoteRelease(home, ['validate-staged', skippedSha], extraEnv).done;
+    assert.equal(valS.code, 0, valS.stderr);
+    const discS = await spawnRemoteRelease(home, ['discard', skippedSha], extraEnv).done;
+    assert.equal(discS.code, 0, discS.stderr);
+    assert.equal(existsSync(join(releasesDir, `.incoming-${skippedSha}`)), false);
+    assert.equal(existsSync(join(releasesDir, skippedSha)), false);
+  }
+
+  // Simulate an interrupted staged upload left behind (never finalized) AND a superseded redeploy
+  // of an already-retained release (oldestTarget): neither affects the retained release set.
+  const leftoverSha = 'f'.repeat(40);
+  const prepLeftover = await spawnRemoteRelease(home, ['prepare', leftoverSha], extraEnv).done;
+  assert.equal(prepLeftover.code, 0, prepLeftover.stderr);
+  populateValidRelease(join(releasesDir, `.incoming-${leftoverSha}`), leftoverSha);
+
+  const prepRedeploy = await spawnRemoteRelease(home, ['prepare', oldestTarget], extraEnv).done;
+  assert.equal(prepRedeploy.code, 0, prepRedeploy.stderr);
+  populateValidRelease(join(releasesDir, `.incoming-${oldestTarget}`), oldestTarget);
+  const discRedeploy = await spawnRemoteRelease(home, ['discard', oldestTarget], extraEnv).done;
+  assert.equal(discRedeploy.code, 0, discRedeploy.stderr);
+  assert.equal(existsSync(join(releasesDir, oldestTarget)), true);
+
+  // Even before prune runs, status must report only the 5 retained releases (no .incoming-* or
+  // skipped SHAs).
+  const statusBeforePrune = await spawnRemoteRelease(home, ['status'], extraEnv).done;
+  assert.equal(statusBeforePrune.code, 0, statusBeforePrune.stderr);
+  for (const sha of [...skippedShas, leftoverSha]) {
+    assert.doesNotMatch(
+      statusBeforePrune.stdout,
+      new RegExp(sha),
+      `skipped/staged ${sha} must not appear in retained releases`,
+    );
+  }
+
+  // Even when prune runs later, all 5 genuinely retained releases (including oldestTarget, which
+  // is neither current nor previous) survive because skipped uploads never entered retention.
+  const pruneAfterSkips = await spawnRemoteRelease(home, ['prune', '5'], extraEnv).done;
+  assert.equal(pruneAfterSkips.code, 0, pruneAfterSkips.stderr);
+  assert.equal(existsSync(join(releasesDir, `.incoming-${leftoverSha}`)), false);
+  for (const sha of retainedShas) {
+    assert.equal(existsSync(join(releasesDir, sha)), true, `retained release ${sha} must survive`);
+  }
+  for (const sha of [...skippedShas, leftoverSha]) {
+    assert.equal(existsSync(join(releasesDir, sha)), false, `skipped ${sha} must not be retained`);
+  }
+  const valOldest = await spawnRemoteRelease(home, ['validate', oldestTarget], extraEnv).done;
+  assert.equal(valOldest.code, 0, valOldest.stderr);
 });
 
 // 4. Workflow assertions: SSH master teardown, failure-safe Summary, and strict SHA pinning.
@@ -448,7 +538,8 @@ assert.match(summaryBlock, /if: always\(\)/);
 assert.match(summaryBlock, /JOB_STATUS:\s*\$\{\{\s*job\.status\s*\}\}/);
 assert.match(
   summaryBlock,
-  /if \[ "\$JOB_STATUS" = "success" \]; then[\s\S]*ssh pyai-voicedemo 'bash -s' -- status < scripts\/deploy\/remote-release\.sh/,
+  /if \[ "\$JOB_STATUS" = "success" \]; then[\s\S]*if \[ "\$ACTIVATE_OUTCOME" = "success" \]; then[\s\S]*ssh pyai-voicedemo 'bash -s' -- status < scripts\/deploy\/remote-release\.sh/,
+  'Summary must gate the SSH status probe behind job.status == success and activate == success',
 );
 
 // Pullfrog workflow pins pullfrog/pullfrog to the org-allowlisted 40-char commit SHA.
@@ -601,6 +692,178 @@ assert.match(
   verifyLive,
   /CF_ACCESS_CLIENT_SECRET/,
   'verify-live.sh must keep Cloudflare Access service-token secret support',
+);
+
+// 6. An older commit never replaces a newer one. On 2026-12-22 the deploy of #58 started after the
+//    newer #60 was live and put the older build back: jobs start when a runner is free, not in
+//    commit order. So each job asks right before its change whether its commit is still the newest.
+withTempDir('pyai-newest-', (dir) => {
+  // Stands in for GitHub's API: main is at $MAIN, an empty $MAIN is a failed call, and the first
+  // $FAILS calls fail.
+  const gh = join(dir, 'gh');
+  const calls = join(dir, 'calls');
+  writeFileSync(
+    gh,
+    `#!/usr/bin/env bash
+echo call >>"${calls}"
+[ "$(wc -l <"${calls}")" -gt "$FAILS" ] || exit 1
+[ "$*" = "api repos/o/r/git/ref/heads/main --jq .object.sha" ] && [ -n "$MAIN" ] && echo "$MAIN"
+`,
+  );
+  chmodSync(gh, 0o755);
+  const ask = (sha, main, fails = 0) => {
+    const files = { GITHUB_OUTPUT: join(dir, 'output'), GITHUB_STEP_SUMMARY: join(dir, 'summary') };
+    for (const file of [...Object.values(files), calls]) writeFileSync(file, '');
+    const { status, stdout } = spawnSync('bash', [NEWEST_COMMIT, sha], {
+      env: {
+        ...process.env,
+        ...files,
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'o/r',
+        MAIN: main,
+        FAILS: String(fails),
+        NEWEST_SLEEP: '0',
+      },
+      encoding: 'utf8',
+    });
+    const [output, summary] = Object.values(files).map((file) => readFileSync(file, 'utf8'));
+    return { status, stdout, output, summary };
+  };
+  const same = ask(SHA_A, SHA_A);
+  assert.equal(same.status, 0);
+  assert.equal(same.output, 'newest=true\n');
+  assert.equal(same.summary, '');
+  const older = ask(SHA_A, SHA_B);
+  assert.equal(older.status, 0, 'a newer commit on main is normal, not a failed run');
+  assert.equal(older.output, 'newest=false\n');
+  for (const [label, text] of [
+    ['stdout notice', older.stdout],
+    ['step summary', older.summary],
+  ]) {
+    assert.match(
+      text,
+      new RegExp(`skipped because \`?main\`? moved to \`?${SHA_B}\`?`, 'i'),
+      `${label} must explain the job skipped because main moved`,
+    );
+    assert.match(
+      text,
+      /newer run.*deployment status/i,
+      `${label} must direct operators to the newer run for deployment status`,
+    );
+    assert.match(
+      text,
+      /fails CI, production stays on the previously deployed version/i,
+      `${label} must explain production stays on the previously deployed version if the newer run fails CI`,
+    );
+    assert.doesNotMatch(
+      text,
+      /own run deploys it/i,
+      `${label} must not assume the newer commit's run succeeded`,
+    );
+  }
+  assert.equal(ask(SHA_A, SHA_A, 2).output, 'newest=true\n', 'a failed read is tried again');
+  const unread = ask(SHA_A, '');
+  assert.notEqual(unread.status, 0, 'a deploy must stop when main cannot be read');
+  assert.equal(unread.output, '');
+});
+
+const stepsOf = (id) =>
+  deployYml
+    .split(/^(?= {2}[\w-]+:$)/m)
+    .find((job) => job.startsWith(`  ${id}:\n`))
+    .split(/^ {6}- /m)
+    .slice(1);
+
+// Static deploy checks main BEFORE uploading AND again before finalizing/activating, keeping
+// uploads skipped at either check out of retention and never running prune on skipped runs.
+const staticSteps = stepsOf('deploy-static');
+const preUploadIdx = staticSteps.findIndex((s) => /^ {8}id: newest_before_upload$/m.test(s));
+const downloadIdx = staticSteps.findIndex((s) => /actions\/download-artifact@/.test(s));
+const sshIdx = staticSteps.findIndex((s) => /setup-ssh\.sh/.test(s));
+const uploadIdx = staticSteps.findIndex((s) => / -- prepare "\$SHA"/.test(s));
+const validateStagedIdx = staticSteps.findIndex((s) => / -- validate-staged "\$SHA"/.test(s));
+const preActivateIdx = staticSteps.findIndex((s) => /^ {8}id: newest$/m.test(s));
+const finalizeIdx = staticSteps.findIndex((s) => / -- finalize "\$SHA"/.test(s));
+const activateIdx = staticSteps.findIndex((s) => / -- activate "\$SHA"/.test(s));
+const verifyIdx = staticSteps.findIndex((s) => /verify-live\.sh/.test(s));
+const discardIdx = staticSteps.findIndex((s) => / -- discard "\$SHA"/.test(s));
+const pruneIdx = staticSteps.findIndex((s) => / -- prune 5/.test(s));
+
+assert.ok(preUploadIdx >= 0, 'deploy-static must check main before uploading');
+assert.match(staticSteps[preUploadIdx], /newest-commit\.sh/);
+assert.ok(
+  preUploadIdx < downloadIdx &&
+    downloadIdx < sshIdx &&
+    sshIdx < uploadIdx &&
+    uploadIdx < validateStagedIdx &&
+    validateStagedIdx < preActivateIdx,
+  'deploy-static must check main before download/SSH/upload/validate-staged and re-check before activation',
+);
+assert.doesNotMatch(
+  staticSteps[uploadIdx],
+  / -- finalize\b/,
+  'upload step must keep files in staging and not finalize before the pre-activation check',
+);
+for (let idx = preUploadIdx + 1; idx <= preActivateIdx; idx += 1) {
+  assert.match(
+    staticSteps[idx],
+    /^ {8}if: steps\.newest_before_upload\.outputs\.newest == 'true'$/m,
+    'every step between pre-upload check and pre-activation check must be gated on newest_before_upload',
+  );
+}
+assert.match(staticSteps[preActivateIdx], /newest-commit\.sh/);
+assert.equal(
+  finalizeIdx,
+  preActivateIdx + 1,
+  'finalize must immediately follow pre-activation check',
+);
+assert.equal(activateIdx, finalizeIdx + 1, 'activate must immediately follow finalize');
+for (const idx of [finalizeIdx, activateIdx, verifyIdx]) {
+  assert.match(
+    staticSteps[idx],
+    /^ {8}if: steps\.newest\.outputs\.newest == 'true'$/m,
+    'finalize, activate, and verify must run only when the pre-activation check passes',
+  );
+}
+assert.ok(
+  discardIdx > preActivateIdx,
+  'deploy-static must discard staged uploads skipped before activation',
+);
+assert.match(
+  staticSteps[discardIdx],
+  /^ {8}if: steps\.newest_before_upload\.outputs\.newest == 'true' && steps\.newest\.outputs\.newest == 'false'$/m,
+  'discard must run only when upload staged files and the pre-activation check skipped',
+);
+assert.ok(pruneIdx > activateIdx, 'deploy-static must keep a post-activation prune step');
+assert.match(
+  staticSteps[pruneIdx],
+  /^ {8}if: success\(\) && steps\.activate\.outcome == 'success'$/m,
+  'prune must run only after an activation actually succeeded so skipped runs never prune releases',
+);
+
+// Worker deploy checks main right before running cf deploy.
+const workerSteps = stepsOf('deploy-worker');
+const workerDeployIdx = workerSteps.findIndex((step) => /npx cf deploy /.test(step));
+assert.match(
+  workerSteps[workerDeployIdx - 1],
+  /newest-commit\.sh/,
+  'deploy-worker must check its commit before going live',
+);
+assert.match(
+  workerSteps[workerDeployIdx],
+  /^ {8}if: steps\.newest\.outputs\.newest == 'true'$/m,
+  'deploy-worker must go live only with the newest commit on main',
+);
+assert.doesNotMatch(
+  stepsOf('rollback-static').join(''),
+  /newest/,
+  'a rollback goes back on purpose, so it must not check for the newest commit',
+);
+// By default a job that joins the queue cancels the one already waiting, even a newer commit's.
+assert.equal(
+  deployYml.match(/^ {6}queue: max$/gm)?.length,
+  deployYml.match(/^ {4}concurrency:$/gm).length,
+  'every deploy and rollback job must keep its place in the queue',
 );
 
 console.log(
