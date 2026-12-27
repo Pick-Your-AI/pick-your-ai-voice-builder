@@ -16,55 +16,19 @@ import { allowed } from './rights.js';
 import { dayText } from './offers/sources.js';
 
 // Set once quality.json is in (late-data.js: after the first question in the page).
-// Core task categories stand in before quality.json loads so API/hosted shared links keep their
-// task answer without fabricating any benchmark score; whenIn replaces them with Q.tasks.
+// Until then its core tasks stand in, in their everyday words and with no score, so a shared link
+// keeps the task it names.
 const FALLBACK_TASKS = [
-  {
-    id: 'conversation',
-    label: 'Conversation',
-    short: 'Conversation',
-    ask: 'chatting, answering questions, giving advice',
-    plain: 'chatting, answering questions, giving advice',
-    independent: [],
-    vendor: [],
-  },
-  {
-    id: 'instructions',
-    label: 'Following instructions',
-    short: 'Instructions',
-    ask: 'keeping to the format, length or style you ask for',
-    plain: 'keeping to the format, length or style you ask for',
-    independent: [],
-    vendor: [],
-  },
-  {
-    id: 'reasoning',
-    label: 'Reasoning',
-    short: 'Reasoning',
-    ask: 'hard problems in maths, science or planning',
-    plain: 'hard problems in maths, science or planning',
-    independent: [],
-    vendor: [],
-  },
-  {
-    id: 'coding',
-    label: 'Coding',
-    short: 'Coding',
-    ask: 'writing and fixing code',
-    plain: 'writing and fixing code',
-    independent: [],
-    vendor: [],
-  },
-  {
-    id: 'tools',
-    label: 'Using tools',
-    short: 'Tools',
-    ask: 'calling functions and APIs correctly',
-    plain: 'acting through other apps and your own code: search, calendars, databases',
-    independent: [],
-    vendor: [],
-  },
-];
+  ['conversation', 'Conversation', 'chatting, answering questions, giving advice'],
+  ['instructions', 'Following instructions', 'keeping to the format, length or style you ask for'],
+  ['reasoning', 'Reasoning', 'hard problems in maths, science or planning'],
+  ['coding', 'Coding', 'writing and fixing code'],
+  [
+    'tools',
+    'Using tools',
+    'acting through other apps and your own code: search, calendars, databases',
+  ],
+].map(([id, label, plain]) => ({ id, label, ask: plain, plain }));
 export let QUALITY_CREDIT = '';
 export let QUALITY_CHECKED = '';
 export let QUALITY_TASKS = FALLBACK_TASKS;

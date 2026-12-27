@@ -115,7 +115,7 @@ function packed(name, inputs, files) {
  * The data the first question does without (late-data.js): fetched as one file once it is usable
  * (app.js), never in the first file. Its modules make their tables from it once it is in.
  */
-const LATE_DATA = new Set([
+export const LATE_DATA = new Set([
   'knowledge.json',
   'quality.json',
   'measured.json',

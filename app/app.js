@@ -32,6 +32,7 @@ import {
   questionOf,
   viewModel,
   visibleOptions,
+  withLate,
 } from './engine.js';
 import { DEFAULTED, screenOf, withDefaults } from './turns.js';
 import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
@@ -1125,82 +1126,48 @@ function downloadJson() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-const SHARED_DAMAGED_ERROR = 'That build link is damaged: starting with an empty build.';
-const SHARED_LATE_WAIT_MS = 4000;
-const SHARED_LATE_ERROR =
-  'Some price and benchmark data did not load: missing figures are shown as unknown until it arrives.';
-const SHARED_OPEN_REPLY =
-  'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.';
-const SHARED_FALLBACK_REPLY =
-  'Opened a shared build while some price and benchmark data is still unavailable: missing figures stay unknown. Change anything.';
-
+/** The address without its link (`history` in this module is the undo history). */
+const closeLink = () => window.history.replaceState(null, '', location.pathname + location.search);
 /**
- * Parses and validates `#b=…` before waiting for late data. Returns null for non-shared visits,
- * `{ damaged: true }` for malformed, unsupported-version, or empty payloads (rejected immediately),
- * or `{ damaged: false, data }` when the hash carries a build payload with at least one known slot.
+ * The build of the link in the address, read through the engine's own checks with the data the
+ * page has: undefined without a link, null (and said so) when it is damaged. The address keeps the
+ * link until all the data is in, so a reload opens it again.
  */
-function parseSharedHash() {
-  if (!location.hash.startsWith(`#${SHARE_KEY}=`)) return null;
-  const raw = location.hash.slice(SHARE_KEY.length + 2);
-  if (!/^[\w-]+$/.test(raw)) return { damaged: true };
-  let data;
+function readLink() {
+  if (!location.hash.startsWith(`#${SHARE_KEY}=`)) return undefined;
+  let data = null;
   try {
-    data = JSON.parse(fromB64(raw));
+    data = JSON.parse(fromB64(location.hash.slice(SHARE_KEY.length + 2)));
   } catch {
-    return { damaged: true };
+    // Not what a link holds: damaged.
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return { damaged: true };
-  if (data.v !== undefined && data.v !== 1) return { damaged: true };
-  const values = data.values;
-  if (!values || typeof values !== 'object' || Array.isArray(values)) return { damaged: true };
-  const keys = Object.keys(values);
-  if (!keys.length || !keys.some((k) => SLOT(k.split('@')[0]))) return { damaged: true };
-  return { damaged: false, data };
+  const next = openBuild(state, data);
+  if (!next) {
+    const own = Object.keys(state.values).length;
+    showError(
+      `That build link is damaged: ${own ? 'your own answers stay' : 'starting with an empty build'}.`,
+    );
+  }
+  if (!next || lateIn()) closeLink();
+  return next;
 }
-
+const SHARED_WAIT_MS = 4000;
 /**
- * A build from a shared link: its values through the engine's own checks, as a new turn. The hash
- * and its values are validated first so damaged or unsupported links fail immediately without
- * waiting. For valid links, the wait for late data is bounded (waitForLate): if late data fails or
- * times out, the build still opens with unknown late-data figures and an error notice while
- * background retries continue.
+ * Opens the build of a shared link, as a new turn. It waits for the late data so the build opens
+ * whole, but not for long: then it opens without (noWait), and the data completes it when it comes.
  */
 async function openShared() {
-  const parsed = parseSharedHash();
-  if (!parsed) return false;
-  const hadLate = lateIn();
-  const preOpen = parsed.damaged ? null : openBuild(state, parsed.data);
-  // Only a link whose sole validatable answer is a late-loaded US state code needs late data to
-  // tell a valid state from a damaged payload; every other invalid link fails immediately.
-  const stateVal = parsed.damaged ? null : parsed.data.values.state;
-  const needsLateToValidate =
-    !hadLate &&
-    !parsed.damaged &&
-    !preOpen &&
-    typeof stateVal === 'string' &&
-    /^[A-Z]{2}$/i.test(stateVal);
-  if (parsed.damaged || (!preOpen && !needsLateToValidate)) {
-    // `history` in this module is the undo history; the browser's is window.history.
-    window.history.replaceState(null, '', location.pathname + location.search);
-    showError(SHARED_DAMAGED_ERROR);
-    return false;
+  let next = readLink();
+  if (next && !lateIn()) {
+    // The opening stays until then, without the speed dial (nothing to size yet).
+    renderGauges();
+    const late = globalThis.__vbLate.load().catch(() => {});
+    await Promise.race([late, new Promise((r) => setTimeout(r, SHARED_WAIT_MS))]);
+    noWait = true;
+    next = readLink();
   }
-  renderGauges();
-  const lateReady = await waitForLate(SHARED_LATE_WAIT_MS);
-  // `history` in this module is the undo history; the browser's is window.history.
-  window.history.replaceState(null, '', location.pathname + location.search);
-  const next = lateReady && !hadLate ? openBuild(state, parsed.data) : preOpen;
-  if (!next) {
-    showError(SHARED_DAMAGED_ERROR);
-    return false;
-  }
-  state = next;
-  if (!lateReady) {
-    sharedFallback = true;
-    pendingShared = parsed.data;
-    showLateNotice();
-  }
-  return true;
+  if (next) state = next;
+  return Boolean(next);
 }
 function labView() {
   const s = preview?.state ?? state;
@@ -1249,6 +1216,8 @@ function syncLabTools() {
     b.setAttribute('aria-expanded', String(lab.mode === b.dataset.lab));
 }
 function openLab(mode) {
+  // It waits as a turn does: for the build about to open, not the one before it.
+  if (!canTurn()) return void afterLate.add(() => openLab(mode));
   if (lab.mode === mode) return lab.close();
   if (lab.mode) lab.close();
   showMap(false);
@@ -1499,11 +1468,7 @@ const needsNow = () =>
  */
 function runLocal(local, input) {
   const ran = runLocalNow(local, { ...input, local: local.type });
-  if (ran) {
-    const keepLate = lateNotice && !lateIn();
-    showError('');
-    if (keepLate) showLateNotice();
-  }
+  if (ran) showError('');
   return ran;
 }
 function runLocalNow(local, input) {
@@ -1611,9 +1576,19 @@ function railCharts(st, v, sc) {
   return { picker, routes, offers };
 }
 function render() {
+  // A build made before the late data was in, now that it is: what it no longer offers, or never
+  // did (a link's answer), needs a new pick.
+  const now = withLate(state);
+  if (now !== state) {
+    const answers = Object.keys({ ...state.early, ...state.values });
+    needsPick = [...needsPick, ...answers.filter((id) => now.values[id] == null)];
+    state = now;
+  }
   // Its copy being laid out out of sight (warm) is for the screen being replaced.
   dropWarm();
   uiMode = modeOf(state);
+  // Before the start the opening stays (a shared link may be waited for): only the switch follows.
+  if (!started) return void syncAdvanced();
   // A click's turn worked out ahead (the engine worker) comes with its view model and the rest of
   // its screen; anything else is worked out here.
   const ready = view?.state === state ? view : null;
@@ -1660,6 +1635,7 @@ function render() {
     ),
   );
   $('notes-box').hidden = !state.notes?.length;
+  syncTrouble();
 }
 function renderSide() {
   sideFrame = null;
@@ -1744,8 +1720,8 @@ function sayShown() {
 function stepReadouts() {
   readoutsTask = null;
   // The readouts after the figure read the late data (the say example's routes and their price
-  // history, the comparison's scores, the setups search): they wait for it (onLateLoaded).
-  if (readoutsAt > 1 && !lateIn()) return;
+  // history, the comparison's scores, the setups search): they wait for it (loadLate).
+  if (readoutsAt > 1 && !lateIn()) return void afterLate.add(resumeReadouts);
   READOUTS[readoutsAt++]();
   if (readoutsAt < READOUTS.length) readoutsTask = postTask(stepReadouts, 'background');
 }
@@ -2031,10 +2007,9 @@ for (const data of engineInbox.splice(0)) onEngine(data);
 // was understood without Jev. A new answer (tap, typed, or read here) clears them all.
 const troubles = new Map();
 function showError(message) {
-  lateNotice = false;
   troubles.clear();
   if (message) troubles.set('', message);
-  $('error').textContent = message;
+  syncTrouble();
   // The one-time voice notice goes with the next answer; the More menu keeps saying it. So does
   // the reader's status line.
   if (!message) $('voice-note').textContent = $('reader-note').textContent = '';
@@ -2052,13 +2027,29 @@ function showTrouble(kind, error, words = {}, inBand = false) {
   else {
     troubles.delete('');
     troubles.set(kind.split('_')[0], line);
-    $('error').textContent = [...troubles.values()].join(' ');
+    syncTrouble();
   }
   $('trouble-detail').textContent = phrases.say('trouble.detail', {
     kind,
     detail: String(error?.message ?? error ?? ''),
   });
   return line;
+}
+
+/**
+ * The trouble line: what failed, else what the build on screen does without while the late data is
+ * missing (noWait). Written only when it changes, so it is read out once.
+ */
+function syncTrouble() {
+  let text = [...troubles.values()].join(' ');
+  const answers = Object.keys({ ...state.early, ...state.values });
+  if (!text && noWait && !lateIn() && answers.length) {
+    const unread = answers.filter((id) => state.values[id] == null).map((id) => SLOT(id).label);
+    text =
+      'Some price and benchmark data did not load: missing figures are shown as unknown until it arrives.' +
+      (unread.length ? ` Not read from the link yet: ${unread.join(', ')}.` : '');
+  }
+  if ($('error').textContent !== text) $('error').textContent = text;
 }
 
 function showHeard(message) {
@@ -2220,29 +2211,10 @@ function sayMore(kind) {
 // caches made without it are emptied (the modules' onLateData) and the screen on view is drawn
 // again from it (its steps' ⓘ concepts, its options' own fields).
 const afterLate = new Set();
-let lateLoop = null;
-let lateFailed = false;
-let sharedFallback = false;
-let lateNotice = false;
-let pendingShared = null;
-let resolveFirstLate = null;
-const firstLate = new Promise((r) => {
-  resolveFirstLate = r;
-});
-// After startup finishes, turns run once late data is in, or in fallback after a late-data fetch
-// actually failed or a shared link already fell back past its bounded wait. A slow non-shared
-// visit whose late-data fetch is still in flight keeps waiting so it never resolves against
-// incomplete data.
-const canRunTurns = () => started && (lateIn() || lateFailed || sharedFallback);
-function showLateNotice() {
-  showError(SHARED_LATE_ERROR);
-  lateNotice = true;
-}
-function syncLateNotice() {
-  if (lateIn() || !Object.keys(state.values).length) {
-    if (lateNotice) showError('');
-  } else if (lateFailed || sharedFallback) showLateNotice();
-}
+// Its download failed, or a shared link waited long enough for it (openShared): turns are taken
+// without it, unknown figures said to be so, and each build is judged again once it is in (render).
+let noWait = false;
+const canTurn = () => started && (lateIn() || noWait);
 // Words typed or said before the page can read them (its settings and the late data are still
 // coming in, S-1): held, with "One moment…" on the band, and read in order once it can.
 const held = { inputs: [], reply: null };
@@ -2253,87 +2225,37 @@ function holdInput(raw, kind) {
   showReply(phrases.say('local.wait'));
 }
 function readHeld() {
-  if (!canRunTurns() || !held.inputs.length) return;
+  if (!held.inputs.length) return;
   showReply(held.reply ?? '');
   held.reply = null;
   for (const [raw, kind] of held.inputs.splice(0)) onFinal(raw, kind);
 }
-/** The turns, then the words, that waited for startup or the late data. */
+/** The turns, then the words, that waited, once they can be taken. */
 function runWaiting() {
-  if (!canRunTurns()) return;
+  if (!canTurn()) return;
   const waiting = [...afterLate];
   afterLate.clear();
   for (const fn of waiting) fn();
   readHeld();
 }
-function reconcileLate() {
-  if (!started || !lateIn()) return;
-  if (pendingShared && history.frames.length === 1 && history.at === 0 && turnNo === 0) {
-    const refreshed = openBuild(initialState(), pendingShared);
-    pendingShared = null;
-    if (refreshed) {
-      state = {
-        ...refreshed,
-        profile: state.profile,
-        muted: state.muted,
-        detailOverride: state.detailOverride,
-      };
-      history.frames[0] = { ...history.frames[0], state, reply: 'Opened a shared build.' };
-      showReply(SHARED_OPEN_REPLY);
-    }
-  }
-  syncLateNotice();
-  render();
-  resumeReadouts();
-  runWaiting();
-}
-function onLateLoaded(text) {
-  lateFailed = false;
-  sharedFallback = false;
-  resolveFirstLate?.();
-  engineWorker?.postMessage({ type: 'late', text });
-  optionCache = { state: null, lists: new Map() };
-  // Before the first screen (openShared): nothing to draw again, and no build to answer yet.
-  if (!started) return;
-  reconcileLate();
-}
+/** Fetches the late data until it is in; resolves once the first try is over. */
 function loadLate() {
-  if (lateIn()) return Promise.resolve();
-  return (lateLoop ??= (function retry() {
-    if (lateIn()) return Promise.resolve();
-    return globalThis.__vbLate.load().then(onLateLoaded, () => {
-      lateFailed = true;
-      resolveFirstLate?.();
-      if (started) runWaiting();
-      return new Promise((r) => setTimeout(r, 2000)).then(retry);
-    });
-  })());
-}
-/**
- * Used only by openShared(): waits at most `timeoutMs` for the first late-data attempt while
- * background retries continue via loadLate(). Resolves false on fetch failure or timeout without
- * unblocking slow non-shared visits whose late-data fetch is still in flight.
- */
-async function waitForLate(timeoutMs) {
-  if (lateIn()) return true;
-  // Attach loadLate's onLateLoaded handler before racing this attempt so tables and worker state
-  // are updated before the caller resumes on success.
-  loadLate();
-  const attempt = globalThis.__vbLate.load().then(
-    () => true,
+  return globalThis.__vbLate.load().then(
+    (text) => {
+      engineWorker?.postMessage({ type: 'late', text });
+      optionCache = { state: null, lists: new Map() };
+      render();
+      // A link that only this data shows to be damaged has not opened after all.
+      if (readLink() === null && !history.at) showReply('');
+      runWaiting();
+    },
     () => {
-      lateFailed = true;
-      resolveFirstLate?.();
-      return false;
+      noWait = true;
+      runWaiting();
+      // Offline for a moment: again shortly.
+      setTimeout(loadLate, 2000);
     },
   );
-  let timer;
-  const timedOut = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(false), timeoutMs);
-  });
-  const ok = await Promise.race([attempt, timedOut]);
-  clearTimeout(timer);
-  return ok && lateIn();
 }
 
 // ---------- turns ----------
@@ -2344,10 +2266,9 @@ async function waitForLate(timeoutMs) {
  * turn and mode; else it is looked up, or worked out here.
  */
 function commit(input, actions, jev, before = state, ahead = null) {
-  // Wait for startup and (on slow non-shared visits) for late data; once late data is in, has
-  // failed, or a shared link opened in fallback, turns apply immediately (unknown figures flagged).
-  if (!canRunTurns()) return void afterLate.add(() => commit(input, actions, jev));
-  pendingShared = null;
+  // Before the late data is in, a turn waits for it; nothing is worked out ahead until then, and
+  // turns that waited follow one another (each from the state the one before it left).
+  if (!canTurn()) return void afterLate.add(() => commit(input, actions, jev));
   flushClick();
   flushTurn();
   // The question the turn was taken at, kept before the new one is applied: spoken and typed turns
@@ -2374,9 +2295,11 @@ function commit(input, actions, jev, before = state, ahead = null) {
   if (ahead) view = { state: next, vm: ahead.vm, screen: ahead.screen };
   const replayOnly = events.length > 0 && events.every((e) => e.type === 'repeat');
   state = next;
-  // Dropped picks wait for a new one; start over clears them.
-  if (events.some((e) => e.type === 'reset')) needsPick = [];
-  syncLateNotice();
+  // Dropped picks wait for a new one; start over clears them, and a link still in the address.
+  if (events.some((e) => e.type === 'reset')) {
+    needsPick = [];
+    closeLink();
+  }
   needsPick = [
     ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
   ].filter((s) => state.values[s] == null);
@@ -2555,9 +2478,7 @@ function finishTurn(
 function onClick(action, fromRect) {
   flushClick();
   flushTurn();
-  const keepLate = lateNotice && !lateIn() && action !== 'reset';
   showError('');
-  if (keepLate) showLateNotice();
   const [verb, slot] = action.split(':');
   // "compare:hw:m5max": show that build beside yours; nothing is committed.
   if (verb === 'compare') return openCompare([`set:${action.slice(verb.length + 1)}`]);
@@ -2717,8 +2638,8 @@ function onPartial(raw) {
   if (heard.text.split(/\s+/).length >= 2) voice.stop(); // barge-in: the user is talking
   transcript.partial = heard.text;
   orb.setTranscript(transcript.committed, heard.text);
-  // Read once turns can run; the final words are held till then (onFinal, S-1).
-  if (!canRunTurns()) return;
+  // Read once the late data is in; the final words are held till then (onFinal, S-1).
+  if (!canTurn()) return;
   lexicalHints(heard.text);
   if (config.jev && heard.text.split(/\s+/).length >= 3) runPartial(heard.text);
 }
@@ -2737,7 +2658,7 @@ function onFinal(raw, kind) {
   transcript.partial = '';
   utterance += 1;
   if (!raw.trim()) return;
-  if (!canRunTurns()) return holdInput(raw, kind);
+  if (!canTurn()) return holdInput(raw, kind);
   const heard = hear(raw, kind);
   segmentSources = null;
   const input = {
@@ -3035,7 +2956,6 @@ $('type-form').addEventListener('submit', async (event) => {
   const text = input.value;
   input.value = '';
   showError('');
-  syncLateNotice();
   if (text.trim()) await recording.ready();
   onFinal(text, 'typed');
 });
@@ -3082,7 +3002,6 @@ function goTo(index) {
   state = { ...frame.state, profile: state.profile, muted: state.muted, hints: {} };
   needsPick = frame.needsPick ?? [];
   showNote(null);
-  syncLateNotice();
   render();
   showReply(frame.reply);
   orb.setTranscript(frame.said, '');
@@ -3342,12 +3261,14 @@ const shared = await openShared();
 // The first screen's view model in a task of its own: drawing the rail is the next one.
 view = { state, vm: viewModel(state) };
 await nextTask();
+started = true;
 render();
 pushFrame('', shared ? 'Opened a shared build.' : '');
-started = true;
-if (shared) showReply(lateIn() ? SHARED_OPEN_REPLY : SHARED_FALLBACK_REPLY);
-if (lateIn() && (pendingShared || lateNotice)) reconcileLate();
-else runWaiting();
+if (shared)
+  showReply(
+    'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.',
+  );
+runWaiting();
 // Jargon on screen (terms.js): a tap opens its plain explanation; "More about …" opens the full
 // Explain panel, the same as asking for it: focus goes to its heading, and back to the term when
 // it closes (rail.js explainFrom, S2).
@@ -3384,10 +3305,10 @@ later(
 requestAnimationFrame(() =>
   requestAnimationFrame(() =>
     setTimeout(async () => {
-      loadLate();
+      const late = loadLate();
       loadPartsLines();
       const modules = lateViews.map(([load]) => load());
-      if (!lateIn() && !sharedFallback && !lateFailed) await firstLate;
+      if (!noWait) await late;
       for (const [i, [, made]] of lateViews.entries()) {
         made(await modules[i]);
         await nextTask();
