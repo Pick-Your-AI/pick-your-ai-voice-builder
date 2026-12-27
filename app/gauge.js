@@ -874,7 +874,7 @@ export function createSpeedometer(host) {
     else say.push(`Speed unknown${r?.reason ? `: ${r.reason}` : ''}`);
     if (m?.usedGb != null && cap > 0) say.push(`memory ${memText.textContent} (estimate)`);
     if (r?.powerW != null) say.push(`about ${Math.round(r.powerW)} watts`);
-    if (usd) say.push(`${usd} electricity per hour`);
+    if (rate) say.push(`${rate} electricity per hour`);
     say.push(`minimum usable speed ${A.minUsableTps} tokens per second`);
     const text = `${label ? `${label}: ` : ''}${say.join(', ')}.`;
     if (state === 'ok') {
