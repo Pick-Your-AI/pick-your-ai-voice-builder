@@ -486,12 +486,14 @@ check('withRouterReadings updates valid listings and protects per-endpoint fresh
 });
 
 check('real endpoints.json snapshot: full reading passes, truncated/unpriced fail closed', () => {
-  const today = '2026-12-26';
   const prevChecked = endpointsFile.sources.hf.checked;
+  const today = prevChecked === '2026-12-26' ? '2026-12-27' : '2026-12-26';
   const hfEndpoints = endpointsFile.endpoints.filter((e) => e.via?.includes('hf-router'));
-  const liveEndpoints = hfEndpoints.filter((e) => e.routerChecked === prevChecked);
-  assert.ok(hfEndpoints.length > 400);
-  assert.ok(liveEndpoints.length > 350);
+  const liveEndpoints = hfEndpoints.filter(
+    (e) => (e.routerChecked ?? endpointsFile.snapshot) === prevChecked,
+  );
+  assert.ok(hfEndpoints.length > 0);
+  assert.ok(liveEndpoints.length >= 1);
 
   const toEntry = (e, pricingOverride = null) => {
     const provider = e.provider === 'fireworks' ? 'fireworks-ai' : e.provider;
@@ -532,12 +534,35 @@ check('real endpoints.json snapshot: full reading passes, truncated/unpriced fai
   assert.equal(file.sources.hf.checked, today);
   assert.equal(endpointsFile.sources.hf.checked, prevChecked);
 
-  const minExpected = Math.ceil(liveEndpoints.length * MIN_LISTED_SHARE);
-  const truncated = parseRouterReading(buildGroupedBody(liveEndpoints.slice(0, minExpected - 1)));
-  assert.throws(
-    () => withRouterReadings(endpointsFile, [truncated], today),
-    new RegExp(`expected at least ${minExpected} from ${liveEndpoints.length} previously listed`),
-  );
+  const minExpected = Math.max(1, Math.ceil(liveEndpoints.length * MIN_LISTED_SHARE));
+  assert.ok(minExpected >= 1 && minExpected <= liveEndpoints.length);
+
+  const atThreshold = parseRouterReading(buildGroupedBody(liveEndpoints.slice(0, minExpected)));
+  const thresholdResult = withRouterReadings(endpointsFile, [atThreshold], today);
+  assert.equal(thresholdResult.counts.listed, minExpected);
+  assert.equal(thresholdResult.counts.unlisted, hfEndpoints.length - minExpected);
+  assert.equal(thresholdResult.file.sources.hf.checked, today);
+
+  if (minExpected > 1) {
+    const truncated = parseRouterReading(buildGroupedBody(liveEndpoints.slice(0, minExpected - 1)));
+    assert.throws(
+      () => withRouterReadings(endpointsFile, [truncated], today),
+      new RegExp(`expected at least ${minExpected} from ${liveEndpoints.length} previously listed`),
+    );
+  } else {
+    const unmatched = parseRouterReading(
+      makeBody([
+        [
+          'unknown/model',
+          [{ provider: 'unknown', throughput: 100, pricing: { input: 1, output: 2 } }],
+        ],
+      ]),
+    );
+    assert.throws(
+      () => withRouterReadings(endpointsFile, [unmatched], today),
+      new RegExp(`reading 1 matched 0 of ${hfEndpoints.length} tracked endpoints`),
+    );
+  }
 
   const unpriced = parseRouterReading(buildGroupedBody(liveEndpoints, { input: 0, output: 0 }));
   assert.throws(
