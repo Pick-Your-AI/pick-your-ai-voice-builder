@@ -55,9 +55,9 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `build snapshot` (alt: `AI build snapshot`)
 - **Upper class:** `upper.Configuration`
-- **Definition:** Immutable, revisioned configuration object (`BuildSnapshot`) holding typed `selections`, explicit `links`, `objectives`, and `locks` pinning catalog, ruleset, dependency graph, and pricebook revisions; every mutation increments `revision` and invalidates prior evaluations.
+- **Definition:** An immutable `BuildSnapshot` revision with typed `selections`, explicit `links`, and `objectives`. Its `locks` pin a catalog snapshot (`catalog_snapshot_id`), a ruleset (`ruleset_id` and `ruleset_version`), and a dependency graph (`dependency_graph_id` and `dependency_graph_revision`). The `pricebook_id` lock is optional. An update increments `revision` and invalidates related evaluations and quotes.
 - **Datatype:** `object`
-- **Cite:** `contracts/v1/README.md:13,50`, `contracts/v1/schemas/build.schema.json`
+- **Cite:** `contracts/v1/schemas/build.schema.json`, `contracts/v1/README.md:13,23`
 - **Not to confuse with:** `term.voice_builder.selection`
 
 ### `term.voice_builder.selection`
@@ -81,17 +81,17 @@ Terms below are grounded in `contracts/v1/`, `docs/`, `worker/`, and `app/`. Can
 
 - **Label:** `rule outcome` (alt: `compatibility outcome`)
 - **Upper class:** `upper.Status`
-- **Definition:** Closed four-value compatibility evaluation result (`pass`, `fail`, `unknown`, `skipped`) produced per rule by `core-ruleset.json` evaluators (`app/canonical.js`); missing or uncalibrated facts evaluate to `unknown` and are never treated as `pass`.
+- **Definition:** A per-rule `outcome` in `EvaluationReport.findings`. A false `applies_when` yields `skipped`. If applicability or the assertion of an applicable rule is unresolved, the outcome is `unknown`. A true or false assertion for an applicable rule yields `pass` or `fail`, respectively. The overall report `result` uses `valid`, `invalid`, or `indeterminate`.
 - **Datatype:** `enum`
-- **Cite:** `contracts/v1/README.md:28,137`, `contracts/v1/ADOPTION.md:22`, `app/canonical.js:49-53`
+- **Cite:** `contracts/v1/schemas/evaluation-report.schema.json`, `contracts/v1/docs/DEPENDENCIES.md:60`, `app/canonical.js:43-53`
 
 ### `term.voice_builder.resource_estimate`
 
 - **Label:** `resource estimate` (alt: `capacity estimate`)
 - **Upper class:** `upper.Measurement`
-- **Definition:** Version-pinned capacity or placement output (`ResourceEstimate`) recording `estimator_id`, `confidence` (`verified`, `calibrated`, `estimated`, `unverified`), metric value with explicit unit, and disclosed `assumptions`.
+- **Definition:** A `ResourceEstimate` groups compute and model-capacity estimates for a specific `build_id` and `build_revision`. Each entry in `estimates` records its `metric`, `value`, and `unit`, the associated `selection_ids`, `estimator_id` and `estimator_version`, and `assumptions`. Each entry's `confidence` is `verified`, `calibrated`, `estimated`, or `unverified`.
 - **Datatype:** `object`
-- **Cite:** `docs/DATA_SOURCES.md:86`, `docs/CONTRACT_PROPOSAL_DRAFT.md:11`, `contracts/v1/schemas/resource-estimate.schema.json`
+- **Cite:** `contracts/v1/schemas/resource-estimate.schema.json`, `contracts/v1/README.md:29`
 - **Not to confuse with:** `term.voice_builder.rule_outcome`
 
 ### `term.voice_builder.ui_route`
