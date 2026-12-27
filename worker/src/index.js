@@ -40,6 +40,10 @@ function isSameOrigin(request, env) {
   return allowed.has(origin.replace(/\/+$/, ''));
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 async function readBoundedJson(request, limit = MAX_BODY_BYTES) {
   const declaredLength = Number(request.headers.get('content-length') || 0);
   if (declaredLength > limit) {
@@ -65,11 +69,16 @@ async function readBoundedJson(request, limit = MAX_BODY_BYTES) {
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  let parsed;
   try {
-    return JSON.parse(new TextDecoder().decode(merged));
+    parsed = JSON.parse(new TextDecoder().decode(merged));
   } catch {
     throw Object.assign(new Error('Request body is not valid JSON'), { status: 400 });
   }
+  if (!isPlainObject(parsed)) {
+    throw Object.assign(new Error('Request body must be a JSON object'), { status: 400 });
+  }
+  return parsed;
 }
 
 async function gzipString(text) {
@@ -106,8 +115,11 @@ async function decide(request, env, fetchImpl) {
   if (!apiKey)
     return json({ error: 'Jev interpretation is not configured on this deployment' }, 503);
   const { state, questions } = await readBoundedJson(request);
-  if (state === undefined || !questions || typeof questions !== 'object') {
-    throw Object.assign(new Error('Expected { state, questions }'), { status: 400 });
+  if (state === undefined || !isPlainObject(questions) || Object.keys(questions).length === 0) {
+    throw Object.assign(
+      new Error('Expected { state, questions } with a non-empty questions object'),
+      { status: 400 },
+    );
   }
   const jevModel = env.JEV_MODEL || DEFAULT_JEV_MODEL;
   const payload = await gzipString(JSON.stringify({ model: jevModel, state, questions }));
