@@ -77,6 +77,13 @@ const DEFAULT_KV = new Set([
 ]);
 const HW = new Map(catalog.hardware.map((h) => [h.id, h]));
 const ENGINES = new Map(catalog.engines.map((e) => [e.id, e]));
+const dateKey = (d) => (typeof d === 'string' ? d.trim() : '');
+function compareRank(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
 
 /**
  * The measured row that best matches a build, or null. Same machine (and GPU count), model,
@@ -86,7 +93,8 @@ const ENGINES = new Map(catalog.engines.map((e) => [e.id, e]));
  * the same file format, the depth is one bucket away, or the row's own machine is a sibling of
  * the catalog's (`rig`: the measured configuration, e.g. more GPU cores and memory) (`differs`
  * names what differs: version, engine, split, depth, machine). Among candidates the closest wins
- * (quant, then engine, then depth), then the newest. `dated`: the source gives a date.
+ * (quant, then engine, then split, then depth, then exact machine over a sibling `rig`), then the
+ * newest dated row (dated ahead of undated). `dated`: the source gives a date.
  */
 export function measuredFor({
   hwId,
@@ -116,18 +124,20 @@ export function measuredFor({
     if (!nearQuant) continue;
     const sameEngine = !engineId || r.e === engineId;
     const depth = Math.abs(r.b - bucket);
-    if (depth > 1) continue;
+    if (!(depth <= 1)) continue;
     // Several GPUs: the speed depends on how the model is split. A row whose split the source
     // did not record (`sp` absent) cannot show it is the displayed one: near at best.
     const sameSplit = gpus <= 1 || (split != null && r.sp === split);
     // Different only when both are known; an unrecorded split is a gap, not a mismatch.
     const splitKnownDifferent = !sameSplit && split != null && r.sp != null;
-    const score = (sameQuant ? 0 : 4) + (sameEngine ? 0 : 2) + (sameSplit ? 0 : 1) + depth;
-    if (!best || score < best.score || (score === best.score && String(r.d) > String(best.row.d)))
-      best = { row: r, score, sameQuant, sameEngine, sameSplit, splitKnownDifferent, depth };
+    const rank = [sameQuant ? 0 : 1, sameEngine ? 0 : 1, sameSplit ? 0 : 1, depth, r.rig ? 1 : 0];
+    const cmp = best ? compareRank(rank, best.rank) : -1;
+    if (cmp < 0 || (cmp === 0 && dateKey(r.d) > dateKey(best.row.d)))
+      best = { row: r, rank, sameQuant, sameEngine, sameSplit, splitKnownDifferent, depth };
   }
   if (!best) return null;
   const { row: r } = best;
+  const date = dateKey(r.d) || null;
   const differs = [
     ...(best.sameQuant ? [] : ['version']),
     ...(best.sameEngine ? [] : ['engine']),
@@ -151,8 +161,8 @@ export function measuredFor({
     engineName: (r.e && ENGINES.get(r.e)?.name) || r.el || null,
     engineLabel: r.el ?? null,
     kvTokens: r.t,
-    date: r.d ?? null,
-    dated: r.d != null,
+    date,
+    dated: date != null,
     sourceId: r.src,
     sourceName: sourceNameOf(r, source),
     licence: source?.licence ?? null,

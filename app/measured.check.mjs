@@ -126,6 +126,242 @@ check(
   },
 );
 
+check('ranking: dated benchmarks beat undated rows on live measured.json', () => {
+  const gguf = (mId, q) =>
+    model(mId).artifacts.find((a) => a.q === q && (a.format ?? 'gguf') === 'gguf');
+  const strixGpt = measuredFor({
+    hwId: 'strixhalo',
+    modelId: 'gptoss20',
+    artifact: gguf('gptoss20', 'MXFP4'),
+    engineId: 'llamacpp',
+    kvTokens: 4096,
+  });
+  assert.equal(strixGpt.tps, 73.2);
+  assert.equal(strixGpt.date, '2026-02-14');
+  assert.equal(strixGpt.dated, true);
+  assert.deepEqual(strixGpt.differs, ['depth']);
+
+  const strixGemma = measuredFor({
+    hwId: 'strixhalo',
+    modelId: 'gemma26',
+    artifact: gguf('gemma26', 'QAT Q4_0'),
+    engineId: 'llamacpp',
+    kvTokens: 4096,
+  });
+  assert.equal(strixGemma.tps, 54.2);
+  assert.equal(strixGemma.date, '2026-07-02');
+  assert.equal(strixGemma.dated, true);
+
+  const rtx4090Gpt = measuredFor({
+    hwId: 'desktop4090',
+    modelId: 'gptoss20',
+    artifact: gguf('gptoss20', 'MXFP4'),
+    engineId: 'llamacpp',
+    kvTokens: 4096,
+  });
+  assert.equal(rtx4090Gpt.tps, 249.2);
+  assert.equal(rtx4090Gpt.date, '2026-02-13');
+  assert.equal(rtx4090Gpt.dated, true);
+});
+
+check(
+  'ranking: exact catalog machine beats sibling rig, and tuple priority has no weight overflow',
+  () => {
+    const q27 = model('q27');
+    const art = q27.artifacts.find((a) => a.q === 'UD-Q4_K_M' && (a.format ?? 'gguf') === 'gguf');
+    const origLen = MEASURED.rows.length;
+    const withRows = (rows, fn) => {
+      try {
+        MEASURED.rows.push(...rows);
+        fn();
+      } finally {
+        MEASURED.rows.length = origLen;
+      }
+    };
+    const base = {
+      h: 'pro6000',
+      m: 'q27',
+      f: 'gguf',
+      g: 1,
+      s: 1,
+      q: 'UD-Q4_K_M',
+      qm: 'exact',
+      e: 'llamacpp',
+      b: 0,
+      t: 512,
+      src: 'rigbase',
+    };
+
+    // Exact catalog machine beats a newer sibling `rig` regardless of row order, even if undated.
+    const exactRow = { ...base, tps: 90.0, d: '2026-09-22', u: 'https://example.com/exact' };
+    const exactUndatedRow = { ...base, tps: 88.0, u: 'https://example.com/exact-undated' };
+    const siblingRow = {
+      ...base,
+      tps: 72.2,
+      d: '2026-10-16',
+      rig: 'Max-Q edition, 300 W power limit',
+      u: 'https://example.com/maxq',
+    };
+    for (const [candidate, expectedTps] of [
+      [exactRow, 90.0],
+      [exactUndatedRow, 88.0],
+    ]) {
+      for (const pair of [
+        [candidate, siblingRow],
+        [siblingRow, candidate],
+      ]) {
+        withRows(pair, () => {
+          const hit = measuredFor({
+            hwId: 'pro6000',
+            modelId: 'q27',
+            artifact: art,
+            engineId: 'llamacpp',
+            kvTokens: 512,
+          });
+          assert.equal(hit.match, 'exact');
+          assert.deepEqual(hit.differs, []);
+          assert.equal(hit.tps, expectedTps);
+          assert.equal(hit.machineLabel, null);
+        });
+      }
+    }
+
+    // Dated beats null/undefined/blank undated rows regardless of row order; newer ISO date beats older.
+    const datedRow = { ...base, s: 99, tps: 81.5, d: '2026-02-14', u: 'https://example.com/dated' };
+    const newerRow = { ...base, s: 99, tps: 84.0, d: '2026-07-02', u: 'https://example.com/newer' };
+    for (const undated of [
+      { ...base, s: 99, tps: 79.0, u: 'https://example.com/undef' },
+      { ...base, s: 99, tps: 79.0, d: null, u: 'https://example.com/null' },
+      { ...base, s: 99, tps: 79.0, d: '   ', u: 'https://example.com/blank' },
+    ]) {
+      for (const pair of [
+        [datedRow, undated],
+        [undated, datedRow],
+      ]) {
+        withRows(pair, () => {
+          const hit = measuredFor({
+            hwId: 'pro6000',
+            modelId: 'q27',
+            artifact: art,
+            engineId: 'llamacpp',
+            kvTokens: 512,
+            sessions: 99,
+          });
+          assert.equal(hit.tps, 81.5);
+          assert.equal(hit.date, '2026-02-14');
+          assert.equal(hit.dated, true);
+        });
+      }
+    }
+    for (const pair of [
+      [datedRow, newerRow],
+      [newerRow, datedRow],
+    ]) {
+      withRows(pair, () => {
+        const hit = measuredFor({
+          hwId: 'pro6000',
+          modelId: 'q27',
+          artifact: art,
+          engineId: 'llamacpp',
+          kvTokens: 512,
+          sessions: 99,
+        });
+        assert.equal(hit.tps, 84.0);
+        assert.equal(hit.date, '2026-07-02');
+      });
+    }
+
+    // Strict lexicographical priority: sameEngine beats sameSplit+depth, and sameSplit beats depth.
+    const sameEngineNearSplitDepth = {
+      ...base,
+      g: 2,
+      s: 99,
+      e: 'llamacpp',
+      sp: 'row',
+      b: 1,
+      t: 4096,
+      tps: 110.0,
+      d: '2026-02-01',
+      u: 'https://example.com/same-engine',
+    };
+    const otherEngineExactSplitDepth = {
+      ...base,
+      g: 2,
+      s: 99,
+      e: 'ollama',
+      sp: 'layer',
+      b: 0,
+      t: 512,
+      tps: 120.0,
+      d: '2026-11-01',
+      u: 'https://example.com/other-engine',
+    };
+    for (const pair of [
+      [sameEngineNearSplitDepth, otherEngineExactSplitDepth],
+      [otherEngineExactSplitDepth, sameEngineNearSplitDepth],
+    ]) {
+      withRows(pair, () => {
+        const hit = measuredFor({
+          hwId: 'pro6000',
+          gpus: 2,
+          modelId: 'q27',
+          artifact: art,
+          engineId: 'llamacpp',
+          kvTokens: 512,
+          sessions: 99,
+          split: 'layer',
+        });
+        assert.equal(hit.tps, 110.0);
+        assert.deepEqual(hit.differs, ['split', 'depth']);
+      });
+    }
+
+    const sameSplitNearDepth = {
+      ...base,
+      g: 2,
+      s: 99,
+      e: 'llamacpp',
+      sp: 'layer',
+      b: 1,
+      t: 4096,
+      tps: 115.0,
+      d: '2026-02-01',
+      u: 'https://example.com/same-split',
+    };
+    const otherSplitExactDepth = {
+      ...base,
+      g: 2,
+      s: 99,
+      e: 'llamacpp',
+      sp: 'row',
+      b: 0,
+      t: 512,
+      tps: 125.0,
+      d: '2026-11-01',
+      u: 'https://example.com/other-split',
+    };
+    for (const pair of [
+      [sameSplitNearDepth, otherSplitExactDepth],
+      [otherSplitExactDepth, sameSplitNearDepth],
+    ]) {
+      withRows(pair, () => {
+        const hit = measuredFor({
+          hwId: 'pro6000',
+          gpus: 2,
+          modelId: 'q27',
+          artifact: art,
+          engineId: 'llamacpp',
+          kvTokens: 512,
+          sessions: 99,
+          split: 'layer',
+        });
+        assert.equal(hit.tps, 115.0);
+        assert.deepEqual(hit.differs, ['depth']);
+      });
+    }
+  },
+);
+
 check('engine default slots from the docs cap the aggregate (llama-server 4, Ollama 1)', () => {
   const m = model('q27');
   const a = artifact(m, 'UD-Q4_K_M');
