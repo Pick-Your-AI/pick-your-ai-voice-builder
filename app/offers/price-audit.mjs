@@ -8,10 +8,22 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const WORKSPACE =
-  'month per user, annual commitment (the page: "Save 16% with 1 year commitment"); "Get up to 50% off your first 3 months of Google Workspace. Offer valid for a limited time. Discount applied at checkout." The plan card: "50% off for 3 months". Footnote: "Offer available to new Google Workspace customers only. This introductory price is only available for the first 20 users added, for 12 months." The offer varies by visit (review r11 rendered "up to 30% off … $4.90" for Starter the same day), so it is said as "up to". Flexible (monthly) price not on the static page.';
-// workspace.google.com/pricing?hl=en fetched 2026-12-09 (curl, and rendered in headless Chrome).
-const WORKSPACE_CHECKED = '2026-12-09';
+// https://workspace.google.com/pricing (US, annual selected). The cards give the shorter
+// duration and the offer footnote limits who qualifies. Both limits apply to the estimate.
+const workspace = (value) => ({
+  checked: '2026-12-25',
+  billed: 'monthly',
+  note: 'Per user per month with a one-year commitment, billed monthly. Flexible pricing not captured.',
+  promo: {
+    value,
+    term: 'first 3 months',
+    upTo: true,
+    percentOff: 50,
+    maxSeats: 20,
+    newCustomersOnly: true,
+    note: 'The cards show up to 50% off for 3 months. The footnote says 12 months and limits the offer to the first 20 users of new Workspace customers. Offers vary by visit. Check the final price at signup.',
+  },
+});
 
 export const PRICE_AUDIT = {
   checked: '2026-12-07',
@@ -27,24 +39,10 @@ export const PRICE_AUDIT = {
     'claude-team-standard': {},
     'claude-team-premium': {},
     'claude-enterprise': {},
-    // workspace.google.com/pricing (Annual toggle on): Starter $7, Standard $14, Plus $22 per
-    // user/month; "Get up to 50% off your first 3 months … Offer valid for a limited time"; each
-    // card "50% off for 3 months": $3.50, $7, $11. Said "up to" with its check date (D2).
-    'workspace-business-starter': {
-      checked: WORKSPACE_CHECKED,
-      promo: { value: 3.5, term: 'first 3 months', upTo: true, percentOff: 50 },
-      note: WORKSPACE,
-    },
-    'workspace-business-standard': {
-      checked: WORKSPACE_CHECKED,
-      promo: { value: 7, term: 'first 3 months', upTo: true, percentOff: 50 },
-      note: WORKSPACE,
-    },
-    'workspace-business-plus': {
-      checked: WORKSPACE_CHECKED,
-      promo: { value: 11, term: 'first 3 months', upTo: true, percentOff: 50 },
-      note: WORKSPACE,
-    },
+    // Monthly list prices per user: Starter $7, Standard $14, Plus $22.
+    'workspace-business-starter': workspace(3.5),
+    'workspace-business-standard': workspace(7),
+    'workspace-business-plus': workspace(11),
     // microsoft.com/en-us/copilot/pricing/business: "Originally starting from $21.00 now starting
     // from $18.00 … user/month, paid yearly"; "$25.20 user/month Monthly subscription"; footnote:
     // "This discount offer is available between July 1, 2026, and December 31, 2026 … promotional
@@ -87,6 +85,7 @@ export function applyPriceAudit(plans, audit = PRICE_AUDIT) {
     // Only what the audited page states takes the audit date; the page's own old words go.
     const onPage = (x) => ({
       ...x,
+      ...(fix.billed && x.kind === 'annual' ? { billed: fix.billed } : {}),
       source: moved(x.source),
       ...(x.source === old ? { checked } : {}),
       ...(fix.note && x.note === p.price?.note ? { note: fix.note } : {}),
@@ -105,6 +104,8 @@ export function applyPriceAudit(plans, audit = PRICE_AUDIT) {
         until: fix.promo.until ?? null,
         term: fix.promo.term,
         ...(fix.promo.upTo ? { upTo: true, percentOff: fix.promo.percentOff ?? null } : {}),
+        ...(fix.promo.maxSeats != null ? { maxSeats: fix.promo.maxSeats } : {}),
+        ...(fix.promo.newCustomersOnly ? { newCustomersOnly: true } : {}),
         source,
         checked,
         status: 'sourced',

@@ -42,7 +42,8 @@ import { chunksOf, spokenLine, voiceOfText } from './speech.js';
 import { createRail } from './rail.js';
 import { createOrb } from './orb.js';
 import { installTips, paintIcons, setIcon } from './icons.js';
-import { createMic, createPushToTalk, postJson } from './lifecycle.js';
+import { createDayRefresh, createMic, createPushToTalk, postJson } from './lifecycle.js';
+import { quoteDay } from './offers.js';
 import { createLivePrices } from './live-prices.js';
 import { lateIn } from './late-data.js';
 import { installTerms } from './terms.js';
@@ -373,11 +374,25 @@ let sideFrame = null;
 let readoutsTask = null;
 let readoutsAt = 0; // the next of READOUTS to draw (renderSide starts them again)
 let modePending = false; // a voice state the band shows with the reply (renderSide)
-let optionCache = { state: null, lists: new Map() };
+let optionCache = { state: null, day: null, lists: new Map() };
+const dayRefresh = createDayRefresh({
+  dayOf: quoteDay,
+  onRollover: () => {
+    optionCache = { state: null, day: null, lists: new Map() };
+    view = null;
+    spec = null;
+    if (started) render();
+  },
+});
+document.addEventListener('visibilitychange', () =>
+  dayRefresh.visibilityChange(document.visibilityState),
+);
 // An option's own fields (speed, fit, measured run) for the rail's per-row badges and the details
 // popovers: each step's options listed once per state, as the rail asks for every row.
 function optionItemOf(slotId, value) {
-  if (optionCache.state !== state) optionCache = { state, lists: new Map() };
+  const day = quoteDay();
+  if (optionCache.state !== state || optionCache.day !== day)
+    optionCache = { state, day, lists: new Map() };
   let list = optionCache.lists.get(slotId);
   if (!list) {
     const slot = SLOT(slotId);
@@ -602,6 +617,7 @@ const offerChart = later(
 // The view replaces the page: the capacity map and the overview close as it opens. `candidate`:
 // a shortlist option's key ("cmpc:<key>"); otherwise click actions that make a variant build.
 function openCompare(actions, candidate = null) {
+  dayRefresh.check();
   showMap(false);
   lab.close();
   syncMapToggle();
@@ -1550,6 +1566,7 @@ function railCharts(st, v, sc) {
 function render() {
   // Its copy being laid out out of sight (warm) is for the screen being replaced.
   dropWarm();
+  dayRefresh.mark();
   uiMode = modeOf(state);
   // A click's turn worked out ahead (the engine worker) comes with its view model and the rest of
   // its screen; anything else is worked out here.
@@ -1768,10 +1785,12 @@ function speculate() {
   };
   add(OPTION_TILE, SPEC_MAX);
   add(ROUTE_BUTTON, ROUTES_MAX);
-  const same = spec?.state === state && spec.turn === turn && spec.mode === uiMode;
+  const day = quoteDay();
+  const same =
+    spec?.state === state && spec.turn === turn && spec.mode === uiMode && spec.day === day;
   if (same && queue.join('\n') === spec.queue.join('\n')) return;
   if (same) spec.queue = queue;
-  else spec = { id: ++specId, state, turn, mode: uiMode, queue, done: new Map() };
+  else spec = { id: ++specId, state, turn, mode: uiMode, day, queue, done: new Map() };
   postScreen();
 }
 /** The option under the pointer or in focus is worked out next. */
@@ -1815,7 +1834,8 @@ function onSpeculated({ id, action, result, more }) {
 function speculated(input, actions) {
   const s = spec;
   if (input.kind !== 'click' || !s) return null;
-  if (s.state !== state || s.turn !== turnNo + 1 || s.mode !== uiMode) return null;
+  if (s.state !== state || s.turn !== turnNo + 1 || s.mode !== uiMode || s.day !== quoteDay())
+    return null;
   const ahead = readAhead(s.done.get(input.action));
   return ahead && JSON.stringify(ahead.actions) === JSON.stringify(actions) ? ahead : null;
 }
@@ -1829,7 +1849,8 @@ let clickWait = null;
  */
 function clickAhead(input) {
   const s = spec;
-  if (!s || s.state !== state || s.turn !== turnNo + 1 || s.mode !== uiMode) return null;
+  if (!s || s.state !== state || s.turn !== turnNo + 1 || s.mode !== uiMode || s.day !== quoteDay())
+    return null;
   if (s.done.has(input.action)) return readAhead(s.done.get(input.action));
   if (!engineReady) return null;
   clickWait = {
@@ -2176,7 +2197,7 @@ function loadLate() {
   return globalThis.__vbLate.load().then(
     (text) => {
       engineWorker?.postMessage({ type: 'late', text });
-      optionCache = { state: null, lists: new Map() };
+      optionCache = { state: null, day: null, lists: new Map() };
       render();
       const waiting = [...afterLate];
       afterLate.clear();

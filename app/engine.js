@@ -2642,12 +2642,15 @@ function replyOf(prev, next, events, heard = true) {
   const repicks = events.filter((e) => e.type === 'repick');
   const repicked = new Set(repicks.map((e) => e.slot));
   const spoke = new Set(repicks.map((e) => e.for));
+  const open = frontier(c);
   // Every pick is acknowledged (N-1): an answer that stands for a value of its own step ("not
   // sure": 32 GB assumed) by its note, below; a step is moot only when another answer of the
   // same turn made it so, never the one picked alone (a context size that reopens the version).
+  // A chosen option (ack: false) still acknowledges itself when a follow-up question stays open
+  // instead of completing the plan.
   const sets = [...lastSet.values()].filter((e) => {
     const keep =
-      SLOT(e.slot).ack &&
+      (SLOT(e.slot).ack || (e.slot === c.chosenSlot && open.length > 0)) &&
       !repicks.some((r) => r.for === e.slot) &&
       !repicked.has(e.slot) &&
       !(e.cause && SLOT(e.cause).ack && lastSet.has(e.cause)) &&
@@ -2834,7 +2837,6 @@ function replyOf(prev, next, events, heard = true) {
   const focus = events.find((e) => e.type === 'focus');
   const offtopic = events.find((e) => e.type === 'offtopic');
   const clarify = events.find((e) => e.type === 'clarify');
-  const open = frontier(c);
   const ask = () => (open.length ? askOf(open[0], c) : '');
   const question = ask();
   // A card a concept opened ("Why llama.cpp?") is said by the explanation, not read out again.

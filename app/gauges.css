@@ -1303,9 +1303,10 @@
   right: 100%;
   margin: 0 6px 0 0;
 }
-/* What the price comes to over time: a day, a month, a year of use, in a ladder. */
+/* What the price comes to over time: a day, a month, a year of use, in a ladder. A step goes to the
+   next line whole; one longer than the card (a promotion's year) wraps inside it. */
 .spd-ladder-n {
-  white-space: nowrap;
+  white-space: normal;
 }
 /* The source's site, then the date it was checked under it: neither breaks inside. */
 .spd-card-date {

@@ -6,11 +6,14 @@
 // quote (D-5); the spoken cost keeps the caveat the screen shows (D-6); simple mode's model size
 // carries no unexplained lookup-table note (S-11).
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import catalog from './catalog.json' with { type: 'json' };
-import { applyTurn, initialState } from './engine.js';
+import plansFile from './offers/plans.json' with { type: 'json' };
+import { applyTurn, initialState, narrate, parseAction, viewModel } from './engine.js';
 import { makeContext, phrases, SLOT } from './domain.js';
-import { purchaseText } from './candidate-view.js';
+import { costText, purchaseText, upfrontText } from './candidate-view.js';
 import { routeCost } from './route-gauge.js';
+import { faultsOf } from './speech.js';
 
 const A = catalog.assumptions;
 let failed = 0;
@@ -158,9 +161,182 @@ check(
     const year = routeCost(c.candidate).ladder.at(-1);
     assert.match(year.per, /^a year, (billed yearly|at the monthly rate)/);
     // Every paid plan's year says which billing it is.
-    for (const p of ['chatgpt-business', 'm365-copilot-business', 'workspace-business-starter']) {
+    for (const p of ['chatgpt-business', 'm365-copilot-business']) {
       const y = teamPlan(p).candidate?.monthlyCost?.year;
       if (y) assert.match(y.label, /billed yearly|at the monthly rate/, p);
+    }
+  },
+);
+
+check('Workspace: click flow asks subscription status and card, gauge and Compare agree', () => {
+  const hostedPlan = 'workspace-business-starter';
+  const plan = plansFile.plans.find((p) => p.id === hostedPlan);
+  // Exercise the active offer even after the snapshot ages out.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(plan.priceAudit.checked) });
+  try {
+    let turn = 0;
+    const tap = (s, action, checkVoice = false) => {
+      turn += 1;
+      const out = applyTurn(s, parseAction(s, action));
+      if (checkVoice) {
+        for (const t of [turn, turn + 1]) {
+          const { voice } = narrate(s, out.state, out.events, { turn: t });
+          assert.deepEqual(faultsOf(voice), [], `${action} (turn ${t}): voice rules`);
+        }
+      }
+      return out.state;
+    };
+    // Click flow reaches the team shortlist, then picks Google Workspace Business Starter for 50 seats.
+    let s = initialState();
+    for (const a of [
+      'set:forTeam:true',
+      'set:org:team',
+      'set:route:assistant_app',
+      'set:seats:50',
+      'set:dataClass:none',
+      'set:requirements:none',
+      'close',
+    ])
+      s = tap(s, a);
+    assert.equal(viewModel(s).displayed[0], 'hostedPlan');
+    s = tap(s, `set:hostedPlan:${hostedPlan}`, true);
+    // The click flow asks whether the team already has Workspace (no tier name needed).
+    const askedVm = viewModel(s);
+    assert.equal(askedVm.displayed[0], 'workspaceCustomer');
+    assert.equal(askedVm.complete, false);
+    const actions = askedVm.sections.flatMap((sec) => (sec.items ?? []).map((i) => i.action));
+    assert.ok(actions.includes('set:workspaceCustomer:existing'));
+    assert.ok(actions.includes('set:workspaceCustomer:new'));
+    assert.ok(actions.includes('set:workspaceCustomer:unknown'));
+
+    // Before answering (unknown), list pricing ($4,200) shows with a conditional offer.
+    const unknown = makeContext(s.values);
+    assert.equal(routeCost(unknown.candidate).ladder.at(-1).amount, 4200);
+    assert.ok(
+      unknown.shortlistInfo.seatsLine.includes(
+        '50 × $7 a seat a month = $350 a month, $4,200 a year',
+      ),
+    );
+    assert.ok(
+      unknown.shortlistInfo.seatsLine.includes(
+        'New Google Workspace customers: from $280 a month (20 × $3.50 + 30 × $7)',
+      ),
+    );
+    assert.ok(unknown.shortlistInfo.seatsLine.includes('first year from $3,990'));
+    const unknownCost = costText(unknown.candidate.monthlyCost);
+    assert.equal(unknownCost.main, '$350');
+    assert.equal(unknownCost.offer.conditional, true);
+    assert.equal(unknownCost.offer.intro, 'from $280/month');
+    assert.equal(unknownCost.offer.firstYear, 'from $3,990');
+    assert.equal(upfrontText(unknown.candidate.upfront).none, true);
+
+    // Answering "existing" (no tier name) completes with $4,200 list pricing and no promo.
+    const existingState = tap(s, 'set:workspaceCustomer:existing', true);
+    assert.equal(viewModel(existingState).complete, true);
+    const existing = makeContext(existingState.values);
+    assert.equal(routeCost(existing.candidate).ladder.at(-1).amount, 4200);
+    assert.ok(existing.shortlistInfo.seatsLine.includes('50 × $7'));
+    assert.doesNotMatch(existing.shortlistInfo.seatsLine, /\$280|\$3,990/);
+    assert.equal(costText(existing.candidate.monthlyCost).offer, undefined);
+    assert.equal(
+      costText(existing.candidate.monthlyCost).billing,
+      '$7/seat/month billed monthly on a one-year commitment',
+    );
+
+    // Answering "new" applies the capped 20-seat 3-month offer across plan card, gauge and Compare.
+    const newState = tap(s, 'set:workspaceCustomer:new', true);
+    assert.equal(viewModel(newState).complete, true);
+    const confirmed = makeContext(newState.values);
+    assert.equal(confirmed.candidate.id, hostedPlan);
+    const year = routeCost(confirmed.candidate).ladder.at(-1);
+    assert.equal(year.amount, 3990);
+    assert.match(year.per, /billed monthly on a one-year commitment.*first 20 seats/);
+    assert.match(
+      confirmed.shortlistInfo.seatsLine,
+      /50 seats billed monthly on a one-year commitment/,
+    );
+    assert.ok(
+      confirmed.shortlistInfo.seatsLine.includes('from $280 a month (20 × $3.50 + 30 × $7)'),
+    );
+    assert.ok(
+      confirmed.shortlistInfo.seatsLine.includes('Then $350 a month. First year from $3,990.'),
+    );
+    const cost = costText(confirmed.candidate.monthlyCost);
+    assert.equal(cost.main, '$350');
+    assert.equal(cost.offer.conditional, false);
+    assert.equal(cost.offer.regularLabel, 'regular monthly price');
+    assert.equal(cost.offer.intro, 'from $280/month');
+    assert.equal(cost.offer.firstYear, 'from $3,990');
+    assert.match(cost.billing, /billed monthly.*first 20 seats.*new customers/);
+    assert.equal(upfrontText(confirmed.candidate.upfront).none, true);
+
+    // Answering "not sure" completes with list pricing and the conditional offer.
+    const unsureState = tap(s, 'set:workspaceCustomer:unknown', true);
+    assert.equal(viewModel(unsureState).complete, true);
+    const unsure = makeContext(unsureState.values);
+    assert.equal(routeCost(unsure.candidate).ladder.at(-1).amount, 4200);
+    assert.equal(costText(unsure.candidate.monthlyCost).offer.conditional, true);
+
+    // Already listing a Workspace tier in `have` skips the subscription question and uses list.
+    const held = makeContext({
+      route: 'assistant_app',
+      org: 'team',
+      seats: 50,
+      hostedPlan,
+      have: ['workspace-enterprise'],
+    });
+    assert.equal(held.workspaceCustomerAsk, false);
+    assert.equal(routeCost(held.candidate).ladder.at(-1).amount, 4200);
+    assert.equal(costText(held.candidate.monthlyCost).offer, undefined);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+check(
+  'Workspace: quote caches expire at the UTC cutoff with the same inputs in one session',
+  () => {
+    const hostedPlan = 'workspace-business-starter';
+    const promo = plansFile.plans
+      .find((p) => p.id === hostedPlan)
+      .billing.find((b) => b.kind === 'promo');
+    // 1 second before day 15 (2027-01-08T23:59:59Z for a 2026-12-25 check).
+    const beforeCutoff = Date.parse(promo.checked) + 15 * 86_400_000 - 1000;
+    mock.timers.enable({ apis: ['Date'], now: beforeCutoff });
+    try {
+      const newInputs = {
+        route: 'assistant_app',
+        org: 'team',
+        seats: 50,
+        hostedPlan,
+        workspaceCustomer: 'new',
+      };
+      const unknownInputs = { route: 'assistant_app', org: 'team', seats: 50, hostedPlan };
+
+      // Populate both CONTEXTS and ROUTE_CACHE before the UTC cutoff.
+      const day14New = makeContext(newInputs);
+      const day14Unknown = makeContext(unknownInputs);
+      assert.equal(routeCost(day14New.candidate).ladder.at(-1).amount, 3990);
+      assert.equal(costText(day14New.candidate.monthlyCost).offer.firstYear, 'from $3,990');
+      assert.equal(routeCost(day14Unknown.candidate).ladder.at(-1).amount, 4200);
+      assert.equal(costText(day14Unknown.candidate.monthlyCost).offer.conditional, true);
+
+      // Roll over to 00:00:00Z on day 15 in the same session with the exact same inputs.
+      mock.timers.tick(1000);
+      const day15New = makeContext(newInputs);
+      const day15Unknown = makeContext(unknownInputs);
+      assert.notEqual(day15New, day14New);
+      assert.equal(routeCost(day15New.candidate).ladder.at(-1).amount, 4200);
+      assert.equal(costText(day15New.candidate.monthlyCost).offer, undefined);
+      assert.doesNotMatch(day15New.shortlistInfo.seatsLine, /\$280|\$3,990/);
+      assert.equal(day15New.workspaceCustomerAsk, false);
+
+      assert.notEqual(day15Unknown, day14Unknown);
+      assert.equal(routeCost(day15Unknown.candidate).ladder.at(-1).amount, 4200);
+      assert.equal(costText(day15Unknown.candidate.monthlyCost).offer, undefined);
+      assert.equal(day15Unknown.workspaceCustomerAsk, false);
+    } finally {
+      mock.timers.reset();
     }
   },
 );

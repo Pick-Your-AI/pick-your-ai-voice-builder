@@ -88,3 +88,28 @@ export async function postJson(url, body, { fetch: send = globalThis.fetch } = {
   if (!res.ok) throw new Error(data.error ?? `${url} failed (${res.status})`);
   return data;
 }
+
+/**
+ * Watch for a UTC day rollover so dated offers refresh when a tab returns to view
+ * (`visibilitychange`) or when Compare opens after 00:00 UTC. Calls `onRollover(day)` only once
+ * per UTC day change while the page is visible.
+ */
+export function createDayRefresh({ dayOf, onRollover }) {
+  let seen = dayOf();
+  const check = () => {
+    const day = dayOf();
+    if (day === seen) return false;
+    seen = day;
+    onRollover(day);
+    return true;
+  };
+  return {
+    check,
+    visibilityChange(visibilityState) {
+      return visibilityState === 'visible' ? check() : false;
+    },
+    mark(day = dayOf()) {
+      seen = day;
+    },
+  };
+}

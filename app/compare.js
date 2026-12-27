@@ -243,6 +243,24 @@ export function breakEvenWords(be, cand, refTitle, other = null) {
   return s;
 }
 
+/** A plan's Compare "Cost at this use" cell text: regular monthly price, plus any calculated promo totals. */
+export function compareCostParts(mc, market = null, t = costText(mc, market)) {
+  const band = t.unknown && mc?.band ? mc.band : null;
+  const bandMain = band
+    ? `${money(band.low, band.currency)}–${money(band.high, band.currency)}`
+    : null;
+  const period = t.offer ? `${t.period ?? ''} (${t.offer.regularLabel})` : (t.period ?? '');
+  const sub = band
+    ? `Electricity at full power (${money(band.hour, band.currency)}/h): 8 h a day to 24 h a day; your hours of use are not stated`
+    : [t.offer?.detail, t.basis !== t.sub ? t.basis : '', t.sub, t.billing, t.then]
+        .filter(Boolean)
+        .join(' · ');
+  const sourceValue = band
+    ? `${bandMain}/month · electricity at full power, 8 h to 24 h a day`
+    : [`${t.main}${period}`, t.offer?.detail, t.basis, t.billing].filter(Boolean).join(' · ');
+  return { t, band, bandMain, period, sub, sourceValue };
+}
+
 /**
  * Everything one column shows, from a build's context: its figures (providers.js
  * buildFiguresOf, as the plan, the speedometer and the data sheet read them) at the build's own
@@ -2167,33 +2185,18 @@ export function createCompare(
         (col, i) => {
           const t = costs[i];
           const mc = col.cand.monthlyCost;
-          // Your own machine without hours of use: electricity at 8 h and at 24 h a day, as the
-          // builds table shows it (an estimate, never one figure).
-          const band = t.unknown && mc?.band ? mc.band : null;
-          const bandMain = band
-            ? `${money(band.low, band.currency)}–${money(band.high, band.currency)}`
-            : null;
+          const { band, bandMain, period, sub, sourceValue } = compareCostParts(mc, you.market, t);
           return (
-            `<span class="cmp-line">${band ? fig(esc(bandMain), '/month') + estTag : t.unknown ? unknown(t.main) : fig(esc(t.main), esc(t.period ?? ''))}${t.estimate ? estTag : ''}${moneyDelta(t, refCost)}` +
+            `<span class="cmp-line">${band ? fig(esc(bandMain), '/month') + estTag : t.unknown ? unknown(t.main) : fig(esc(t.main), esc(period))}${t.estimate ? estTag : ''}${moneyDelta(t, refCost)}` +
             srcBtn(
               `${keyOf(col)}-cost`,
               `${col.cand.title}: cost at this use`,
-              band
-                ? `${bandMain}/month · electricity at full power, 8 h to 24 h a day`
-                : [`${t.main}${t.period ?? ''}`, t.basis, t.billing].filter(Boolean).join(' · '),
+              sourceValue,
               costSources(mc),
               mc?.estimate || band ? ESTIMATE : null,
             ) +
             `</span>` +
-            small(
-              esc(
-                band
-                  ? `Electricity at full power (${money(band.hour, band.currency)}/h): 8 h a day to 24 h a day; your hours of use are not stated`
-                  : [t.basis !== t.sub ? t.basis : '', t.sub, t.billing, t.then]
-                      .filter(Boolean)
-                      .join(' · '),
-              ),
-            )
+            small(esc(sub))
           );
         },
         true,
