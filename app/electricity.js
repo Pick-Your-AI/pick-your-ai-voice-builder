@@ -62,9 +62,28 @@ export function regionGroups(today = isoDay()) {
   });
 }
 
+/** Currencies a typed price can be in. */
+export const CURRENCIES = ['USD', 'EUR', 'GBP'];
+
+const SUPPORTED_CURRENCIES =
+  typeof Intl.supportedValuesOf === 'function' ? new Set(Intl.supportedValuesOf('currency')) : null;
+
+const parseRate = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+  if (typeof value === 'string' && value.trim()) {
+    const n = Number(value);
+    return Number.isFinite(n) ? (n === 0 ? 0 : n) : null;
+  }
+  return null;
+};
+
 /** The priced region a time zone points at, or null; the language's region breaks ties. */
 export function regionFromLocale(timeZone, language = '') {
-  const candidates = table.zones[timeZone] ?? [];
+  const candidates =
+    typeof timeZone === 'string' && Object.hasOwn(table.zones, timeZone)
+      ? table.zones[timeZone]
+      : [];
+  if (!candidates.length) return null;
   let region = null;
   try {
     region = language ? new Intl.Locale(language).region : null;
@@ -80,13 +99,20 @@ export function regionFromLocale(timeZone, language = '') {
  * 'custom' or 'unknown' with `perKwh` null) and the `zone` that was read.
  */
 export function resolvePrice(saved, { timeZone = '', language = '' } = {}, today = isoDay()) {
-  if (saved?.custom > 0 && saved.currency)
+  const custom = parseRate(saved?.custom);
+  if (
+    custom !== null &&
+    custom > 0 &&
+    typeof saved?.currency === 'string' &&
+    CURRENCIES.includes(saved.currency)
+  ) {
     return {
       kind: 'custom',
-      perKwh: Number(saved.custom),
+      perKwh: custom,
       currency: saved.currency,
       zone: timeZone,
     };
+  }
   const picked = saved?.region ? regionPrice(saved.region, today) : null;
   if (picked) return { kind: 'picked', zone: timeZone, ...picked };
   const id = regionFromLocale(timeZone, language);
@@ -96,20 +122,29 @@ export function resolvePrice(saved, { timeZone = '', language = '' } = {}, today
     : { kind: 'unknown', zone: timeZone, perKwh: null, currency: null };
 }
 
-const round = (x, digits) => Number(x.toFixed(digits)).toLocaleString('en-US');
+const round = (x, digits) => {
+  const n = Number(x.toFixed(digits));
+  return (n === 0 ? 0 : n).toLocaleString('en-US');
+};
 
 /** "18.2¢/kWh", "26.3p/kWh", "€0.362/kWh". */
 export function formatRate(perKwh, currency) {
-  if (perKwh == null) return 'unknown';
-  if (currency === 'USD') return `${round(perKwh * 100, 1)}¢/kWh`;
-  if (currency === 'GBP') return `${round(perKwh * 100, 1)}p/kWh`;
-  return `${new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 3,
-    maximumFractionDigits: 3,
-  }).format(perKwh)}/kWh`;
+  const rate = parseRate(perKwh);
+  if (rate == null || typeof currency !== 'string' || !currency) return 'unknown';
+  if (currency === 'USD' || currency === 'GBP') {
+    const minor = rate * 100;
+    if (!Number.isFinite(minor)) return 'unknown';
+    return `${round(minor, 1)}${currency === 'USD' ? '¢' : 'p'}/kWh`;
+  }
+  if (SUPPORTED_CURRENCIES && !SUPPORTED_CURRENCIES.has(currency.toUpperCase())) return 'unknown';
+  try {
+    return `${new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(rate)}/kWh`;
+  } catch {
+    return 'unknown';
+  }
 }
-
-/** Currencies a typed price can be in. */
-export const CURRENCIES = ['USD', 'EUR', 'GBP'];
