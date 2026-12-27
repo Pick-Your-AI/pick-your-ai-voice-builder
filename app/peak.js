@@ -25,11 +25,11 @@ export function peakView(c, fewer) {
   if (c.load && !c.load.vendorRun && c.load.atTarget) {
     const row = (x) =>
       x && {
-        tps: x.tps,
-        ttft: x.ttftSeconds ?? (x.ttftMs != null ? x.ttftMs / 1000 : null),
-        pWait: x.pQueued ?? null,
+        tps: has(x.tps) ? x.tps : null,
+        ttft: has(x.ttftSeconds) ? x.ttftSeconds : has(x.ttftMs) ? x.ttftMs / 1000 : null,
+        pWait: has(x.pQueued) ? x.pQueued : null,
         waitText:
-          x.pQueued == null && x.capacityStreams != null && x.peakStreams != null
+          !has(x.pQueued) && has(x.capacityStreams) && has(x.peakStreams)
             ? `${Math.max(0, x.peakStreams - x.capacityStreams)} of ${x.peakStreams}`
             : null,
         fits: x.fits,
@@ -45,22 +45,27 @@ export function peakView(c, fewer) {
   const d = c.deployments?.find((m) => m.focused);
   const res = d?.result;
   // d.tps is the per-user speed only when the mix runs as estimated (providers.js: runsAsIs).
-  if (!c.mix || !res || !(Number(d.users) > 1) || d.tps == null) return null;
+  if (!c.mix || !res || !(Number(d.users) > 1) || !has(d.tps)) return null;
   const out = d.profile?.outputTokens ?? CHAT.outputTokens;
-  const row = (m) => ({
-    tps: m?.tps ?? null,
-    ttft: m?.tps != null ? (m.result.ttftSeconds ?? null) : null,
-    pWait: m?.tps != null ? (m.result.pQueued ?? null) : null,
+  const row = (m, fit) => ({
+    tps: has(m?.tps) ? m.tps : null,
+    ttft: has(m?.tps) && has(m.result?.ttftSeconds) ? m.result.ttftSeconds : null,
+    pWait: has(m?.tps) && has(m.result?.pQueued) ? m.result.pQueued : null,
+    fits: fit === 'no' || m?.status === 'nofit' ? false : has(m?.tps) ? true : null,
     outputTokens: out,
   });
   const machines = c.mix.machine?.machines ?? 1;
+  const fewerCtx = machines > 1 && Number(c.values?.count) > 1 ? fewer?.() : undefined;
   const down =
-    machines > 1 && c.values.count != null
-      ? row(fewer()?.deployments?.find((m) => m.focused))
+    machines > 1 && Number(c.values?.count) > 1
+      ? row(
+          fewerCtx?.deployments?.find((m) => m.focused),
+          fewerCtx?.mix?.fit,
+        )
       : undefined;
   return {
     title: `${d.name}: ${d.users} users, ${d.profile?.label ?? 'chat'}; ${res.streams?.p95 ?? '?'} stream${res.streams?.p95 === 1 ? '' : 's'} at busy moments${machines > 1 ? ` across ${machines} machines (${res.streams?.perMachine?.p95 ?? '?'} on the busiest)` : ''}${res.slots ? ` for ${res.slots} slot${res.slots === 1 ? '' : 's'}${machines > 1 ? ' per machine' : ''}` : ''}`,
-    peak: row(d),
+    peak: row(d, c.mix.fit),
     down,
     note: `Busy moments: the 95th percentile of streams at once. Chance of a wait: that a request queues for a free slot. Full reply: time to first token + a ${out}-token reply.${machines > 1 ? '' : ' One machine: no node to lose.'}`,
   };
@@ -81,9 +86,14 @@ export function peakHtml(p) {
     // The nodes left cannot serve the peak: no speed or wait to quote, one plain cell instead.
     if (x.fits === false) return '<td colspan="3"><b>cannot carry the peak</b></td>';
     const r = reply(x.tps, x.ttft, x.outputTokens);
+    const wait = has(x.pWait)
+      ? pct(x.pWait)
+      : typeof x.waitText === 'string' && x.waitText.trim()
+        ? esc(x.waitText.trim())
+        : '?';
     return (
       `<td>${has(x.tps) ? `${fmtTps(x.tps)} tok/s` : '?'}</td>` +
-      `<td>${has(x.pWait) ? pct(x.pWait) : '?'}</td>` +
+      `<td>${wait}</td>` +
       `<td>${has(r) ? `${r.toFixed(1)} s` : '?'}</td>`
     );
   };
