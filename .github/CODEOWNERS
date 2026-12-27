@@ -1,3 +1,4 @@
+* @Pick-Your-AI/lead-maintainers-voice-builder
 # Scoped vocabulary and agent-governance ownership for pick-your-ai-voice-builder.
 # Enforcement (branch protection / rulesets requiring CODEOWNERS review) is configured separately.
 /INDEX.md             @Pick-Your-AI/lead-maintainers-voice-builder
