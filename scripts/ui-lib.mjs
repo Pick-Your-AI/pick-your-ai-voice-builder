@@ -268,6 +268,20 @@ export async function openPage(
 }
 
 /**
+ * Words typed into the page's input and sent, as a visitor sends them. The first typed (or spoken)
+ * words open the recording question (app/recording.js), and they wait for its answer: it is
+ * answered as a visitor who declines does, "No, don't save" (nothing is saved without a yes).
+ */
+export async function typeLine(page, text) {
+  await page.fill('#type-input', text);
+  await page.press('#type-input', 'Enter');
+  const ask = page.locator('#recording[open][data-view="ask"]');
+  if (!(await ask.isVisible())) return;
+  await ask.locator('[data-choice="no"]').click();
+  await ask.waitFor({ state: 'hidden' });
+}
+
+/**
  * One step of a route. The control may sit on a later page of its list: the pager turns (Show all
  * / More, then next), or in simple mode its question's "Other … (n)" card asks it again with the
  * rest (narrow.js), until it shows. False when it never does.

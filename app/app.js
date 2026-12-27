@@ -38,7 +38,7 @@ import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.j
 import { levelOf, startStt } from './stt.js';
 import { createVoice } from './tts.js';
 import { DEFAULT_VOLUME } from './loudness.js';
-import { chunksOf, spokenLine, voiceOfText } from './speech.js';
+import { MAX_LIST_ITEMS, capSpoken, chunksOf, spokenLine, voiceOfText } from './speech.js';
 import { createRail } from './rail.js';
 import { createOrb } from './orb.js';
 import { installTips, paintIcons, setIcon } from './icons.js';
@@ -51,8 +51,10 @@ import {
   localActions,
   matchChoice,
   nearestChoices,
+  onTopic,
   readInPart,
   readLocally,
+  retryReply,
   sayExample,
   screenChoices,
   stepsOf,
@@ -440,13 +442,13 @@ const rail = createRail($('rail'), {
   // the plan says its last reply again.
   onLead: (slot, panel) => {
     if (panel) return reply(panelWords(panel));
-    if (slot === 'complete') return reply(lastReply.text, { voice: lastReply.voice });
+    if (slot === 'complete') return reply(lastReply.text, { words: lastReply.voice });
     // Past the question being asked to a later one (S-3): the steps before it are skipped, a turn
     // of its own, so the voice, the step bar and the example to say follow the screen.
     if (frontier(context(state)).findIndex((s) => s.id === slot) > 0)
       return onClick(`skip:${slot}`);
     const asked = questionOf(state, slot, { turn: turnNo });
-    if (asked.text) reply(asked.text, { voice: asked.voice });
+    if (asked.text) reply(asked.text, { words: asked.voice });
   },
 });
 // The figure (bench.js) and its parts in words for the overview (partsOf), once loaded.
@@ -1507,9 +1509,9 @@ function readWithoutJev(text, input, error) {
     ? choices.filter((c) => m.ambiguous.includes(c.label)).slice(0, 4)
     : nearestChoices(text, choices);
   const [kind, words] = m?.ambiguous
-    ? ['understand_ambiguous', { text, labels: m.ambiguous.slice(0, 4) }]
+    ? ['understand_ambiguous', { labels: m.ambiguous.slice(0, MAX_LIST_ITEMS) }]
     : [near.length ? 'understand_near' : 'understand', {}];
-  const line = showTrouble(kind, error, words, true);
+  const line = capSpoken(showTrouble(kind, error, words, true));
   showReply(
     line,
     line,
@@ -2079,7 +2081,8 @@ function drawReply() {
 }
 /**
  * `text` in the voice band: `lead` (what the voice says of it) before "Read more", if given, and
- * `choices` ({ action, label }) to tap under it until the next reply.
+ * `choices` ({ action, label }) to tap under it until the next reply. The band shows at most
+ * MAX_BAND_SENTENCES and MAX_BAND_CHARS of it (speech.js bandOf, in orb.js).
  */
 function showReply(text, lead = '', choices = []) {
   pendingReply = { text: text ?? '', lead, choices };
@@ -2107,15 +2110,20 @@ function reply(text, { quietTurn = false, words = null, said = null, choices = [
   lastVoice = words ?? voiceOfText(text);
   moreChunks = null;
   tipChunks = null;
-  const line = said ?? lineOf(lastVoice);
+  const line = capSpoken(said ?? lineOf(lastVoice));
   if (!said && lastVoice.cue && !cued.includes(lastVoice.cue)) cued.push(lastVoice.cue);
   showReply(text, line, choices);
   syncVoiceButton();
   afterFrame(() => speak(line, { quietTurn }));
   return config.tts && !tourQuiet && !voiceDown && !state.muted ? line : null;
 }
-/** Says `line`, or keeps it for "go on" while the assistant is told to be quiet. */
-function speak(line, { quietTurn = false } = {}) {
+/**
+ * Says `line`, or keeps it for "go on" while the assistant is told to be quiet. Every word the
+ * voice says passes here, held to the caps (speech.js capSpoken: MAX_SENTENCES, MAX_WORDS,
+ * MAX_CHARS); callers that show the line too pass it capped already, so the band says the same.
+ */
+function speak(raw, { quietTurn = false } = {}) {
+  const line = capSpoken(raw);
   if (!line) return;
   lastSaid = line;
   lastCue = cueIn(line);
@@ -2140,9 +2148,10 @@ function sayMore(kind) {
     if (kind === 'tip') tipChunks ??= chunksOf(lastVoice?.tips ?? []);
     else moreChunks ??= chunksOf(lastVoice?.more ?? []);
     const none = kind === 'tip' && !lastVoice?.tips.length;
-    line =
+    line = capSpoken(
       (kind === 'tip' ? tipChunks : moreChunks).shift() ??
-      phrases.say(none ? 'voice.more.no_tip' : 'voice.more.end');
+        phrases.say(none ? 'voice.more.no_tip' : 'voice.more.end'),
+    );
   }
   if (!line) return;
   showReply(shownText, line);
@@ -2440,12 +2449,22 @@ function focusQuestion(slot, frames = 30) {
   heading.focus({ preventScroll: true });
 }
 
+// Jev answers in about a quarter of a second (docs/SYSTEM_ARCHITECTURE.md); one that has not
+// answered in this long is taken as down, so the sentence is read on this page instead of
+// waiting forever (and holding every later sentence behind it).
+const DECIDE_TIMEOUT_MS = 8000;
+
 async function decide(body) {
   const res = await fetch('/api/decide', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
     redirect: 'manual',
+    signal: AbortSignal.timeout(DECIDE_TIMEOUT_MS),
+  }).catch((error) => {
+    throw error.name === 'TimeoutError'
+      ? new Error(`Understanding timed out after ${DECIDE_TIMEOUT_MS / 1000} s`)
+      : error;
   });
   if (res.type === 'opaqueredirect' || res.status === 401)
     throw new Error('Session expired — reload the page to sign in again.');
@@ -2665,9 +2684,25 @@ function onFinal(raw, kind) {
         routed,
       };
       if (!addressed) {
-        // Side talk, greetings, filler: stay silent rather than "Sorry, I didn't catch that".
         state = { ...state, hints: {} };
         render();
+        // Speech on topic is never met with silence (nav-words.js onTopic): the question in front
+        // again, with its nearest options to tap.
+        if (onTopic(heard.text, state, vm)) {
+          const again = retryReply(heard.text, state, vm);
+          const said = reply(again.text, { choices: again.choices });
+          record({
+            ...attempted,
+            type: 'retry',
+            reason: 'not addressed',
+            reply: again.text,
+            spoken: said,
+            choices: again.choices.map((c) => c.action),
+            jev,
+          });
+          return;
+        }
+        // Side talk, greetings, filler: stay silent rather than "Sorry, I didn't catch that".
         showHeard(`Not for me: "${heard.text}"`);
         record({ ...attempted, type: 'ignored', reason: 'not addressed', jev });
         return;

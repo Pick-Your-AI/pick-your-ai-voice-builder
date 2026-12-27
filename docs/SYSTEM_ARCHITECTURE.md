@@ -27,7 +27,7 @@ How the local voice demo (`app/`) is put together: which parts run where, which 
 5. **Interpret.** The request goes through `POST /api/decide` to TypeSafe Jev (`/v1/systemone`), which returns a probability for every option of every question.
 6. **Resolve.** Thresholds and generic conflict rules turn the answers into actions (`set`, `inspect`, `compare`, `clarify`, `list`, `voice`, …). Unsure readings become "Did you mean …?" instead of a guess.
 7. **Apply.** `applyTurn` sets values, runs side effects (e.g. hardware implies on-premise hosting), derives the version from a precision preference, invalidates steps that no longer apply and keeps an undo history.
-8. **Answer.** `narrate` composes the reply from `phrasebook.json` templates (no generated text). The build figure (`bench.js`) adds or moves parts, the option rail (`rail.js`) shows the next question's options, the voice band (`orb.js`) shows the reply, and `tts.js` speaks it through `POST /api/tts`.
+8. **Answer.** `narrate` composes the reply from `phrasebook.json` templates (no generated text). The build figure (`bench.js`) adds or moves parts, the option rail (`rail.js`) shows the next question's options, the voice band (`orb.js`) shows the reply, and `tts.js` speaks it through `POST /api/tts`. What is said and shown in the band is capped in `speech.js` (2 sentences, 20 words and 120 characters spoken; 2 sentences and 200 characters in the band), see [INTERACTION_MODEL.md](INTERACTION_MODEL.md#how-long-a-reply-is-speechjs).
 
 Partial transcripts run steps 3–6 as a preview only: matching options are highlighted, nothing changes. Clicks skip steps 1–6, because a tile in the rail or a bay of the figure is already an action (`set:…`, `focus:…`).
 

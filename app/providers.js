@@ -981,6 +981,10 @@ function deriveOne(values, detail, othersGb = 0) {
   // window, an API.
   const useReach =
     ready && fit !== 'none' ? useReachOf(model, hw, opts, serverRoleOf(values)) : null;
+  // No version that fits here serves either use (nothing on this machine runs the model: a large
+  // model on a phone whose memory is not published): as stuck as a model that does not fit, so
+  // the ways on are offered instead of a usage step that refuses both answers.
+  const runsNowhere = Boolean(useReach && !useReach.chat && !useReach.api);
   const artifact = model?.artifacts.find((a) => artifactKey(model, a) === String(values.recipe));
   const placement = ready && artifact ? placeArtifact(model, artifact, hw, opts) : null;
   // The build's figures for the sessions asked (figuresOf): every screen reads these. When the
@@ -1054,6 +1058,7 @@ function deriveOne(values, detail, othersGb = 0) {
     fit,
     fitSaid,
     useReach,
+    runsNowhere,
     chosen,
     capacityFailure,
     // The build's figures (figuresOf), which every screen reads, and its memory verdict as the
@@ -1065,7 +1070,7 @@ function deriveOne(values, detail, othersGb = 0) {
     engine,
     kvTip: ready && model ? kvTipOf(model, values, opts, chosen, engine, concurrency) : null,
     waysOut:
-      ready && fit === 'none'
+      ready && (fit === 'none' || runsNowhere)
         ? {
             ...waysOut(model, hw, opts, catalog.models, (m, p) => usable(hw)(p)),
             ...exitsOf(values, model, opts),

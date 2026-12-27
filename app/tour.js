@@ -353,11 +353,13 @@ export function createTour({
       right: r.right + GAP / 2,
       bottom: r.bottom + GAP / 2,
     });
+    // A part with no words (the way-on bar when there is none) has nothing to keep readable.
     const rail = [
       ...document.querySelectorAll(
         '#rail .rail-steps, #rail .rg:not(.leaving):not([hidden]), #rail .rail-next',
       ),
     ]
+      .filter((el) => el.textContent.trim())
       .map(boxOf)
       .filter(Boolean);
     const words = [

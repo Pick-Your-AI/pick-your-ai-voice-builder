@@ -2762,7 +2762,7 @@
         }
       ],
       "goodFor": ["reasoning", "coding", "vision", "multilingual"],
-      "goodForNote": "From its model card: text, image, video and audio input; text generation, coding and reasoning; 256K context",
+      "goodForNote": "From its model card: image, video and audio input as well as text; text generation, coding and reasoning; 256K context",
       "sources": [
         "https://huggingface.co/google/gemma-4-12B-it",
         "https://huggingface.co/api/models/google/gemma-4-12B-it",

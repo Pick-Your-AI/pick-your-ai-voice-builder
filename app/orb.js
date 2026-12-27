@@ -21,6 +21,7 @@
 // setVoice(false): no voice can be heard or is listening (muted, unavailable): the swells fold
 // into a thin line and the band keeps only the room its words need (orb.css data-voice).
 
+import { bandOf } from './speech.js';
 import { termify } from './terms.js';
 
 const MODES = ['idle', 'listening', 'thinking', 'speaking'];
@@ -105,45 +106,12 @@ const clampLevel = (fn) => {
 
 // ---------- the caption: a short lead, the rest one tap away ----------
 // A reply shows what the voice says of it (speech.js, the `lead` given to setReply), so what is
-// heard and what is read match; without one, at most two sentences that say something (a short
-// "Okay: a chat app." or "That's everything." does not count) within a length budget. Anything
-// further waits behind "Read more", which opens the whole written reply unclipped. Screen
-// readers always hear all of it.
-const FILLER = 24; // chars: an acknowledgement this short is not one of the two sentences
-const LEAD_SENTENCES = 2;
-const LEAD_CHARS = { wide: 170, narrow: 110 };
+// heard and what is read match; without one, its first sentences. Either way at most
+// MAX_BAND_SENTENCES sentences and MAX_BAND_CHARS characters (fewer on a phone; speech.js
+// bandOf). Anything further waits behind "Read more", which opens the whole written reply
+// unclipped. Screen readers always hear all of it.
+const PHONE_CHARS = 110;
 const PHONE = '(max-width: 600px), (max-height: 760px)';
-const ABBR = /(?:^|[\s(])(?:e\.g|i\.e|vs|approx|est|etc|incl|no)\.$/i;
-
-/** Split a reply into sentences: after . ! ? or … and a space, never inside "e.g." or "3.8". */
-export function sentencesOf(text) {
-  const out = [];
-  const re = /[.!?…]["”’)]?\s+(?=\S)/g;
-  let start = 0;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    const end = m.index + m[0].trimEnd().length;
-    if (ABBR.test(text.slice(start, end))) continue;
-    out.push(text.slice(start, end).trim());
-    start = m.index + m[0].length;
-  }
-  const tail = text.slice(start).trim();
-  if (tail) out.push(tail);
-  return out;
-}
-
-/** The lead a reply shows: whole sentences only, never cut mid-sentence; at least the first. */
-export function leadOf(text, budget = LEAD_CHARS.wide) {
-  let lead = '';
-  let counted = 0;
-  for (const s of sentencesOf(String(text ?? '').trim())) {
-    const next = lead ? `${lead} ${s}` : s;
-    // Only once a sentence that says something is in: a lone "Okay: a company." is no lead.
-    if (counted && (counted >= LEAD_SENTENCES || next.length > budget)) break;
-    lead = next;
-    if (s.length > FILLER) counted += 1;
-  }
-  return lead;
-}
 
 export function createOrb(
   root,
@@ -179,7 +147,7 @@ export function createOrb(
   const choicesEl = root.querySelector('.orb-choices');
   const phoneQuery = globalThis.matchMedia?.(PHONE);
   let replyText = '';
-  let replyLead = ''; // the spoken words shown before "Read more"; '' shows leadOf the text
+  let replyLead = ''; // the spoken words shown before "Read more"; '' shows the text's (bandOf)
   let open = false;
 
   const blobs = makeBlobs();
@@ -443,8 +411,7 @@ export function createOrb(
 
   /** The reply as shown: its lead, or all of it once "Read more" is open. */
   function syncReply() {
-    const lead =
-      replyLead || leadOf(replyText, phoneQuery?.matches ? LEAD_CHARS.narrow : LEAD_CHARS.wide);
+    const lead = bandOf(replyText, replyLead, phoneQuery?.matches ? PHONE_CHARS : undefined);
     const more = lead !== replyText;
     if (!more) open = false;
     // Jargon in the reply is a term: a tap explains it (terms.js). The caption is hidden from

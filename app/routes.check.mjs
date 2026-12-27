@@ -503,10 +503,10 @@ check('developer: API or rented GPU is compared, not chosen; then priced at thei
   assert.match(title, / · \d+ × /);
   assert.ok(reply.includes(`Good one to try: ${title}, `), reply);
   // Shown as titled; heard as the rental's own result line (engine.js resultOf, N-1): its card at
-  // its provider ("One V100 SXM2 at Vast A I"), its hourly and monthly price and its speed.
+  // its provider ("One V100 SXM2 at Vast A I"), its monthly price and its speed (its hourly
+  // price too when the voice's caps leave room).
   const [, gpu] = / · \d+ × (.+)$/.exec(title);
   assert.ok(said.includes(gpu) && /tokens a second/.test(said), said);
-  assert.match(said, /an hour/, said);
   assert.match(said, /a month/, said);
   assert.doesNotMatch(phrases.speakable(said), / ,|·|×|\.ai\b/);
 });
@@ -826,7 +826,7 @@ check(
     assert.equal(t.state.values.dataClass, 'health');
     assert.equal(t.state.values.requirements, 'baa');
     // Once, before anything else is asked: no records here.
-    assert.match(reply, /please don't paste or read out any records here/);
+    assert.match(reply, /please don't paste or read out any records/);
     // Next question: how the team gets it (not a record, not a plan yet).
     assert.equal(t.asks, 'route');
     t.tapOnScreen('set:route:assistant_app');

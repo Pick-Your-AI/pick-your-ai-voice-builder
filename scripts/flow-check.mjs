@@ -13,6 +13,10 @@
 //   question with its options, its heading in focus; "Back to my build" brings the plan back.
 // - r11 S2: a term's "More about …" moves the focus to the Explain panel's heading, and its Close
 //   back to the term (WCAG 2.4.3).
+// - Typed words are answered when the reader (/api/decide) fails: "I just have a mobile phone" at
+//   the machine step is read on the page (a reply, and the phone step); and a sentence sent to a
+//   reader that never answers gets the page's own reading once the wait is over (once per run).
+// The recording question that the first typed words open is declined (ui-lib.mjs typeLine).
 // Usage:
 //   node scripts/flow-check.mjs                                  starts app/server.mjs if needed
 //   node scripts/flow-check.mjs --url http://127.0.0.1:5871/     a server that is already up
@@ -23,7 +27,9 @@ import {
   launch,
   profilesAsked,
   report,
+  step,
   themesAsked,
+  typeLine,
 } from './ui-lib.mjs';
 
 /* global document, window */
@@ -41,6 +47,9 @@ async function tap(page, action) {
   await page.locator(`#rail [data-action="${action}"]`).filter({ visible: true }).first().click();
   await page.waitForTimeout(600);
 }
+const bandNow = (page) =>
+  page.evaluate(() => document.querySelector('#orb .orb-shown')?.textContent?.trim() ?? '');
+let hungOnce = false;
 try {
   for (const profile of profilesAsked())
     for (const theme of themesAsked()) {
@@ -67,8 +76,7 @@ try {
       await page.waitForSelector('.rg:not(.leaving) .rt[data-action^="set:"]', { timeout: 60_000 });
 
       // S-1
-      await page.fill('#type-input', 'Qwen models');
-      await page.press('#type-input', 'Enter');
+      await typeLine(page, 'Qwen models');
       await page.waitForTimeout(400);
       const held = await page.evaluate(() => document.getElementById('orb')?.innerText ?? '');
       if (!/One moment/.test(held)) failures.push(`${at}: early words not held ("${held}")`);
@@ -89,8 +97,7 @@ try {
       // r10 S-4
       await page.click('#reset');
       await page.waitForTimeout(600);
-      await page.fill('#type-input', 'asdfgh qwerty');
-      await page.press('#type-input', 'Enter');
+      await typeLine(page, 'asdfgh qwerty');
       const near = page.locator('#orb .orb-choices:not([hidden]) .orb-choice');
       try {
         await near.first().waitFor({ state: 'visible', timeout: 10_000 });
@@ -114,8 +121,7 @@ try {
       }
       await page.click('#reset');
       await page.waitForTimeout(600);
-      await page.fill('#type-input', 'The new Qwen 4, on my own computer.');
-      await page.press('#type-input', 'Enter');
+      await typeLine(page, 'The new Qwen 4, on my own computer.');
       await page
         .waitForFunction(
           () =>
@@ -130,6 +136,54 @@ try {
             `${at}: "The new Qwen 4 …" did not take Qwen4 35B-A3B (${await stepsNow(page)})`,
           ),
         );
+
+      // Typed, with the reader failing (503): the phone owner at the machine step.
+      await page.click('#reset');
+      await page.waitForTimeout(600);
+      for (const a of ['set:family:llama', 'set:model:scout'])
+        if (!(await step(page, a))) failures.push(`${at}: ${a} not on screen`);
+      const phoneBand = await bandNow(page);
+      await typeLine(page, 'I just have a mobile phone');
+      await page
+        .waitForFunction(
+          (before) =>
+            (document.querySelector('#orb .orb-shown')?.textContent?.trim() ?? '') !== before &&
+            [...document.querySelectorAll('#rail .st-b')].some(
+              (b) => b.offsetParent && /phone/i.test(b.textContent),
+            ),
+          phoneBand,
+          { timeout: 10_000 },
+        )
+        .catch(async () =>
+          failures.push(
+            `${at}: typed "I just have a mobile phone" got no reply or no phone step (band "${await bandNow(page)}", steps ${await stepsNow(page)})`,
+          ),
+        );
+
+      // Typed, with a reader that never answers: the page reads it itself once the wait is over.
+      if (!hungOnce) {
+        hungOnce = true;
+        const hang = () => {};
+        await page.route(/\/api\/decide$/, hang);
+        await page.click('#reset');
+        await page.waitForTimeout(600);
+        await typeLine(page, 'asdfgh qwerty');
+        await page
+          .waitForFunction(
+            () =>
+              /can't read whole sentences/.test(
+                document.querySelector('#orb .orb-shown')?.textContent ?? '',
+              ),
+            null,
+            { timeout: 15_000 },
+          )
+          .catch(async () =>
+            failures.push(
+              `${at}: a sentence sent to a reader that never answers got no reply ("${await bandNow(page)}")`,
+            ),
+          );
+        await page.unroute(/\/api\/decide$/, hang);
+      }
 
       // A build to keep: gpt-oss 120b on a MacBook Pro, from code.
       await page.click('#reset');
@@ -296,5 +350,5 @@ try {
 }
 report(
   failures,
-  'early words held and read, figure parts keep the focus, "What it is for" asks with its options, "More about" and Close move the focus, the plan takes the focus, the tour keeps the build',
+  'early words held and read, typed words answered with the reader down or silent, figure parts keep the focus, "What it is for" asks with its options, "More about" and Close move the focus, the plan takes the focus, the tour keeps the build',
 );

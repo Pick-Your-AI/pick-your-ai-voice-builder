@@ -5,7 +5,7 @@
 //
 //   card     the option's row or card on the list it is picked from
 //   popover  that option's details popover ("i", or the I key on the row)
-//   plan     the plan in the rail, every page of it
+//   plan     the plan in the rail, every page of it and the rows it folds into "n more facts"
 //   gauge    the speedometer (on a phone, its line in the figure card)
 //   sheet    the data sheet (the printable page) where the build offers one
 //   compare  your column of the comparison where the build offers one
@@ -284,9 +284,20 @@ async function popoverOf(page, target) {
   return out || null;
 }
 
-/** Every page of the plan in the rail ("More", then each next page). */
+/**
+ * Every page of the plan in the rail ("More", then each next page), and the rows it folds into
+ * one "n more facts" row to keep to one page (rail.js foldRows), read in that row's popover.
+ */
 async function planText(page) {
   const out = [await text(page, '.rail')];
+  const fold = page.locator('.rail .rs-fold-b:visible').first();
+  if (await fold.isVisible().catch(() => false)) {
+    await fold.click();
+    await page.waitForTimeout(350);
+    out.push(await text(page, '.rail-pop:not([hidden])'));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+  }
   const all = page.locator('.rail .pg-all:visible').first();
   if (/more/i.test(await all.innerText({ timeout: 500 }).catch(() => ''))) {
     await all.click();

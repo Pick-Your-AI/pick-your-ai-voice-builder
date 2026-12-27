@@ -12,6 +12,8 @@
 // Spoken words (`voiced`): a phrase "voice.<key>" is what the voice says for "<key>" (shorter,
 // no codes or caveats); "" says nothing, and "#<kind>" says nothing but leaves a cue of that kind
 // (speech.js: "There's a tip on screen."). A phrase with no voice variant is said as written.
+// In a reply (`replying`), a list of more than the given number of items names that many and how
+// many more there are (word.more.<conj>: "and 4 more on screen"; aloud "or something else").
 import { fmtGb, fmtTps, roundForEar, usd } from './units.js';
 
 const hash = (s) => {
@@ -54,6 +56,8 @@ export function createPhrasebook(book, { names = [] } = {}) {
   let moment = { question: '', turn: 0 };
   /** Whether words are being worked out for the voice (`voiced`). */
   let speaking = false;
+  /** The most items a list names while a reply is worked out (`replying`). */
+  let listMost = Infinity;
 
   const FORMATS = {
     // One formatter per quantity (units.js, DE-9): the words say what the screens show.
@@ -92,7 +96,7 @@ export function createPhrasebook(book, { names = [] } = {}) {
     },
     // {optionsSpoken|upto:3} keeps the first three entries (long lists are read as examples)
     upto: (v, n) => (v ?? []).slice(0, Number(n)),
-    list: (v, conj) => andList(v, conj),
+    list: (v, conj = 'and') => andList(capped(v, conj), conj),
     count: (v) => (Array.isArray(v) ? v.length : 0),
     // {options|where:tag} keeps entries whose item has a truthy "tag"
     where: (v, path) => (v ?? []).filter((el) => get(el.item ?? el, path)),
@@ -105,10 +109,20 @@ export function createPhrasebook(book, { names = [] } = {}) {
     phrase: (v, prefix, scope, detail) => say(`${prefix}.${v}`, scope, { detail }),
   };
 
+  /** `items` as a reply lists them: past `listMost`, the first ones and how many more. */
+  function capped(items, conj) {
+    const xs = (items ?? []).filter(Boolean);
+    if (xs.length <= listMost) return xs;
+    return [...xs.slice(0, listMost), say(`word.more.${conj}`, { count: xs.length - listMost })];
+  }
+
+  // Items that hold a comma themselves ("Supermicro 2U, 2× RTX PRO 6000") are set apart by
+  // semicolons.
   function andList(items, conj = 'and') {
     const xs = (items ?? []).filter(Boolean);
     if (xs.length <= 1) return xs.join('');
-    return `${xs.slice(0, -1).join(', ')} ${say(`word.${conj}`, {})} ${xs.at(-1)}`;
+    const sep = xs.some((x) => String(x).includes(',')) ? '; ' : ', ';
+    return `${xs.slice(0, -1).join(sep)}${sep === '; ' ? ';' : ''} ${say(`word.${conj}`, {})} ${xs.at(-1)}`;
   }
 
   function render(template, scope, { detail = 2 } = {}) {
@@ -191,6 +205,16 @@ export function createPhrasebook(book, { names = [] } = {}) {
         return fn();
       } finally {
         moment = kept;
+      }
+    },
+    /** `fn`'s result as a reply's words: a list names at most `most` items (`capped`). */
+    replying(most, fn) {
+      const kept = listMost;
+      listMost = most;
+      try {
+        return fn();
+      } finally {
+        listMost = kept;
       }
     },
     /** `fn`'s result in spoken words: every phrase with a "voice.<key>" variant says that. */
