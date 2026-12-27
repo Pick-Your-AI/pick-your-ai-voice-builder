@@ -1,17 +1,43 @@
 // What undo, share and open keep of a build beyond its values: a refused file per model, the
 // assumed marks, saved answers whose step is only relevant because it was answered, and the
-// model numbering. Run: node app/share.check.mjs
+// model numbering. And that a link gives the same build whether the late data (late-data.js) is in
+// before it or comes later. Run: node app/share.check.mjs
 import assert from 'node:assert/strict';
+import { LATE_DATA } from './bundle.mjs';
 import { membersOf } from './group.js';
-import {
+
+// The late data starts out missing, as in the page: its modules are empty until `arrive`.
+const late = {};
+for (const file of LATE_DATA) {
+  const { default: module } = await import(`./${file}`, { with: { type: 'json' } });
+  late[file] = { module, data: { ...module } };
+  for (const key of Object.keys(module)) delete module[key];
+}
+const waiting = [];
+let isIn = false;
+globalThis.__vbLate = {
+  isIn: () => isIn,
+  pending: (module) => !isIn && Object.values(late).some((x) => x.module === module),
+  after: (fn) => waiting.push(fn),
+};
+function arrive() {
+  isIn = true;
+  for (const { module, data } of Object.values(late)) Object.assign(module, data);
+  for (const fn of waiting) fn();
+}
+const {
+  LATE_STEPS,
   applyTurn,
   context,
   initialState,
   openBuild,
+  optionsOf,
   parseAction,
   shareOf,
   validShared,
-} from './engine.js';
+  withLate,
+} = await import('./engine.js');
+const { SLOT, SLOTS } = await import('./domain.js');
 
 const checks = [];
 const check = (name, fn) => checks.push([name, fn]);
@@ -30,6 +56,103 @@ const refuseMlx = (s) =>
   ]).state;
 const nvidia = () =>
   play(initialState(), 'set:route:own_device', 'set:model:q36', 'set:hw:desktop5090', 'set:ram:64');
+
+// ---------- links and the late data ----------
+const open = (values) => openBuild(initialState(), { v: 1, values });
+/** The answers a step offers in this build (none if it does not apply). */
+const offers = (state, slot) => {
+  const c = context(state);
+  if (slot.kind === 'boolean' || !(slot.static || slot.relevant(c))) return [];
+  return optionsOf(slot, c).flatMap((o) => (o.disabled || o.transient ? [] : String(o.value)));
+};
+const community = late['offers/models-dev.json'].data;
+const host = community.endpoints.endpoints.find((e) => e.model.catalogId);
+// Each holds an answer that only the late data can judge. There is no state ZZ.
+const LINKS = [
+  { state: 'TX' },
+  { org: 'company', route: 'buy_or_colo', model: 'q36', concurrency: 256, state: 'TX' },
+  {
+    route: 'assistant_app',
+    seats: 10,
+    hostedPlan: late['offers/team-admin.json'].data.plans[0].planIds[0],
+  },
+  { route: 'model_api', apiModel: community.api.models[0].id },
+  { route: 'hosted_weights', model: host.model.catalogId, endpoint: host.id },
+  { state: 'ZZ' },
+];
+const DAMAGED = [
+  { v: 0, values: { route: 'assistant_app' } },
+  { v: 2, values: { state: 'TX' } },
+  { v: 1, values: { route: 'not-a-route' } },
+  { v: 1, values: { needs: 'not-a-need' } },
+  { v: 1, values: { state: 7 } },
+  { v: 1 },
+  null,
+];
+/** Builds, less what they hold for a step of the late data: what do their other steps offer? */
+const BUILDS = [
+  ...LINKS.map((values) =>
+    Object.fromEntries(Object.entries(values).filter(([id]) => !LATE_STEPS.includes(id))),
+  ),
+  { route: 'own_device', model: 'q36', hw: 'desktop5090', ram: 64 },
+  { route: 'rented_gpu', model: 'q36', hoursPerMonth: 100 },
+];
+/** What the page makes of them with the data it has. */
+const look = () => ({
+  shared: LINKS.map((values) => open(values) && shareOf(open(values)).values),
+  damaged: DAMAGED.map((data) => openBuild(initialState(), data)),
+  offered: BUILDS.map((values) => SLOTS.map((slot) => offers({ ...initialState(), values }, slot))),
+});
+// A visitor's turns before the late data comes, and those after it.
+const STRICT = ['set:org:company', 'set:route:model_api', 'set:requirements:fedramp_moderate'];
+const VISITS = [
+  ...LINKS.flatMap((values) => [
+    [values, [], []],
+    [values, ['set:state:US'], []],
+    [values, ['reset', 'set:route:assistant_app'], []],
+    [values, ['set:route:own_device'], [`set:route:${values.route ?? 'own_server'}`]],
+    [values, ['set:route:own_device'], [{ type: 'undo' }]],
+  ]),
+  // No link: offered without the late data, and some of them no longer with it.
+  ...offers(play(initialState(), ...STRICT), SLOT('apiModel')).map((id) => [
+    {},
+    [...STRICT, `set:apiModel:${id}`],
+    [],
+  ]),
+];
+const start = (values) => open(values) ?? initialState();
+const without = look();
+const visited = VISITS.map(([values, before]) => play(start(values), ...before));
+arrive();
+const full = look();
+
+check('a link opens without the late data, and is shared on with every answer it holds', () => {
+  assert.deepEqual(without.shared, LINKS);
+});
+
+check('a damaged link is known without the late data, a state that does not exist with it', () => {
+  assert.deepEqual([...without.damaged, ...full.damaged].filter(Boolean), []);
+  assert.equal(open({ state: 'ZZ' }), null);
+});
+
+check('the late data and the visitor give the same build, whichever comes first', () => {
+  for (const [i, [values, before, after]] of VISITS.entries())
+    assert.deepEqual(
+      play(withLate(visited[i]), ...after).values,
+      play(start(values), ...before, ...after).values,
+      JSON.stringify(VISITS[i]),
+    );
+});
+
+check(
+  'only the steps a link can wait for (LATE_STEPS) take their answers from the late data',
+  () => {
+    const differ = SLOTS.filter((_, i) =>
+      BUILDS.some((_, b) => String(without.offered[b][i]) !== String(full.offered[b][i])),
+    );
+    assert.deepEqual(differ.map((slot) => slot.id).sort(), [...LATE_STEPS].sort());
+  },
+);
 
 check('a refused file stays refused for its own model through members, share and open', () => {
   const refused = refuseMlx(nvidia());

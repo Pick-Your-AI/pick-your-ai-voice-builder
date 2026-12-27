@@ -659,7 +659,7 @@ export function apiModels({
  * it ends at the price we show (`current`: { input, cachedInput, output }).
  */
 export function priceHistory(recordId, current) {
-  const r = priceHistoryFile.records[recordId];
+  const r = priceHistoryFile.records?.[recordId];
   if (!r) return [];
   return Object.keys(HISTORY_FIELDS).flatMap((field) => {
     const series = r[field];
@@ -843,19 +843,26 @@ export function apiQuote({
 }
 
 // ---------------------------------------------------------------- open-model endpoints
-// With the models.dev fills and community rows: made once they are in (none before; the page reads
-// them only after the first question).
-let ENDPOINTS = null;
-let SRC = null;
-let PROVIDERS = null;
+// With the models.dev fills and community rows once they are in; made on first use so vendor
+// endpoints remain usable if late data has not loaded yet.
+let endpointsMerged = null;
+const mergedEndpoints = () => {
+  if (!endpointsMerged) {
+    const data = mergeEndpoints(endpointsFile, communityFile);
+    endpointsMerged = {
+      data,
+      src: data.sources,
+      providers: new Map(data.providers.map((p) => [p.id, p])),
+    };
+  }
+  return endpointsMerged;
+};
 whenIn(() => {
-  ENDPOINTS = mergeEndpoints(endpointsFile, communityFile);
-  SRC = ENDPOINTS.sources;
-  PROVIDERS = new Map(ENDPOINTS.providers.map((p) => [p.id, p]));
+  endpointsMerged = null;
 }, communityFile);
 
 function sourced(value, key, extra = {}) {
-  const s = SRC[key];
+  const s = mergedEndpoints().src[key];
   return {
     value: value ?? null,
     ...(extra.unit ? { unit: extra.unit } : {}),
@@ -873,6 +880,7 @@ function sourced(value, key, extra = {}) {
  * and the days of the first and last.
  */
 function measuredOf(e) {
+  const { src } = mergedEndpoints();
   const m = e.measured;
   const samples = m.samples ?? [];
   const speeds = samples.map((s) => s[1]).filter((v) => Number.isFinite(v));
@@ -882,17 +890,18 @@ function measuredOf(e) {
     low: speeds.length ? Math.min(...speeds) : m.tps,
     high: speeds.length ? Math.max(...speeds) : m.tps,
     readings: Math.max(1, speeds.length),
-    first: samples[0]?.[0] ?? e.routerChecked ?? SRC.hf.checked,
-    source: SRC.hf.url,
-    checked: samples.at(-1)?.[0] ?? e.routerChecked ?? SRC.hf.checked,
+    first: samples[0]?.[0] ?? e.routerChecked ?? src.hf.checked,
+    source: src.hf.url,
+    checked: samples.at(-1)?.[0] ?? e.routerChecked ?? src.hf.checked,
     label: 'measured by the Hugging Face router',
   };
 }
 
 function retentionOf(e) {
-  const policy = PROVIDERS.get(e.provider)?.policy;
+  const { providers, src } = mergedEndpoints();
+  const policy = providers.get(e.provider)?.policy;
   if (policy) {
-    const s = SRC[policy.src];
+    const s = src[policy.src];
     return {
       zeroRetention: policy.zeroRetention,
       noTraining: policy.noTraining,
@@ -921,7 +930,7 @@ function retentionOf(e) {
       status: own.status,
     };
   }
-  const s = SRC['hf-security'];
+  const s = src['hf-security'];
   return {
     zeroRetention: null,
     noTraining: null,
@@ -956,12 +965,13 @@ function matchesModel(e, id) {
 
 /** Serverless endpoints serving one open model, cheapest output price first. */
 export function endpointsFor({ openModelId, quantization } = {}) {
+  const { data, providers, src } = mergedEndpoints();
   const quant = quantization ? String(quantization).toLowerCase() : null;
-  return ENDPOINTS.endpoints
+  return data.endpoints
     .filter((e) => matchesModel(e, openModelId))
     .filter((e) => !quant || (e.quantization ?? '').toLowerCase() === quant)
     .map((e) => {
-      const p = PROVIDERS.get(e.provider);
+      const p = providers.get(e.provider);
       // The provider's own sheet first; the Hugging Face router's price where the sheet has none.
       const router =
         (e.in == null || e.out == null) &&
@@ -978,7 +988,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
         note: router ? undefined : e.priceNote,
         checked: r.src === 'hf' ? e.routerChecked : undefined,
       };
-      const price = SRC[r.src];
+      const price = src[r.src];
       const history = priceHistory(e.id, { input: r.in, cachedInput: r.cachedIn, output: r.out });
       return {
         endpointId: e.id,
@@ -1034,19 +1044,19 @@ export function endpointsFor({ openModelId, quantization } = {}) {
             ? null
             : {
                 tps: e.claimedTps,
-                source: SRC[e.src.claimed].url,
-                checked: SRC[e.src.claimed].checked,
+                source: src[e.src.claimed].url,
+                checked: src[e.src.claimed].checked,
                 label: 'claimed by the provider',
               },
         hfRouterPrice: e.hfRouterPrice && {
           ...e.hfRouterPrice,
-          source: SRC.hf.url,
-          checked: SRC.hf.checked,
+          source: src.hf.url,
+          checked: src.hf.checked,
         },
         // A neutral link (no affiliate). A provider reached only through Hugging Face starts on
         // HF's page, not its own site: `via` says so, for the link's name (D-8).
         start: {
-          url: SRC[e.src.start].url,
+          url: src[e.src.start].url,
           kind: 'official',
           ...(/^hf\b/.test(e.src.start) && e.provider !== 'huggingface'
             ? { via: 'hf-router' }
@@ -1068,7 +1078,7 @@ export function endpointsFor({ openModelId, quantization } = {}) {
 
 /** Open models that have at least one endpoint, with their catalog id when the catalog has them. */
 export function openModels() {
-  return ENDPOINTS.models.map((m) => ({ ...m, catalogId: catalogIdOf(m) }));
+  return mergedEndpoints().data.models.map((m) => ({ ...m, catalogId: catalogIdOf(m) }));
 }
 
 // ---------------------------------------------------------------- GPU rentals
@@ -1259,8 +1269,6 @@ export function rentalsFor({
 }
 
 // ---------------------------------------------------------------- teams and evidence
-/** Requirement keys accepted by teamPlansFor / complianceFor, in display order. */
-export let REQUIREMENTS = Object.freeze([]);
 const REQUIREMENT_LABEL = {
   sso: 'single sign-on',
   scim: 'automatic user provisioning (SCIM)',
@@ -1273,6 +1281,8 @@ const REQUIREMENT_LABEL = {
   dpa: 'a data processing agreement',
   fedramp_moderate: 'FedRAMP Moderate or higher',
 };
+/** Requirement keys accepted by teamPlansFor / complianceFor, in display order. */
+export let REQUIREMENTS = Object.freeze(Object.keys(REQUIREMENT_LABEL));
 const ADMIN_LABEL = {
   sso: 'Single sign-on',
   scim: 'User provisioning (SCIM)',
@@ -1764,7 +1774,7 @@ export function coloLine({ state, itKw } = {}, colo = coloFile) {
   ].filter(Boolean);
   // The CBRE reference is a wholesale figure for kwMin–kwMax kW: below that scale it is no
   // guide to a fee, so it is left out (the retail rate cards stand for the size), never scaled.
-  const applies = kw != null && kw >= COLO_REF.kwMin;
+  const applies = kw != null && COLO_REF.kwMin != null && kw >= COLO_REF.kwMin;
   return {
     key: 'colo',
     label: r.known
@@ -1833,18 +1843,20 @@ export function energyRate({ state, tariff, pue, home = false, colo = false } = 
     usdPerKwh,
     short: p != null && p !== 1 ? `${word} × PUE ${p}` : word,
     label: [
-      `${row?.area ?? code} ${tariffKey ?? 'unknown'} average ${centsPerKwh ?? '?'}¢/kWh, ${ELECTRICITY.month} (${ELECTRICITY.citation})`,
+      ELECTRICITY.month
+        ? `${row?.area ?? code} ${tariffKey ?? 'unknown'} average ${centsPerKwh ?? '?'}¢/kWh, ${ELECTRICITY.month} (${ELECTRICITY.citation})`
+        : `${row?.area ?? code} ${tariffKey ?? 'unknown'} electricity price unknown`,
       p == null
         ? 'PUE unknown'
         : p === 1
           ? home
             ? 'no facility cooling counted'
             : 'on your own site: no data-centre cooling counted'
-          : `× PUE ${p}${pue == null ? ` (data-centre industry average, ${facilityFile.pue.citation})` : ' (your value)'}`,
+          : `× PUE ${p}${pue == null ? ` (data-centre industry average, ${facilityFile.pue?.citation ?? 'unknown'})` : ' (your value)'}`,
     ].join('; '),
-    source: ELECTRICITY.source,
-    checked: ELECTRICITY.checked,
-    month: ELECTRICITY.month,
+    source: ELECTRICITY.source ?? null,
+    checked: ELECTRICITY.checked ?? null,
+    month: ELECTRICITY.month ?? null,
   };
 }
 
@@ -1942,14 +1954,16 @@ export function facilityCost({
             ? 'PUE 1: a home, no facility cooling counted'
             : 'PUE 1: on your own site, no data-centre cooling counted'
           : pue == null
-            ? `PUE ${DEFAULT_PUE}: data-centre industry average (${facilityFile.pue.citation})`
+            ? DEFAULT_PUE != null
+              ? `PUE ${DEFAULT_PUE}: data-centre industry average (${facilityFile.pue?.citation})`
+              : 'PUE unknown'
             : `PUE ${pue}: your value`,
       value: p,
-      source: pue == null && colo ? facilityFile.pue.source : null,
-      checked: pue == null && colo ? facilityFile.pue.checked : null,
+      source: pue == null && colo ? (facilityFile.pue?.source ?? null) : null,
+      checked: pue == null && colo ? (facilityFile.pue?.checked ?? null) : null,
       status: p == null ? 'unknown' : pue == null ? (colo ? 'sourced' : 'assumed') : 'user',
       editable: true,
-      note: facilityFile.pue.note,
+      note: facilityFile.pue?.note ?? null,
     },
     {
       key: 'tariff',
@@ -1965,11 +1979,13 @@ export function facilityCost({
     },
     {
       key: 'price',
-      label: `${row?.area ?? code} ${tariffLabel} average, ${ELECTRICITY.month} (${ELECTRICITY.citation})`,
+      label: ELECTRICITY.month
+        ? `${row?.area ?? code} ${tariffLabel} average, ${ELECTRICITY.month} (${ELECTRICITY.citation})`
+        : `${row?.area ?? code} ${tariffLabel} electricity price unknown`,
       value: centsPerKwh,
-      unit: ELECTRICITY.unit,
-      source: ELECTRICITY.source,
-      checked: ELECTRICITY.checked,
+      unit: ELECTRICITY.unit ?? null,
+      source: ELECTRICITY.source ?? null,
+      checked: ELECTRICITY.checked ?? null,
       status: centsPerKwh == null ? 'unknown' : 'sourced',
       editable: false,
       note: [

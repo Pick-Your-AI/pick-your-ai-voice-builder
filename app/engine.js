@@ -42,6 +42,7 @@ import { RIGHT_BOTTOM, RIGHT_TOP, sectionHeight } from './metrics.js';
 import catalog from './catalog.json' with { type: 'json' };
 import { entryOf, explainCriteria, stepTopics } from './knowledge.js';
 import { MAX_RESULT_NUMBERS, MAX_WORDS, echoes, numbersIn, voiceOf, wordCount } from './speech.js';
+import { lateIn } from './late-data.js';
 import { modeOf } from './mode.js';
 import { narrowNext, narrowSay, narrowView, narrowsOffers } from './narrow.js';
 
@@ -110,6 +111,9 @@ export const initialState = () => ({
   // steps of a member (`dataClass`, `recipe@1`) the visitor skipped with the rail's Next link
   // (S-3): not asked, and marked skipped on the step bar, until their chip brings them back
   skipped: [],
+  // Of a build made before the late data was in, until withLate judges it again: the answers of its
+  // link that wait for that data (LATE_STEPS; {} without any).
+  early: null,
 });
 
 export const detailOf = (state) =>
@@ -1852,11 +1856,14 @@ export function validDeclined(declined, values, map = { 0: 0 }) {
   return out;
 }
 
-/** What a share link and the exported JSON carry: accepted answers, assumed ones, refused files. */
+/**
+ * What a share link and the exported JSON carry: accepted answers (and those of the build's own
+ * link that still wait for the late data), assumed ones, refused files.
+ */
 export function shareOf(state) {
   const { values, map } = sharedBuild(state.values);
   return {
-    values,
+    values: { ...state.early, ...values },
     assumed: validAssumed(state.assumed, values),
     declined: validDeclined(state.declined, values, map),
     // The member in view, under the numbers `values` now carries (members are renumbered).
@@ -1864,14 +1871,41 @@ export function shareOf(state) {
   };
 }
 
-/** A shared build opened as a new turn through the engine's own checks; null when nothing holds. */
+/**
+ * The steps whose answers come with the late data (late-data.js). Before it is in, a link's answer
+ * to one of them that is not offered is neither taken nor refused: it waits beside the build
+ * (`early`), never in it (a step knows nothing of a value it does not offer), for withLate.
+ */
+export const LATE_STEPS = ['hostedPlan', 'apiModel', 'endpoint', 'state'];
+
+/**
+ * A shared build opened as a new turn through the engine's own checks; null when the link is
+ * damaged: nothing in it holds and nothing in it waits for the late data.
+ */
 export function openBuild(state, data) {
+  if (data?.v !== undefined && data.v !== 1) return null;
   const { values, map } = sharedBuild(data?.values);
-  if (!Object.keys(values).length) return null;
+  const unread = {};
+  for (const id of lateIn() ? [] : LATE_STEPS)
+    if (values[id] == null && typeof data?.values?.[id] === 'string') unread[id] = data.values[id];
+  if (!Object.keys({ ...unread, ...values }).length) return null;
   const assumed = validAssumed(data?.assumed, values);
   const declined = validDeclined(data?.declined, values, map);
   const dep = Number.isInteger(data?.dep) ? (map[data.dep] ?? 0) : 0;
-  return applyTurn({ ...state, values, assumed, declined, dep }, []).state;
+  const early = lateIn() ? null : unread;
+  return applyTurn({ ...state, values, assumed, declined, dep, early }, []).state;
+}
+
+/**
+ * A build made before the late data was in, judged again once it is: the answers of its link that
+ * waited come in where the visitor gave none since (in the builds undo goes back to as well), and
+ * every answer the data does not offer is dropped. Any other build is returned as it is.
+ */
+export function withLate(state) {
+  if (!state.early || !lateIn()) return state;
+  const add = (answers) => ({ ...state.early, ...answers });
+  const next = { ...state, early: null, values: add(state.values), past: state.past.map(add) };
+  return { ...next, values: applyTurn(next, []).state.values };
 }
 
 export function applyTurn(state, actions) {
@@ -2282,6 +2316,7 @@ export function applyTurn(state, actions) {
   next.values = fullValues(next);
   delete next.full;
   if (!next.dep) delete next.dep;
+  if (!lateIn()) next.early ??= {};
   const changed = JSON.stringify(next.values) !== before;
   // A decision is more than values: which answers were only assumed and which files were refused.
   const provenance = (s) => JSON.stringify([s.assumed ?? {}, s.declined ?? {}]);

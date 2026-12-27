@@ -39,6 +39,9 @@ jobs:
         run: |
           npm i --no-save playwright-core@1.65.2
           npm run check:recording-browser
+      # Shared build links in the same Chrome: each opens on its build.
+      - name: Shared build link browser check
+        run: npm run check:share-browser
       - name: Build static GoDaddy dist bundle
         env:
           PYAI_COMMIT_SHA: ${{ github.sha }}

@@ -32,6 +32,7 @@ import {
   questionOf,
   viewModel,
   visibleOptions,
+  withLate,
 } from './engine.js';
 import { DEFAULTED, screenOf, withDefaults } from './turns.js';
 import { clean, keyterms, learnCorrection, mergeDictionaries } from './hearing.js';
@@ -1125,23 +1126,48 @@ function downloadJson() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-/** A build from a shared link: its values through the engine's own checks, as a new turn. */
-function openShared() {
-  const m = new RegExp(`^#${SHARE_KEY}=([\\w-]+)$`).exec(location.hash);
-  if (!m) return false;
-  // `history` in this module is the undo history; the browser's is window.history.
-  window.history.replaceState(null, '', location.pathname + location.search);
-  let data;
+/** The address without its link (`history` in this module is the undo history). */
+const closeLink = () => window.history.replaceState(null, '', location.pathname + location.search);
+/**
+ * The build of the link in the address, read through the engine's own checks with the data the
+ * page has: undefined without a link, null (and said so) when it is damaged. The address keeps the
+ * link until all the data is in, so a reload opens it again.
+ */
+function readLink() {
+  if (!location.hash.startsWith(`#${SHARE_KEY}=`)) return undefined;
+  let data = null;
   try {
-    data = JSON.parse(fromB64(m[1]));
+    data = JSON.parse(fromB64(location.hash.slice(SHARE_KEY.length + 2)));
   } catch {
-    showError('That build link is damaged: starting with an empty build.');
-    return false;
+    // Not what a link holds: damaged.
   }
   const next = openBuild(state, data);
-  if (!next) return false;
-  state = next;
-  return true;
+  if (!next) {
+    const own = Object.keys(state.values).length;
+    showError(
+      `That build link is damaged: ${own ? 'your own answers stay' : 'starting with an empty build'}.`,
+    );
+  }
+  if (!next || lateIn()) closeLink();
+  return next;
+}
+const SHARED_WAIT_MS = 4000;
+/**
+ * Opens the build of a shared link, as a new turn. It waits for the late data so the build opens
+ * whole, but not for long: then it opens without (noWait), and the data completes it when it comes.
+ */
+async function openShared() {
+  let next = readLink();
+  if (next && !lateIn()) {
+    // The opening stays until then, without the speed dial (nothing to size yet).
+    renderGauges();
+    const late = globalThis.__vbLate.load().catch(() => {});
+    await Promise.race([late, new Promise((r) => setTimeout(r, SHARED_WAIT_MS))]);
+    noWait = true;
+    next = readLink();
+  }
+  if (next) state = next;
+  return Boolean(next);
 }
 function labView() {
   const s = preview?.state ?? state;
@@ -1190,6 +1216,8 @@ function syncLabTools() {
     b.setAttribute('aria-expanded', String(lab.mode === b.dataset.lab));
 }
 function openLab(mode) {
+  // It waits as a turn does: for the build about to open, not the one before it.
+  if (!canTurn()) return void afterLate.add(() => openLab(mode));
   if (lab.mode === mode) return lab.close();
   if (lab.mode) lab.close();
   showMap(false);
@@ -1548,9 +1576,19 @@ function railCharts(st, v, sc) {
   return { picker, routes, offers };
 }
 function render() {
+  // A build made before the late data was in, now that it is: what it no longer offers, or never
+  // did (a link's answer), needs a new pick.
+  const now = withLate(state);
+  if (now !== state) {
+    const answers = Object.keys({ ...state.early, ...state.values });
+    needsPick = [...needsPick, ...answers.filter((id) => now.values[id] == null)];
+    state = now;
+  }
   // Its copy being laid out out of sight (warm) is for the screen being replaced.
   dropWarm();
   uiMode = modeOf(state);
+  // Before the start the opening stays (a shared link may be waited for): only the switch follows.
+  if (!started) return void syncAdvanced();
   // A click's turn worked out ahead (the engine worker) comes with its view model and the rest of
   // its screen; anything else is worked out here.
   const ready = view?.state === state ? view : null;
@@ -1597,6 +1635,7 @@ function render() {
     ),
   );
   $('notes-box').hidden = !state.notes?.length;
+  syncTrouble();
 }
 function renderSide() {
   sideFrame = null;
@@ -1970,7 +2009,7 @@ const troubles = new Map();
 function showError(message) {
   troubles.clear();
   if (message) troubles.set('', message);
-  $('error').textContent = message;
+  syncTrouble();
   // The one-time voice notice goes with the next answer; the More menu keeps saying it. So does
   // the reader's status line.
   if (!message) $('voice-note').textContent = $('reader-note').textContent = '';
@@ -1988,13 +2027,29 @@ function showTrouble(kind, error, words = {}, inBand = false) {
   else {
     troubles.delete('');
     troubles.set(kind.split('_')[0], line);
-    $('error').textContent = [...troubles.values()].join(' ');
+    syncTrouble();
   }
   $('trouble-detail').textContent = phrases.say('trouble.detail', {
     kind,
     detail: String(error?.message ?? error ?? ''),
   });
   return line;
+}
+
+/**
+ * The trouble line: what failed, else what the build on screen does without while the late data is
+ * missing (noWait). Written only when it changes, so it is read out once.
+ */
+function syncTrouble() {
+  let text = [...troubles.values()].join(' ');
+  const answers = Object.keys({ ...state.early, ...state.values });
+  if (!text && noWait && !lateIn() && answers.length) {
+    const unread = answers.filter((id) => state.values[id] == null).map((id) => SLOT(id).label);
+    text =
+      'Some price and benchmark data did not load: missing figures are shown as unknown until it arrives.' +
+      (unread.length ? ` Not read from the link yet: ${unread.join(', ')}.` : '');
+  }
+  if ($('error').textContent !== text) $('error').textContent = text;
 }
 
 function showHeard(message) {
@@ -2156,6 +2211,10 @@ function sayMore(kind) {
 // caches made without it are emptied (the modules' onLateData) and the screen on view is drawn
 // again from it (its steps' ⓘ concepts, its options' own fields).
 const afterLate = new Set();
+// Its download failed, or a shared link waited long enough for it (openShared): turns are taken
+// without it, unknown figures said to be so, and each build is judged again once it is in (render).
+let noWait = false;
+const canTurn = () => started && (lateIn() || noWait);
 // Words typed or said before the page can read them (its settings and the late data are still
 // coming in, S-1): held, with "One moment…" on the band, and read in order once it can.
 const held = { inputs: [], reply: null };
@@ -2166,25 +2225,36 @@ function holdInput(raw, kind) {
   showReply(phrases.say('local.wait'));
 }
 function readHeld() {
-  if (!started || !lateIn() || !held.inputs.length) return;
+  if (!held.inputs.length) return;
   showReply(held.reply ?? '');
   held.reply = null;
   for (const [raw, kind] of held.inputs.splice(0)) onFinal(raw, kind);
 }
+/** The turns, then the words, that waited, once they can be taken. */
+function runWaiting() {
+  if (!canTurn()) return;
+  const waiting = [...afterLate];
+  afterLate.clear();
+  for (const fn of waiting) fn();
+  readHeld();
+}
+/** Fetches the late data until it is in; resolves once the first try is over. */
 function loadLate() {
-  if (lateIn()) return Promise.resolve();
   return globalThis.__vbLate.load().then(
     (text) => {
       engineWorker?.postMessage({ type: 'late', text });
       optionCache = { state: null, lists: new Map() };
       render();
-      const waiting = [...afterLate];
-      afterLate.clear();
-      for (const fn of waiting) fn();
-      readHeld();
+      // A link that only this data shows to be damaged has not opened after all.
+      if (readLink() === null && !history.at) showReply('');
+      runWaiting();
     },
-    // Offline for a moment: again shortly.
-    () => new Promise((r) => setTimeout(r, 2000)).then(loadLate),
+    () => {
+      noWait = true;
+      runWaiting();
+      // Offline for a moment: again shortly.
+      setTimeout(loadLate, 2000);
+    },
   );
 }
 
@@ -2198,7 +2268,7 @@ function loadLate() {
 function commit(input, actions, jev, before = state, ahead = null) {
   // Before the late data is in, a turn waits for it; nothing is worked out ahead until then, and
   // turns that waited follow one another (each from the state the one before it left).
-  if (!lateIn()) return void afterLate.add(() => commit(input, actions, jev));
+  if (!canTurn()) return void afterLate.add(() => commit(input, actions, jev));
   flushClick();
   flushTurn();
   // The question the turn was taken at, kept before the new one is applied: spoken and typed turns
@@ -2225,8 +2295,11 @@ function commit(input, actions, jev, before = state, ahead = null) {
   if (ahead) view = { state: next, vm: ahead.vm, screen: ahead.screen };
   const replayOnly = events.length > 0 && events.every((e) => e.type === 'repeat');
   state = next;
-  // Dropped picks wait for a new one; start over clears them.
-  if (events.some((e) => e.type === 'reset')) needsPick = [];
+  // Dropped picks wait for a new one; start over clears them, and a link still in the address.
+  if (events.some((e) => e.type === 'reset')) {
+    needsPick = [];
+    closeLink();
+  }
   needsPick = [
     ...new Set([...needsPick, ...events.filter((e) => e.type === 'dropped').map((e) => e.slot)]),
   ].filter((s) => state.values[s] == null);
@@ -2566,7 +2639,7 @@ function onPartial(raw) {
   transcript.partial = heard.text;
   orb.setTranscript(transcript.committed, heard.text);
   // Read once the late data is in; the final words are held till then (onFinal, S-1).
-  if (!lateIn()) return;
+  if (!canTurn()) return;
   lexicalHints(heard.text);
   if (config.jev && heard.text.split(/\s+/).length >= 3) runPartial(heard.text);
 }
@@ -2585,7 +2658,7 @@ function onFinal(raw, kind) {
   transcript.partial = '';
   utterance += 1;
   if (!raw.trim()) return;
-  if (!started || !lateIn()) return holdInput(raw, kind);
+  if (!canTurn()) return holdInput(raw, kind);
   const heard = hear(raw, kind);
   segmentSources = null;
   const input = {
@@ -3184,18 +3257,18 @@ function showSession() {
 }
 showSession();
 // A shared build link (#b=…): its decided values become the first frame of the history.
-const shared = openShared();
-started = true;
+const shared = await openShared();
 // The first screen's view model in a task of its own: drawing the rail is the next one.
 view = { state, vm: viewModel(state) };
 await nextTask();
+started = true;
 render();
 pushFrame('', shared ? 'Opened a shared build.' : '');
-readHeld();
 if (shared)
   showReply(
     'Opened a shared build. Estimates are marked est.; every price shows its source. Change anything.',
   );
+runWaiting();
 // Jargon on screen (terms.js): a tap opens its plain explanation; "More about …" opens the full
 // Explain panel, the same as asking for it: focus goes to its heading, and back to the term when
 // it closes (rail.js explainFrom, S2).
@@ -3235,7 +3308,7 @@ requestAnimationFrame(() =>
       const late = loadLate();
       loadPartsLines();
       const modules = lateViews.map(([load]) => load());
-      await late;
+      if (!noWait) await late;
       for (const [i, [, made]] of lateViews.entries()) {
         made(await modules[i]);
         await nextTask();

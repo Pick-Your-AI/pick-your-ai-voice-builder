@@ -170,7 +170,7 @@ npx cf d1 migrations apply d3c38117-6a0e-438f-bdd2-f964c4a72c44
 
 ## Deploying & Rolling Back
 
-- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, every offline app check, Worker unit tests, deploy script checks, the recording consent browser check, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
+- **Automatic deploy:** Every merge to `main` runs `CI` (lint, format, contracts, every offline app check, Worker unit tests, deploy script checks, the recording consent and shared build link browser checks, static `dist/` build, and Worker `cf deploy --dry-run`), then deploys GoDaddy static files and the Cloudflare Worker.
 - **GoDaddy SSH reuse & shared host lock:** `scripts/deploy/setup-ssh.sh` configures OpenSSH multiplexing (`ControlMaster auto`, `ControlPath ~/.ssh/pyai-voicedemo-%C`, `ControlPersist 600`) so the entire static deploy or rollback job reuses one SSH connection and closes it via `ssh -O exit pyai-voicedemo` during teardown (and skips the `Summary` SSH status probe after a failed job). On the host, `scripts/deploy/remote-release.sh` acquires the shared cPanel deploy lock (`~/.deploy.lock`) before `~/voicedemo-releases/.lock` on release operations, while keeping `status` lock-free.
 - **Manual static rollback:** Run **Actions → Deploy production → Run workflow** with `rollback_to=<full 40-char sha>` of a retained release on GoDaddy (the last 5 releases plus current/previous are retained in `~/voicedemo-releases/`).
 - **Worker rollback:** Use `cf workers deployments list` / `cf workers versions` (or Cloudflare Dashboard → Workers → `pickyour-voicedemo-api` → Deployments → Rollback).
@@ -242,7 +242,7 @@ npm run contracts:verify
 npm run check
 npm run check:worker
 npm run check:deploy
-npm i --no-save playwright-core && npm run check:recording-browser
+npm i --no-save playwright-core && npm run check:recording-browser && npm run check:share-browser
 npm run build:dist
 cd worker && npm run deploy:dry-run
 ```
